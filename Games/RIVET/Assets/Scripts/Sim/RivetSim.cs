@@ -4,12 +4,19 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank }
+    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk }
+
+    public enum JumpSource { Key, Up, PadA }
 
     public struct SimInput
     {
-        public int move;        // -1, 0, 1
-        public bool jumpHeld;
+        public int move;          // -1, 0, 1 (left/right)
+        public int climb;         // -1 up, 0, 1 down
+        public bool jumpHeld;     // Space / Z
+        public bool upHeld;       // Up / W (doubles as jump off a chain-free surface)
+        public bool padAHeld;
+        public bool magKeyHeld;   // X / Shift
+        public bool padXHeld;
     }
 
     // Deterministic port of the prototype's player physics (Docs/Rivet_ The Abandoned Warehouse.html, update/collide).
@@ -41,8 +48,17 @@ namespace Rivet.Sim
             public bool Dips => Mathf.Max(def.y0, def.y1) > TOX;
         }
 
+        // Pendulum chain. theta is the swing angle from vertical (positive swings right), d is where Rivet hangs.
+        public class Chain
+        {
+            public ChainDef def; public float theta, omega, d, seed;
+            public float x => def.x; public float len => def.len; public float ay => def.ay;
+            public Vector2 End => new(def.x + def.len * Mathf.Sin(theta), def.ay + def.len * Mathf.Cos(theta));
+        }
+
         public readonly LevelDef level;
         public readonly List<Seg> segs = new();
+        public readonly List<Chain> chains = new();
         public readonly List<Orb> orbs = new();
         public readonly List<Checkpoint> checkpoints = new();
         public readonly List<Catwalk> catwalks = new();
@@ -53,10 +69,14 @@ namespace Rivet.Sim
         public float x, y, vx, vy, angle, spin, nx, ny = -1, coyote, jumpBuf, squash, prevY, power = 0.3f, infuse, exiting;
         public bool grounded, jumping, canJump = true, canMagnet, canDouble, usedDouble, gone;
         public Lift onElev;
+        public Chain chain, lastChain;
+        public float magnetT, regrab, magReq;
+        public bool magHeld, releaseReq, padJump;
+        public bool MagnetOn => chain == null && !grounded && (magnetT > 0 || magHeld);
 
         public int wallet;
         public int deaths;
-        public float runTime, liftClock;
+        public float runTime, liftClock, chainClock;
         public bool cubbyUsed;
         public Checkpoint cp;
         public float bayMsg, skillMsg;
@@ -75,6 +95,8 @@ namespace Rivet.Sim
             for (int k = 0; k < def.catwalks.Count; k++)
                 catwalks.Add(new Catwalk { def = def.catwalks[k], rotDir = (k % 2 == 0 ? -1 : 1) * (0.6f + 0.6f * Frac(k * 0.618f)) });
             foreach (var l in def.lifts) lifts.Add(new Lift { def = l, y = l.y0, prevY = l.y0 });
+            for (int k = 0; k < def.chains.Count; k++)
+                chains.Add(new Chain { def = def.chains[k], theta = 0.05f * Mathf.Sin(k * 1.7f), d = def.chains[k].len, seed = k * 2.3f });
             canJump = !def.noJump;
             this.canMagnet = canMagnet;
             this.canDouble = canDouble;
@@ -111,10 +133,23 @@ namespace Rivet.Sim
         {
             x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false;
             coyote = 0; jumpBuf = 0; onElev = null; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
+            chain = null; magnetT = 0; magHeld = false; releaseReq = false; regrab = 0; magReq = 0;
         }
 
-        // Called on the frame the jump button goes down (the prototype sets this from the keydown event).
-        public void PressJump() => jumpBuf = 0.13f;
+        // Called on the frame a jump button goes down (the prototype sets this from the keydown event).
+        // On a chain, Space/Z or pad A let go instead.
+        public void PressJump(JumpSource src = JumpSource.Key)
+        {
+            if (chain != null) { if (src != JumpSource.Up) releaseReq = true; return; }
+            jumpBuf = 0.13f; padJump = src == JumpSource.PadA;
+        }
+
+        // Called on the frame X / Shift / pad X goes down.
+        public void PressMagnet() { if (chain == null) magReq = 0.13f; }
+
+        bool JumpHeld(in SimInput i) => i.jumpHeld || (i.upHeld && chain == null) || i.padAHeld;
+        // Before Double Jump is owned, holding jump in mid-air also keeps the field on.
+        bool MagnetHeld(in SimInput i) => i.magKeyHeld || ((i.jumpHeld || (i.upHeld && chain == null)) && !canDouble) || i.padXHeld;
 
         public void Step(float dt, SimInput inp)
         {
@@ -149,7 +184,11 @@ namespace Rivet.Sim
                 else if (bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
             }
             bayMsgCool = Mathf.Max(0, bayMsgCool - dt);
+            regrab = Mathf.Max(0, regrab - dt);
 
+            if (chain != null) ChainStep(dt, input, inp);
+            else
+            {
             if (!canJump && jumpBuf > 0 && coyote > 0 && infuse <= 0)
             {
                 jumpBuf = 0;
@@ -169,7 +208,19 @@ namespace Rivet.Sim
                 usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f;
                 events.Add(SimEvent.DoubleJump);
             }
-            if (jumping && !inp.jumpHeld && vy < -220) { vy *= 0.5f; jumping = false; }
+            // magnetism: a magnet press (or, before Double Jump, a jump press) in mid-air energises the field
+            bool wantMag = magReq > 0 || (jumpBuf > 0 && !padJump && !canDouble);
+            if (wantMag && coyote <= 0 && canMagnet && chains.Count > 0 && infuse <= 0)
+            {
+                if (magReq <= 0) jumpBuf = 0;
+                magReq = 0; magnetT = 0.45f; magHeld = true; power = 1.4f;
+                events.Add(SimEvent.Magnetize);
+            }
+            magReq = Mathf.Max(0, magReq - dt);
+            if (magHeld && !MagnetHeld(inp)) magHeld = false;
+            magnetT = Mathf.Max(0, magnetT - dt);
+
+            if (jumping && !JumpHeld(inp) && vy < -220) { vy *= 0.5f; jumping = false; }
 
             if (grounded)
             {
@@ -193,6 +244,12 @@ namespace Rivet.Sim
             vy = Mathf.Min(vy + G * dt, 1150);
             prevY = y;
             x += vx * dt; y += vy * dt;
+            // chain levels have a roof truss Rivet can bonk on
+            if (chains.Count > 0 && y < level.roof + 40 + R + 14)
+            {
+                y = level.roof + 40 + R + 14;
+                if (vy < 0) { vy *= -0.2f; events.Add(SimEvent.ChainBonk); }
+            }
 
             bool was = grounded;
             Collide();
@@ -222,7 +279,10 @@ namespace Rivet.Sim
                 power += (target - power) * (1 - Mathf.Exp(-dt * rate));
             }
             squash = Mathf.Max(0, squash - dt * 5);
+            if (MagnetOn) TryLatch();
+            }
 
+            UpdateChains(dt);
             UpdateCatwalks(dt);
 
             foreach (var o in orbs)
@@ -237,7 +297,7 @@ namespace Rivet.Sim
             }
             if (!ExitLocked && x > ex + 14 && x < ex + EXIT_W - 14 && y > ey - EXIT_H && y < ey)
             {
-                exiting = EXIT_T; events.Add(SimEvent.ExitStart); return;
+                exiting = EXIT_T; chain = null; events.Add(SimEvent.ExitStart); return;
             }
             foreach (var t in level.toxic)
                 if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
@@ -252,6 +312,81 @@ namespace Rivet.Sim
                 e.prevY = e.y;
                 float ph = (1 - Mathf.Cos(2 * Mathf.PI * (liftClock / e.def.T + e.def.ph))) / 2;
                 e.y = e.def.y0 + (e.def.y1 - e.def.y0) * ph; e.dy = e.y - e.prevY;
+            }
+        }
+
+        void TryLatch()
+        {
+            foreach (var ch in chains)
+            {
+                if (ch == lastChain && regrab > 0) continue;
+                var end = ch.End; float dx = end.x - ch.x, dy = end.y - ch.ay, l2 = dx * dx + dy * dy;
+                float t = Mathf.Clamp01(((x - ch.x) * dx + (y - ch.ay) * dy) / l2);
+                float cx = ch.x + dx * t, cy = ch.ay + dy * t;
+                if (Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) < 36)
+                {
+                    ch.d = Mathf.Clamp(t * ch.len, 45, ch.len);
+                    float tx = Mathf.Cos(ch.theta), ty = -Mathf.Sin(ch.theta);
+                    ch.omega = Mathf.Clamp((vx * tx + vy * ty) / ch.d, -3.2f, 3.2f);
+                    usedDouble = false; chain = ch; magnetT = 0; magHeld = false; releaseReq = false; jumping = false; grounded = false; onElev = null;
+                    x = ch.x + ch.d * Mathf.Sin(ch.theta); y = ch.ay + ch.d * Mathf.Cos(ch.theta);
+                    events.Add(SimEvent.Latch);
+                    return;
+                }
+            }
+        }
+
+        void ChainStep(float dt, int input, in SimInput inp)
+        {
+            var ch = chain;
+            int climb = inp.climb;
+            if (climb != 0)
+            {
+                float nd = Mathf.Clamp(ch.d + climb * 150 * dt, 45, ch.len);
+                if (nd != ch.d) { ch.omega *= ch.d / nd; ch.d = nd; }
+            }
+            float alpha = -(G / ch.d) * Mathf.Sin(ch.theta);
+            if (input != 0)
+            {
+                bool along = Math.Sign(ch.omega) == input || Mathf.Abs(ch.omega) < 0.35f;
+                alpha += input * (along ? 900 : 350) / ch.d;
+            }
+            ch.omega += alpha * dt; ch.omega *= Mathf.Exp(-dt * 0.1f);
+            if (Mathf.Abs(ch.theta) > 1.05f && ch.theta * ch.omega > 0) ch.omega *= Mathf.Exp(-dt * 10);
+            float prevT = ch.theta; ch.theta += ch.omega * dt;
+            x = ch.x + ch.d * Mathf.Sin(ch.theta); y = ch.ay + ch.d * Mathf.Cos(ch.theta);
+            foreach (var s in segs)
+            {
+                if (x < s.minx || x > s.maxx || y < s.miny || y > s.maxy) continue;
+                if (CircleSeg(s.ax, s.ay, s.bx, s.by, out _, out _, out _))
+                {
+                    ch.theta = prevT; ch.omega *= -0.3f;
+                    x = ch.x + ch.d * Mathf.Sin(ch.theta); y = ch.ay + ch.d * Mathf.Cos(ch.theta);
+                    events.Add(SimEvent.ChainBonk);
+                    break;
+                }
+            }
+            vx = ch.d * ch.omega * Mathf.Cos(ch.theta); vy = -ch.d * ch.omega * Mathf.Sin(ch.theta);
+            spin = ch.omega * 2; angle += spin * dt;
+            power += (1.05f - power) * (1 - Mathf.Exp(-dt * 8));
+            jumpBuf = 0; coyote = 0;
+            if (releaseReq)
+            {
+                releaseReq = false; chain = null; lastChain = ch; regrab = 0.35f;
+                vy -= 160; jumping = false; grounded = false; power = 1.4f;
+                events.Add(SimEvent.Release);
+            }
+        }
+
+        void UpdateChains(float dt)
+        {
+            chainClock += dt;
+            foreach (var ch in chains)
+            {
+                if (ch == chain) continue;
+                float leff = ch.len * 0.6f;
+                ch.omega += (-(G / leff) * Mathf.Sin(ch.theta) + 0.25f * Mathf.Sin(chainClock * 0.7f + ch.seed)) * dt;
+                ch.omega *= Mathf.Exp(-dt * 0.6f); ch.theta += ch.omega * dt;
             }
         }
 

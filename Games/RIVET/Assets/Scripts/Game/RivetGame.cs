@@ -34,6 +34,8 @@ namespace Rivet.Game
 
         readonly List<(Transform t, RivetSim.Catwalk cw)> catwalkObjs = new();
         readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon)> liftObjs = new();
+        readonly List<(Transform pivot, Transform link, Transform hook, RivetSim.Chain ch)> chainObjs = new();
+        Transform magnetRing; Light magnetLight; Material chainMat, hookMat, magnetMat;
         Material rustMat, catwalkMat, acidMat, beaconMat, beaconRedMat, barrelMat;
 
         void Start()
@@ -55,7 +57,7 @@ namespace Rivet.Game
         void LoadLevel(int i, int wallet)
         {
             if (levelRoot) Destroy(levelRoot);
-            orbObjs.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear();
+            orbObjs.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear(); chainObjs.Clear();
             levelDone = false;
             levelIndex = i;
 
@@ -71,7 +73,7 @@ namespace Rivet.Game
             SetupCameraAndLights();
 
             camX = Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
-            camY = Mathf.Clamp(sim.y - 420, -40, 300);
+            camY = Mathf.Clamp(sim.y - 420, def.camMin, 300);
         }
 
         // ---------------- materials ----------------
@@ -104,6 +106,10 @@ namespace Rivet.Game
             beaconMat = Mat(new Color(1f, 0.7f, 0.2f), 0, 0.6f, new Color(1f, 0.6f, 0.1f) * 3f);
             beaconRedMat = Mat(new Color(1f, 0.2f, 0.15f), 0, 0.6f, new Color(1f, 0.15f, 0.1f) * 3f);
             barrelMat = Mat(new Color(0.25f, 0.35f, 0.15f), 0.3f, 0.3f);
+            chainMat = Mat(new Color(0.3f, 0.3f, 0.32f), 0.9f, 0.4f);
+            hookMat = Mat(new Color(0.55f, 0.5f, 0.75f), 0.8f, 0.5f, new Color(0.5f, 0.45f, 1f) * 0.8f);
+            // unlit, so Rivet's own core light can't wash the violet out to white
+            magnetMat = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.62f, 0.45f, 1f) };
         }
 
         static void MakeTransparent(Material m)
@@ -223,6 +229,22 @@ namespace Rivet.Game
                 l.type = LightType.Point; l.range = Mathf.Clamp((x1 - x0) / 100f, 2f, 8f); l.intensity = 2.5f; l.color = new Color(0.4f, 1f, 0.3f);
             }
 
+            if (sim.chains.Count > 0)
+            {
+                // roof truss the chains hang from (Rivet bonks on it, see RivetSim roof clamp)
+                float beamY = def.roof + 40;
+                Prim(PrimitiveType.Cube, "Roof Truss", props, RivetSpace.ToWorld(def.xMax / 2, beamY - 10), new Vector3(def.xMax / 100f + 6, 0.2f, 0.4f), darkSteelMat);
+            }
+            foreach (var ch in sim.chains)
+            {
+                var pivot = new GameObject("Chain").transform;
+                pivot.SetParent(props, false);
+                pivot.localPosition = RivetSpace.ToWorld(ch.x, ch.ay);
+                var link = Prim(PrimitiveType.Cylinder, "Links", pivot, Vector3.zero, Vector3.one, chainMat).transform;
+                var hook = Prim(PrimitiveType.Sphere, "Hook", pivot, Vector3.zero, Vector3.one * 0.12f, hookMat).transform;
+                chainObjs.Add((pivot, link, hook, ch));
+            }
+
             foreach (var b in def.barrels)
                 Prim(PrimitiveType.Cylinder, "Barrel", props, RivetSpace.ToWorld(b.x, b.y - 26, 0.45f), new Vector3(0.36f, 0.26f, 0.36f), barrelMat);
 
@@ -281,9 +303,35 @@ namespace Rivet.Game
 
         void AddCoreLight()
         {
+            magnetRing = new GameObject("Magnet Field").transform;
+            magnetRing.SetParent(rivetRoot, false);
+            magnetRing.localPosition = new Vector3(0, 0, -0.05f);
+            magnetRing.gameObject.AddComponent<MeshFilter>().sharedMesh = RingMesh(0.22f, 0.26f, 48);
+            magnetRing.gameObject.AddComponent<MeshRenderer>().sharedMaterial = magnetMat;
+            magnetLight = new GameObject("Magnet Light").AddComponent<Light>();
+            magnetLight.transform.SetParent(rivetRoot, false); magnetLight.transform.localPosition = new Vector3(0, 0, -0.5f);
+            magnetLight.type = LightType.Point; magnetLight.range = 2f; magnetLight.intensity = 2f; magnetLight.color = new Color(0.65f, 0.55f, 1f);
             rivetLight = new GameObject("Core Light").AddComponent<Light>();
             rivetLight.transform.SetParent(rivetRoot, false); rivetLight.transform.localPosition = new Vector3(0, 0, -0.6f);
             rivetLight.type = LightType.Point; rivetLight.color = new Color(1f, 0.7f, 0.4f);
+        }
+
+        // Flat annulus facing the camera (-Z).
+        static Mesh RingMesh(float inner, float outer, int segments)
+        {
+            var verts = new Vector3[segments * 2]; var tris = new int[segments * 6];
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i * Mathf.PI * 2 / segments;
+                var dir = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0);
+                verts[i * 2] = dir * inner; verts[i * 2 + 1] = dir * outer;
+                int n = (i + 1) % segments, t = i * 6;
+                tris[t] = i * 2; tris[t + 1] = n * 2 + 1; tris[t + 2] = i * 2 + 1;
+                tris[t + 3] = i * 2; tris[t + 4] = n * 2; tris[t + 5] = n * 2 + 1;
+            }
+            var m = new Mesh { name = "Ring", vertices = verts, triangles = tris };
+            m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
         }
 
         void SetupCameraAndLights()
@@ -311,8 +359,16 @@ namespace Rivet.Game
             bool left = (kb != null && (kb.leftArrowKey.isPressed || kb.aKey.isPressed)) || (pad != null && (pad.dpad.left.isPressed || pad.leftStick.x.ReadValue() < -0.4f));
             bool right = (kb != null && (kb.rightArrowKey.isPressed || kb.dKey.isPressed)) || (pad != null && (pad.dpad.right.isPressed || pad.leftStick.x.ReadValue() > 0.4f));
             if (right) move++; if (left) move--;
-            bool jumpHeld = (kb != null && (kb.spaceKey.isPressed || kb.upArrowKey.isPressed || kb.wKey.isPressed)) || (pad != null && pad.buttonSouth.isPressed);
-            bool jumpDown = (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame)) || (pad != null && pad.buttonSouth.wasPressedThisFrame);
+            bool upKey = kb != null && (kb.upArrowKey.isPressed || kb.wKey.isPressed);
+            bool up = upKey || (pad != null && (pad.dpad.up.isPressed || pad.leftStick.y.ReadValue() > 0.5f));
+            bool down = (kb != null && (kb.downArrowKey.isPressed || kb.sKey.isPressed)) || (pad != null && (pad.dpad.down.isPressed || pad.leftStick.y.ReadValue() < -0.5f));
+            bool jumpKey = kb != null && (kb.spaceKey.isPressed || kb.zKey.isPressed);
+            bool jumpKeyDown = kb != null && (kb.spaceKey.wasPressedThisFrame || kb.zKey.wasPressedThisFrame);
+            bool upKeyDown = kb != null && (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame);
+            bool padADown = pad != null && pad.buttonSouth.wasPressedThisFrame;
+            bool magKey = kb != null && (kb.xKey.isPressed || kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+            bool magDown = (kb != null && (kb.xKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame)) || (pad != null && pad.buttonWest.wasPressedThisFrame);
+            bool jumpDown = jumpKeyDown || upKeyDown || padADown;
 
             // temporary level select until the title screen exists
             if (kb != null)
@@ -329,10 +385,18 @@ namespace Rivet.Game
                 return;
             }
             if ((kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.selectButton.wasPressedThisFrame)) sim.Restart();
-            if (jumpDown) sim.PressJump();
+            if (jumpKeyDown) sim.PressJump(JumpSource.Key);
+            if (upKeyDown) sim.PressJump(JumpSource.Up);
+            if (padADown) sim.PressJump(JumpSource.PadA);
+            if (magDown) sim.PressMagnet();
 
             acc = Mathf.Min(acc + Time.deltaTime, 0.25f);
-            var inp = new SimInput { move = move, jumpHeld = jumpHeld };
+            var inp = new SimInput
+            {
+                move = move, climb = (down ? 1 : 0) - (up ? 1 : 0),
+                jumpHeld = jumpKey, upHeld = upKey, padAHeld = pad != null && pad.buttonSouth.isPressed,
+                magKeyHeld = magKey, padXHeld = pad != null && pad.buttonWest.isPressed,
+            };
             while (acc >= RivetSim.STEP)
             {
                 prevX = sim.x; prevY = sim.y;
@@ -370,7 +434,7 @@ namespace Rivet.Game
             var L = sim.level;
             float look = Mathf.Clamp(sim.vx * 0.35f, -140, 140);
             float tx = Mathf.Clamp(sim.x - W * 0.42f + look, -140, L.xMax - W);
-            float ty = Mathf.Clamp(sim.y - 420, -40, 300);
+            float ty = Mathf.Clamp(sim.y - 420, L.camMin, 300);
             camX = Mathf.Lerp(camX, tx, 1 - Mathf.Exp(-dt * 5));
             camY = Mathf.Lerp(camY, ty, 1 - Mathf.Exp(-dt * 4));
             shake = Mathf.Max(0, shake - dt * 20);
@@ -409,6 +473,20 @@ namespace Rivet.Game
                 checkpointObjs[i].lamp.sharedMaterial = on ? amberMat : amberOffMat;
                 checkpointObjs[i].light.intensity = on ? 2f : 0f;
             }
+            foreach (var (pivot, link, hook, ch) in chainObjs)
+            {
+                // the held chain is drawn to Rivet; free chains show their full length to the hook
+                float len = ch == sim.chain ? ch.d : ch.len;
+                pivot.localRotation = Quaternion.Euler(0, 0, ch.theta * Mathf.Rad2Deg);
+                link.localPosition = new Vector3(0, -len / 200f, 0);
+                link.localScale = new Vector3(0.025f, len / 200f, 0.025f);
+                hook.localPosition = new Vector3(0, -ch.len / 100f, 0);
+            }
+            bool magnetized = sim.MagnetOn || sim.chain != null;
+            magnetRing.gameObject.SetActive(magnetized);
+            magnetLight.enabled = magnetized;
+            if (magnetized) magnetRing.localScale = Vector3.one * (1 + 0.06f * Mathf.Sin(Time.time * 20));
+
             foreach (var (cwT, cw) in catwalkObjs)
             {
                 bool visible = cw.state != RivetSim.CatwalkState.Gone;
@@ -455,7 +533,12 @@ namespace Rivet.Game
             else if (sim.infuse > 0)
                 GUI.Label(mid, "CHARGING...", big);
             else if (sim.skillMsg > 0)
-                GUI.Label(mid, sim.skillName == "jump" ? "JUMP ONLINE  —  Space / Up / W / (A)" : $"{sim.skillName.ToUpper()} ONLINE", big);
+                GUI.Label(mid, sim.skillName switch
+                {
+                    "jump" => "JUMP ONLINE  —  Space / Up / W / (A)",
+                    "magnet" => "MAGNETISM ONLINE  —  X / Shift / (X) in mid-air",
+                    _ => $"{sim.skillName.ToUpper()} ONLINE",
+                }, big);
 
             if (levelDone)
             {

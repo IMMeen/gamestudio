@@ -28,6 +28,16 @@ namespace Rivet.Sim
         public List<Vector3> toxic = new();        // acid pits: (x0, x1, surface y)
         public List<Vector2> barrels = new();
         public string backdrop;                   // null = warehouse, "vats" = chemical tanks
+        public List<ChainDef> chains = new();
+        public float camMin = -40;                // camera ceiling; acid levels raise it to keep the acid in view
+    }
+
+    // Chain hanging from an anchor at (x, ay), length len, ending in a weighted hook.
+    public struct ChainDef
+    {
+        public const float DefaultAnchorY = 70;
+        public float x, len, ay;
+        public ChainDef(float x, float len, float ay = DefaultAnchorY) { this.x = x; this.len = len; this.ay = ay; }
     }
 
     public struct CatwalkDef

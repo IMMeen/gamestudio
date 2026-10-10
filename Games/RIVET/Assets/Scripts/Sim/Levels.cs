@@ -15,7 +15,7 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 4;
+        public static int Count => 5;
 
         public static LevelDef Get(int i) => i switch
         {
@@ -23,6 +23,7 @@ namespace Rivet.Sim
             1 => AbandonedWarehouse(),
             2 => FreightLifts(),
             3 => ChemicalVats(),
+            4 => AcidHall(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
@@ -99,6 +100,41 @@ namespace Rivet.Sim
             exit = new Vector2(5960, 380),
             skylights = new List<Vector2Int> { new(150,0), new(700,1), new(1300,0), new(1900,1), new(2550,1), new(3150,0), new(3800,1), new(4450,0), new(5050,1), new(5700,0) },
             lamps = new List<Vector2> { new(2700,180), new(4420,110), new(5350,170) },
+        };
+
+        static LevelDef AcidHall() => new LevelDef
+        {
+            name = "The Acid Hall",
+            xMax = 5040,
+            camMin = 40,
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-300, -60,-300, -60,460, 420,460, 420,FB),
+                P(2400,FB, 2400,430, 2560,430, 2560,FB),
+                P(4600,FB, 4600,460, 5040,460, 5040,-300, 5300,-300, 5300,FB),
+            },
+            toxic = new List<Vector3> { Acid(420,2400), Acid(2560,4600) },
+            chains = new List<ChainDef>
+            {
+                new(580,270), new(920,250), new(1260,280), new(1600,245), new(1940,270), new(2250,250),
+                new(2720,260), new(3060,250), new(3400,280), new(3740,250), new(4080,270), new(4420,250),
+            },
+            signs = new List<Sign>
+            {
+                new(40, 250, "JUMP, THEN SPACE: LATCH ON", false, "JUMP (A), THEN X: LATCH ON"),
+                new(40, 295, "▲▼ CLIMB   ◀▶ SWING", false, "LEFT STICK: CLIMB AND SWING"),
+                new(40, 340, "SPACE: LET GO", false, "A: LET GO"),
+            },
+            barrels = new List<Vector2> { new(330,460), new(4700,460) },
+            cells = new List<Vector2>
+            {
+                new(750,200), new(1090,190), new(1430,210), new(1770,190), new(2100,200), new(2480,380),
+                new(2890,200), new(3230,190), new(3570,210), new(3910,190), new(4250,200), new(4800,420),
+            },
+            checkpoints = new List<Vector2> { new(60,460), new(2480,430), new(4680,460) },
+            exit = new Vector2(4900, 460),
+            skylights = new List<Vector2Int> { new(300,1), new(800,0), new(1300,1), new(1800,0), new(2300,1), new(2800,1), new(3300,0), new(3800,1), new(4300,0), new(4800,1) },
+            lamps = new List<Vector2> { new(2480,200), new(4750,180) },
         };
 
         static LevelDef ChemicalVats() => new LevelDef
