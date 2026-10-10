@@ -1,0 +1,312 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Rivet.Game
+{
+    // All sound is synthesized, as in the prototype (spec section 11): no audio files ship. Each effect is the
+    // prototype's Web Audio recipe (oscillator tones with exponential pitch slides and decays, band-passed
+    // noise hits) rendered once into an AudioClip at startup. The wind ambience and the magnetic hum are
+    // generated live. M mutes. Controllers rumble on chain latches, hard landings, falls and power unlocks.
+    public class RivetAudio : MonoBehaviour
+    {
+        const int Rate = 44100;
+        const string MuteKey = "rivet-muted";
+
+        public enum Wave { Square, Triangle, Sawtooth, Sine }
+
+        readonly Dictionary<string, AudioClip> clips = new();
+        AudioSource oneShots, wind;
+        AudioLowPassFilter windFilter;
+        HumVoice hum;
+        float rumbleUntil;
+
+        public bool Muted { get; private set; }
+
+        public static RivetAudio Create(Transform parent)
+        {
+            var go = new GameObject("Audio");
+            go.transform.SetParent(parent, false);
+            var a = go.AddComponent<RivetAudio>();
+            a.Build();
+            return a;
+        }
+
+        void Build()
+        {
+            if (!FindAnyObjectByType<AudioListener>()) gameObject.AddComponent<AudioListener>();
+            oneShots = gameObject.AddComponent<AudioSource>();
+            oneShots.playOnAwake = false; oneShots.spatialBlend = 0;
+
+            // ambient wind: soft brown noise through a low-pass whose cutoff sweeps slowly (380 Hz +/- 180)
+            var windGo = new GameObject("Wind"); windGo.transform.SetParent(transform, false);
+            wind = windGo.AddComponent<AudioSource>();
+            wind.clip = WindClip(); wind.loop = true; wind.volume = 0.168f; wind.spatialBlend = 0;
+            windFilter = windGo.AddComponent<AudioLowPassFilter>();
+            windFilter.cutoffFrequency = 380; windFilter.lowpassResonanceQ = 1;
+            wind.Play();
+
+            // magnetic hum: generated live so its pitch and filter can follow the swing
+            var humGo = new GameObject("Magnet Hum"); humGo.transform.SetParent(transform, false);
+            var humSrc = humGo.AddComponent<AudioSource>(); humSrc.spatialBlend = 0; humSrc.playOnAwake = false;
+            hum = humGo.AddComponent<HumVoice>();
+            humSrc.Play();
+
+            BuildEffects();
+            SetMuted(PlayerPrefs.GetInt(MuteKey, 0) == 1);
+        }
+
+        public void ToggleMute() { SetMuted(!Muted); PlayerPrefs.SetInt(MuteKey, Muted ? 1 : 0); PlayerPrefs.Save(); }
+        void SetMuted(bool m) { Muted = m; AudioListener.volume = m ? 0 : 1; }
+
+        void Update()
+        {
+            windFilter.cutoffFrequency = 380 + 180 * Mathf.Sin(2 * Mathf.PI * 0.07f * Time.time);
+            if (rumbleUntil > 0 && Time.unscaledTime > rumbleUntil) { Gamepad.current?.SetMotorSpeeds(0, 0); rumbleUntil = 0; }
+        }
+
+        void OnDisable() { Gamepad.current?.SetMotorSpeeds(0, 0); }
+
+        // ---------------- playback ----------------
+        public void Play(string name, float volumeScale = 1f)
+        {
+            if (clips.TryGetValue(name, out var c)) oneShots.PlayOneShot(c, volumeScale);
+            else Debug.LogWarning($"RIVET: no sound named {name}");
+        }
+
+        // Landing thud scales with impact speed (prototype: min(0.35, v / 2200)); the clip is rendered at full 0.35.
+        public void Land(float impact) => Play("land", Mathf.Min(0.35f, impact / 2200f) / 0.35f);
+
+        public void Rumble(float low, float high, float ms)
+        {
+            var pad = Gamepad.current;
+            if (pad == null) return;
+            pad.SetMotorSpeeds(low, high);
+            rumbleUntil = Time.unscaledTime + ms / 1000f;
+        }
+
+        // Hum: on while magnetized or on a chain; pitch and brightness rise with swing speed (0..1).
+        public void SetHum(bool on, float swing, bool magnetField) => hum.Set(on, swing, magnetField);
+
+        // ---------------- the prototype's effects ----------------
+        void BuildEffects()
+        {
+            Add("jump", s => s.Tone(220, 0.16f, Wave.Square, 0.035f, 260));
+            Add("land", s => s.Noise(0.12f, 0.35f, 180));
+            Add("cell", s => { s.Tone(880, 0.09f, Wave.Triangle, 0.06f); s.Tone(1320, 0.14f, Wave.Triangle, 0.05f, 0, 0.07f); });
+            Add("creak", s => { s.Tone(90, 0.5f, Wave.Sawtooth, 0.03f, -40); s.Noise(0.3f, 0.08f, 900); });
+            Add("collapse", s => { s.Noise(0.6f, 0.3f, 400); s.Tone(70, 0.6f, Wave.Sawtooth, 0.05f, -35); });
+            Add("bonk", s => s.Noise(0.08f, 0.15f, 1200));
+            Add("clank", s => { s.Noise(0.1f, 0.12f, 600); s.Tone(140, 0.12f, Wave.Square, 0.02f); });
+            Add("die", s => s.Tone(300, 0.5f, Wave.Sawtooth, 0.05f, -250));
+            Add("sizzle", s => { s.Noise(0.7f, 0.35f, 3000); s.Tone(180, 0.6f, Wave.Sawtooth, 0.04f, -140); });
+            Add("check", s => { s.Tone(523, 0.12f, Wave.Triangle, 0.05f); s.Tone(659, 0.12f, Wave.Triangle, 0.05f, 0, 0.1f); s.Tone(784, 0.25f, Wave.Triangle, 0.05f, 0, 0.2f); });
+            Add("magnet", s => { s.Tone(220, 0.3f, Wave.Sine, 0.05f, 420); s.Tone(440, 0.2f, Wave.Triangle, 0.02f, 200); });
+            Add("latch", s => { s.Noise(0.08f, 0.2f, 900); s.Tone(160, 0.12f, Wave.Square, 0.03f, -40); s.Tone(880, 0.1f, Wave.Sine, 0.03f); });
+            Add("double", s => { s.Tone(330, 0.18f, Wave.Square, 0.035f, 440); s.Tone(660, 0.12f, Wave.Triangle, 0.03f, 300, 0.03f); });
+            Add("release", s => s.Tone(330, 0.14f, Wave.Triangle, 0.03f, 180));
+            Add("dud", s => { s.Tone(120, 0.12f, Wave.Square, 0.03f, -50); s.Noise(0.08f, 0.06f, 2200); });
+            Add("infuse", s =>
+            {
+                s.Tone(70, 2.3f, Wave.Sawtooth, 0.04f, 520); s.Tone(140, 2.3f, Wave.Triangle, 0.03f, 900);
+                var r = new System.Random(9);
+                for (int i = 0; i < 8; i++) s.Noise(0.09f, 0.12f, 2500 + (float)r.NextDouble() * 2000, i * 0.26f);
+            });
+            Add("skill", s => { float[] f = { 392, 523, 659, 784, 1046 }; for (int i = 0; i < f.Length; i++) s.Tone(f[i], 0.35f, Wave.Triangle, 0.06f, 0, i * 0.09f); });
+            Add("exitLocked", s => { s.Noise(0.25f, 0.18f, 3200); s.Tone(90, 0.2f, Wave.Sawtooth, 0.04f, -30); });
+            Add("exitZap", s =>
+            {
+                // whoosh: noise through a band-pass sweeping 250 -> 2600 -> 500 Hz, swelling to 0.42 and away
+                s.Whoosh(1.3f);
+                // opening zap: two falling electrical snaps and a few crackles
+                s.Tone(1500, 0.18f, Wave.Sawtooth, 0.05f, -1350); s.Tone(900, 0.12f, Wave.Square, 0.03f, -820, 0.02f);
+                float[] dts = { 0, 0.05f, 0.12f, 0.22f, 0.34f };
+                for (int k = 0; k < dts.Length; k++) s.Noise(0.04f + k * 0.01f, 0.14f, 5200 + k * 500, dts[k]);
+            });
+            Add("zapPop", s => { s.Tone(2200, 0.16f, Wave.Sawtooth, 0.05f, -1900); s.Tone(140, 0.22f, Wave.Square, 0.03f, -90); s.Noise(0.12f, 0.28f, 6500); });
+            Add("tick", s => s.Tone(660, 0.12f, Wave.Square, 0.05f));
+            Add("go", s => { s.Tone(990, 0.35f, Wave.Square, 0.05f); s.Tone(1320, 0.3f, Wave.Triangle, 0.04f, 0, 0.05f); });
+            Add("win", s => { float[] f = { 523, 659, 784, 1046 }; for (int i = 0; i < f.Length; i++) s.Tone(f[i], 0.3f, Wave.Triangle, 0.06f, 0, i * 0.13f); });
+            Add("splash", s => s.Noise(0.5f, 0.15f, 2800));
+
+            // cutscene images (csSound / roofSound)
+            Add("intro1", s => { s.Tone(90, 0.5f, Wave.Sawtooth, 0.03f, -40); s.Noise(0.3f, 0.08f, 900); s.Noise(0.6f, 0.3f, 400, 0.18f); s.Tone(70, 0.6f, Wave.Sawtooth, 0.05f, -35, 0.18f); });
+            Add("intro2", s => { s.Noise(0.9f, 0.45f, 140); s.Noise(0.5f, 0.2f, 1600); s.Tone(55, 0.7f, Wave.Sawtooth, 0.05f, -20); });
+            Add("intro3", s => { s.Tone(90, 1.1f, Wave.Sawtooth, 0.035f, 700); s.Tone(660, 0.25f, Wave.Triangle, 0.05f, 0, 0.9f); s.Tone(990, 0.4f, Wave.Triangle, 0.05f, 0, 1.05f); });
+            Add("roof0", s => { s.Noise(1.6f, 0.12f, 300); s.Tone(55, 1.6f, Wave.Sine, 0.03f, -10); });
+            Add("roof1", s => { s.Tone(110, 2.2f, Wave.Sine, 0.04f); s.Tone(220, 2.2f, Wave.Triangle, 0.02f, 4); s.Tone(880, 1.4f, Wave.Sine, 0.015f, 40, 0.3f); });
+            Add("roof2", s =>
+            {
+                float[] f = { 660, 880, 1175, 1568 };
+                for (int k = 0; k < f.Length; k++) s.Tone(f[k], 0.16f, Wave.Square, 0.035f, 0, 0.9f + k * 0.08f);
+                s.Tone(1760, 0.3f, Wave.Triangle, 0.04f, 200, 0.9f + 0.36f);
+            });
+        }
+
+        void Add(string name, Action<Synth> recipe)
+        {
+            var s = new Synth();
+            recipe(s);
+            clips[name] = s.ToClip(name);
+        }
+
+        static AudioClip WindClip()
+        {
+            // prototype: last = (last + 0.02 * white) / 1.02; sample = last * 3.5, 3 s loop
+            int len = Rate * 3;
+            var d = new float[len];
+            var r = new System.Random(1);
+            float last = 0;
+            for (int i = 0; i < len; i++) { float w = (float)r.NextDouble() * 2 - 1; last = (last + 0.02f * w) / 1.02f; d[i] = last * 3.5f; }
+            // crossfade the ends so the loop has no click
+            int x = Rate / 10;
+            for (int i = 0; i < x; i++) { float a = i / (float)x; d[i] = d[i] * a + d[len - x + i] * (1 - a); }
+            Array.Resize(ref d, len - x);
+            var clip = AudioClip.Create("Wind", d.Length, 1, Rate, false);
+            clip.SetData(d, 0);
+            return clip;
+        }
+
+        // ---------------- offline synth ----------------
+        // Mirrors the prototype's tone() and noiseHit(): sounds are mixed into one buffer, each with its own start delay.
+        public class Synth
+        {
+            float[] buf = new float[Rate / 4];
+            readonly System.Random rng = new(7);
+
+            void Ensure(int n) { if (n > buf.Length) Array.Resize(ref buf, Mathf.Max(n, buf.Length * 2)); }
+            int used;
+
+            // Oscillator: frequency ramps exponentially to max(30, freq + slide) over dur; gain ramps exponentially to 0.0001.
+            public void Tone(float freq, float dur, Wave type, float vol, float slide = 0, float delay = 0)
+            {
+                int start = (int)(delay * Rate), n = (int)((dur + 0.02f) * Rate);
+                Ensure(start + n); used = Mathf.Max(used, start + n);
+                float target = slide != 0 ? Mathf.Max(30, freq + slide) : freq;
+                double phase = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate, k = Mathf.Min(1, t / dur);
+                    float f = freq * Mathf.Pow(target / freq, k);
+                    float g = t > dur ? 0 : vol * Mathf.Pow(0.0001f / vol, k);
+                    phase += f / Rate; phase -= Math.Floor(phase);
+                    float p = (float)phase, v;
+                    switch (type)
+                    {
+                        case Wave.Square: v = p < 0.5f ? 1 : -1; break;
+                        case Wave.Triangle: v = 1 - 4 * Mathf.Abs(p - 0.5f); break;
+                        case Wave.Sawtooth: v = 2 * p - 1; break;
+                        default: v = Mathf.Sin(2 * Mathf.PI * p); break;
+                    }
+                    buf[start + i] += v * g;
+                }
+            }
+
+            // White noise fading linearly to silence, through a band-pass (Q 0.8) centred on freq.
+            public void Noise(float dur, float vol, float freq, float delay = 0)
+            {
+                int start = (int)(delay * Rate), n = (int)(dur * Rate);
+                Ensure(start + n); used = Mathf.Max(used, start + n);
+                var bp = Biquad.BandPass(freq, 0.8f);
+                for (int i = 0; i < n; i++)
+                {
+                    float w = ((float)rng.NextDouble() * 2 - 1) * (1 - i / (float)n);
+                    buf[start + i] += bp.Process(w) * vol;
+                }
+            }
+
+            // The exit whoosh: band-passed noise whose centre sweeps up then away, with a swell.
+            public void Whoosh(float dur)
+            {
+                int n = (int)(dur * Rate);
+                Ensure(n); used = Mathf.Max(used, n);
+                var bp = Biquad.BandPass(250, 1.4f);
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    float f = t < 0.75f ? 250 * Mathf.Pow(2600f / 250, t / 0.75f) : 2600 * Mathf.Pow(500f / 2600, Mathf.Min(1, (t - 0.75f) / 0.5f));
+                    float g = t < 0.6f ? 0.0001f * Mathf.Pow(0.42f / 0.0001f, t / 0.6f) : 0.42f * Mathf.Pow(0.0001f / 0.42f, Mathf.Min(1, (t - 0.6f) / 0.65f));
+                    if ((i & 31) == 0) bp.SetBandPass(f, 1.4f);
+                    buf[i] += bp.Process((float)rng.NextDouble() * 2 - 1) * g;
+                }
+            }
+
+            public AudioClip ToClip(string name)
+            {
+                var data = new float[Mathf.Max(1, used)];
+                Array.Copy(buf, data, data.Length);
+                var clip = AudioClip.Create(name, data.Length, 1, Rate, false);
+                clip.SetData(data, 0);
+                return clip;
+            }
+        }
+
+        // RBJ biquad (the Web Audio BiquadFilterNode uses the same cookbook formulas).
+        public struct Biquad
+        {
+            float b0, b1, b2, a1, a2, x1, x2, y1, y2;
+
+            public static Biquad BandPass(float f, float q) { var b = new Biquad(); b.SetBandPass(f, q); return b; }
+            public static Biquad LowPass(float f, float q) { var b = new Biquad(); b.SetLowPass(f, q); return b; }
+
+            public void SetBandPass(float f, float q)
+            {
+                float w = 2 * Mathf.PI * Mathf.Clamp(f, 10, Rate * 0.45f) / Rate, alpha = Mathf.Sin(w) / (2 * q), a0 = 1 + alpha;
+                b0 = alpha / a0; b1 = 0; b2 = -alpha / a0; a1 = -2 * Mathf.Cos(w) / a0; a2 = (1 - alpha) / a0;
+            }
+
+            public void SetLowPass(float f, float q)
+            {
+                float w = 2 * Mathf.PI * Mathf.Clamp(f, 10, Rate * 0.45f) / Rate, alpha = Mathf.Sin(w) / (2 * q), c = Mathf.Cos(w), a0 = 1 + alpha;
+                b0 = (1 - c) / 2 / a0; b1 = (1 - c) / a0; b2 = b0; a1 = -2 * c / a0; a2 = (1 - alpha) / a0;
+            }
+
+            public float Process(float x)
+            {
+                float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+                x2 = x1; x1 = x; y2 = y1; y1 = y;
+                return y;
+            }
+        }
+    }
+
+    // The magnetic hum (prototype updateHum): a 62 Hz sawtooth plus a 124 Hz sine through a resonant low-pass,
+    // with a 7 Hz tremolo. While on a chain the pitch rises up to +18 / +36 Hz and the filter opens with swing speed.
+    public class HumVoice : MonoBehaviour
+    {
+        volatile float targetGain, targetF1 = 62, targetF2 = 124, targetCut = 320;
+        float gain, f1 = 62, f2 = 124, cut = 320;
+        double p1, p2, trem;
+        RivetAudio.Biquad lp = RivetAudio.Biquad.LowPass(320, 2);
+        int sampleRate;
+
+        void Awake() { sampleRate = AudioSettings.outputSampleRate; }
+
+        public void Set(bool on, float swing, bool magnetField)
+        {
+            targetGain = on ? 0.05f : 0;
+            targetF1 = 62 + 18 * swing; targetF2 = 124 + 36 * swing;
+            targetCut = 320 + 500 * swing + (magnetField ? 200 : 0);
+        }
+
+        void OnAudioFilterRead(float[] data, int channels)
+        {
+            float dt = 1f / sampleRate;
+            // smoothing time constants from the prototype's setTargetAtTime calls
+            float kOn = 1 - Mathf.Exp(-dt / (targetGain > gain ? 0.04f : 0.08f)), kF = 1 - Mathf.Exp(-dt / 0.1f);
+            for (int i = 0; i < data.Length; i += channels)
+            {
+                gain += (targetGain - gain) * kOn;
+                f1 += (targetF1 - f1) * kF; f2 += (targetF2 - f2) * kF; cut += (targetCut - cut) * kF;
+                if ((i & 63) == 0) lp.SetLowPass(cut * 44100f / sampleRate, 2);
+                p1 += f1 * dt; p1 -= Math.Floor(p1);
+                p2 += f2 * dt; p2 -= Math.Floor(p2);
+                trem += 7 * dt; trem -= Math.Floor(trem);
+                float saw = 2 * (float)p1 - 1, sine = Mathf.Sin(2 * Mathf.PI * (float)p2);
+                float v = lp.Process(saw + sine) * (1 + 0.25f * Mathf.Sin(2 * Mathf.PI * (float)trem)) * gain;
+                for (int c = 0; c < channels; c++) data[i + c] = v;
+            }
+        }
+    }
+}

@@ -26,7 +26,8 @@ namespace Rivet.Game
         static readonly Color Green = new(0.45f, 1f, 0.6f);
         static readonly Color Red = new(1f, 0.38f, 0.32f);
 
-        public event Action StartGame, Next, Title, Rooftop;
+        public event Action StartGame, Next, Title, Rooftop, MuteClicked;
+        TextMeshProUGUI soundLabel;
 
         internal static TMP_FontAsset DisplayFont, BodyFont;
 
@@ -84,6 +85,13 @@ namespace Rivet.Game
             BuildTitle(levelCount, nameOf);
             BuildCleared();
             BuildEnd();
+
+            // Sound button, top right (M toggles too)
+            var sound = MakeButton(root, "Sound: on (M)", 11, 22, () => MuteClicked?.Invoke());
+            var srt = (RectTransform)sound.transform;
+            srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(1, 1); srt.anchoredPosition = new Vector2(-12, -10); srt.sizeDelta = new Vector2(110, 22);
+            sound.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
+            soundLabel = sound.GetComponentInChildren<TextMeshProUGUI>();
 
             // fade covers everything, never blocks clicks
             fadeImage = Img("Fade", root, Color.black);
@@ -344,6 +352,8 @@ namespace Rivet.Game
         }
 
         public void PulseWallet() => walletPulse = 0.35f;
+
+        public void SetMuted(bool muted) => soundLabel.text = muted ? "Sound: off (M)" : "Sound: on (M)";
 
         public void Banner(string big, string small, float seconds, Color? color = null)
         {

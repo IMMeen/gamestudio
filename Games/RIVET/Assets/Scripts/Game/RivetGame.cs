@@ -57,15 +57,19 @@ namespace Rivet.Game
         State state;
         RivetUI ui;
         Cutscenes cutscenes;
+        RivetAudio audioFx;
         const string WalletKey = "rivet-orbs-v1", RooftopKey = "rivet-rooftop-seen";
 
         void Start()
         {
             kit = new PropKit(propsModel);
+            audioFx = RivetAudio.Create(transform);
             MakeMaterials();
             RivetUI.SetFonts(displayFont, bodyFont);
             ui = RivetUI.Create(transform, Levels.Count, i => Levels.Get(i).name);
             ui.StartGame += NewGame;
+            ui.MuteClicked += ToggleMute;
+            ui.SetMuted(audioFx.Muted);
             ui.Rooftop += () => PlayCutscene(Cutscenes.Scene.Rooftop, GoTitle);
             ui.SelectLevel += i => { SelectLevel(i); Play(); };
             ui.Next += AdvanceFromCleared;
@@ -92,7 +96,8 @@ namespace Rivet.Game
 
         void PlayCutscene(Cutscenes.Scene which, System.Action then)
         {
-            if (!cutscenes) cutscenes = Cutscenes.Create(transform, cam, kit, rivetModel);
+            if (!cutscenes) cutscenes = Cutscenes.Create(transform, cam, kit, rivetModel, audioFx);
+            audioFx.SetHum(false, 0, false);
             state = State.Cutscene;
             ui.HideAll();
             fade = 0; ui.Fade = 0;
@@ -570,10 +575,12 @@ namespace Rivet.Game
 
             fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
             ui.Fade = fade;
+            if (kb != null && kb.mKey.wasPressedThisFrame) ToggleMute();
 
             if (state == State.Cutscene) return; // the cutscene owns the camera and input
             if (state != State.Playing)
             {
+                audioFx.SetHum(false, 0, false);
                 // menus own the input; the level behind just animates
                 UpdateCamera(Time.deltaTime);
                 UpdateVisuals();
@@ -607,6 +614,9 @@ namespace Rivet.Game
             HandleEvents();
             UpdateCamera(Time.deltaTime);
             UpdateVisuals();
+            // magnetic hum while the field is on or Rivet hangs on a chain; it rises with swing speed
+            audioFx.SetHum(sim.exiting <= 0 && (sim.chain != null || sim.MagnetOn),
+                sim.chain != null ? Mathf.Min(1, Mathf.Abs(sim.chain.omega) / 2.5f) : 0, sim.MagnetOn);
 
             var active = new List<bool>(sim.checkpoints.Count);
             foreach (var c in sim.checkpoints) active.Add(c.active);
@@ -617,6 +627,7 @@ namespace Rivet.Game
         {
             foreach (var e in sim.events)
             {
+                PlaySound(e);
                 switch (e)
                 {
                     case SimEvent.HardLand: shake = 6; break;
@@ -645,6 +656,42 @@ namespace Rivet.Game
                 }
             }
             sim.events.Clear();
+        }
+
+        void ToggleMute()
+        {
+            audioFx.ToggleMute();
+            ui.SetMuted(audioFx.Muted);
+        }
+
+        // Sound and controller rumble for each simulation event (prototype sfx calls and rumble() sites).
+        void PlaySound(SimEvent e)
+        {
+            switch (e)
+            {
+                case SimEvent.Jump: audioFx.Play("jump"); break;
+                case SimEvent.DoubleJump: audioFx.Play("double"); audioFx.Rumble(0.2f, 0.5f, 90); break;
+                case SimEvent.Land: audioFx.Land(sim.lastImpact); break;
+                case SimEvent.HardLand: audioFx.Land(sim.lastImpact); audioFx.Rumble(0.5f, 0.3f, 120); break;
+                case SimEvent.Bonk: case SimEvent.ChainBonk: audioFx.Play("bonk"); break;
+                case SimEvent.Orb: audioFx.Play("cell"); break;
+                case SimEvent.Checkpoint: audioFx.Play("check"); break;
+                case SimEvent.Die: audioFx.Play("die"); audioFx.Rumble(0.8f, 0.6f, 280); break;
+                case SimEvent.AcidDeath: audioFx.Play("sizzle"); audioFx.Rumble(0.8f, 0.6f, 280); break;
+                case SimEvent.Dud: case SimEvent.NotEnoughOrbs: audioFx.Play("dud"); break;
+                case SimEvent.InfuseStart: audioFx.Play("infuse"); break;
+                case SimEvent.SkillUnlocked: audioFx.Play("skill"); audioFx.Rumble(0.6f, 1f, 500); break;
+                case SimEvent.ExitLockedBuzz: audioFx.Play("exitLocked"); audioFx.Rumble(0.4f, 0.3f, 120); break;
+                case SimEvent.ExitStart: audioFx.Play("exitZap"); audioFx.Rumble(0.5f, 0.9f, 350); break;
+                case SimEvent.ExitPop: audioFx.Play("zapPop"); break;
+                case SimEvent.LevelDone: audioFx.Play("win"); break;
+                case SimEvent.CatwalkCreak: audioFx.Play("creak"); break;
+                case SimEvent.CatwalkCollapse: audioFx.Play("collapse"); break;
+                case SimEvent.LiftClank: audioFx.Play("clank"); break;
+                case SimEvent.Magnetize: audioFx.Play("magnet"); break;
+                case SimEvent.Latch: audioFx.Play("latch"); audioFx.Rumble(0.3f, 0.5f, 90); break;
+                case SimEvent.Release: audioFx.Play("release"); break;
+            }
         }
 
         void RevealAfterChargingSigns()
@@ -721,6 +768,9 @@ namespace Rivet.Game
                 liftT.localPosition = RivetSpace.ToWorld(lift.x + lift.w / 2, ly);
                 // sinking lifts strobe red while descending; others blink amber
                 bool sinkingDown = lift.Dips && lift.dy > 0;
+                // splash as a sinking lift goes under, if it's on screen
+                if (state == State.Playing && lift.prevY < RivetSim.TOX && lift.y >= RivetSim.TOX && lift.x + lift.w > camX - 50 && lift.x < camX + W + 50)
+                    audioFx.Play("splash");
                 bool on = sinkingDown ? (Time.time * 8 % 1) < 0.5f : (Time.time * 1.5f % 1) < 0.6f;
                 beacon.sharedMaterial = sinkingDown ? beaconRedMat : beaconMat;
                 beacon.enabled = on;

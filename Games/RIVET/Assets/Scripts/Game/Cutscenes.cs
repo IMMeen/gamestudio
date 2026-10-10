@@ -55,12 +55,14 @@ namespace Rivet.Game
 
         public bool Playing => chrome && chrome.activeSelf;
 
-        public static Cutscenes Create(Transform parent, Camera cam, PropKit kit, GameObject rivetModel)
+        RivetAudio audioFx;
+
+        public static Cutscenes Create(Transform parent, Camera cam, PropKit kit, GameObject rivetModel, RivetAudio audioFx)
         {
             var go = new GameObject("Cutscenes");
             go.transform.SetParent(parent, false);
             var c = go.AddComponent<Cutscenes>();
-            c.cam = cam; c.kit = kit; c.rivetModel = rivetModel;
+            c.cam = cam; c.kit = kit; c.rivetModel = rivetModel; c.audioFx = audioFx;
             c.BuildChrome();
             return c;
         }
@@ -103,6 +105,12 @@ namespace Rivet.Game
             for (int d = 0; d < dots.Count; d++) dots[d].color = d == i ? Amber : new Color(0.78f, 0.83f, 0.74f, 0.3f);
             foreach (var o in shotObjects) if (o) Destroy(o);
             shotObjects.Clear();
+            // each image has its own sound (prototype csSound / roofSound; the first intro image is silent)
+            if (audioFx)
+            {
+                if (scene == Scene.Intro && i > 0) audioFx.Play("intro" + i);
+                else if (scene == Scene.Rooftop) audioFx.Play("roof" + i);
+            }
             if (scene == Scene.Intro) SetupIntroShot(i); else SetupRoofShot(i);
         }
 

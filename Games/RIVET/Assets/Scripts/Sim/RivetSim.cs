@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk }
+    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -69,6 +69,7 @@ namespace Rivet.Sim
         public float x, y, vx, vy, angle, spin, nx, ny = -1, coyote, jumpBuf, squash, prevY, power = 0.3f, infuse, exiting;
         public bool grounded, jumping, canJump = true, canMagnet, canDouble, usedDouble, gone;
         public Lift onElev;
+        public float lastImpact; // speed into the ground on the last step (drives the landing thud)
         public Chain chain, lastChain;
         public float magnetT, regrab, magReq;
         public bool magHeld, releaseReq, padJump;
@@ -255,6 +256,7 @@ namespace Rivet.Sim
             Collide();
             grounded = contactGround; nx = contactNx; ny = contactNy;
             onElev = contactGround ? contactElev : null;
+            lastImpact = contactImpact;
             if (onElev != null) vy = 0;
             if (grounded)
             {
@@ -416,7 +418,9 @@ namespace Rivet.Sim
 
         void ExitStep(float dt)
         {
+            float before = exiting;
             exiting -= dt;
+            if (before > EXIT_T / 2 && exiting <= EXIT_T / 2) events.Add(SimEvent.ExitPop); // halfway: Rivet blinks out
             float cx = level.exit.x + EXIT_W / 2, cy = level.exit.y - EXIT_H * 0.45f;
             float k = 1 - Mathf.Exp(-dt * 9);
             x = Mathf.Lerp(x, cx, k); y = Mathf.Lerp(y, cy, k); vx = vy = 0; spin += dt * 30; angle += spin * dt; power = 1.6f;
