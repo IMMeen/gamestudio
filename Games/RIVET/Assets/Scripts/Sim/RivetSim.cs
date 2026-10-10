@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone }
+    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank }
 
     public struct SimInput
     {
@@ -14,51 +14,75 @@ namespace Rivet.Sim
 
     // Deterministic port of the prototype's player physics (Docs/Rivet_ The Abandoned Warehouse.html, update/collide).
     // Units are prototype pixels, y down, fixed 1/120 s steps, so every tuned number in the design spec applies as-is.
-    // Not yet ported: chains/magnetism, freight lifts, catwalks, acid.
+    // Not yet ported: chains/magnetism.
     public class RivetSim
     {
         public const float R = 18, G = 1900, JUMP = 700, ACC = 1500, AIR = 950, MAXV = 380, FRIC = 900, STEP = 1f / 120f;
         public const float ACC_START = 1000, ACC_CREEP = 110, MAXV_HELD = 520, HOLD_FULL = 3f;
-        public const float DEATH_Y = 880, EXIT_T = 1.6f, EXIT_W = 72, EXIT_H = 112;
+        public const float DEATH_Y = 880, TOX = 545, EXIT_T = 1.6f, EXIT_W = 72, EXIT_H = 112;
+        public const float CATWALK_SHAKE = 0.55f, CATWALK_RETURN = 5f;
 
         public struct Seg { public float ax, ay, bx, by, minx, maxx, miny, maxy; }
 
         public class Orb { public Vector2 pos; public bool got; }
         public class Checkpoint { public Vector2 pos; public bool active; }
 
+        public enum CatwalkState { Ok, Shaking, Falling, Gone }
+        public class Catwalk
+        {
+            public CatwalkDef def; public CatwalkState state; public float t, dy, vy, rot, rotDir;
+            public float x => def.x; public float y => def.y; public float w => def.w; public bool rotting => def.rotting;
+        }
+
+        public class Lift
+        {
+            public LiftDef def; public float y, prevY, dy;
+            public float x => def.x; public float w => def.w;
+            public bool Dips => Mathf.Max(def.y0, def.y1) > TOX;
+        }
+
         public readonly LevelDef level;
         public readonly List<Seg> segs = new();
         public readonly List<Orb> orbs = new();
         public readonly List<Checkpoint> checkpoints = new();
+        public readonly List<Catwalk> catwalks = new();
+        public readonly List<Lift> lifts = new();
         public readonly List<SimEvent> events = new();
 
         // Player state (names follow the prototype's `p` object)
         public float x, y, vx, vy, angle, spin, nx, ny = -1, coyote, jumpBuf, squash, prevY, power = 0.3f, infuse, exiting;
         public bool grounded, jumping, canJump = true, canMagnet, canDouble, usedDouble, gone;
-        public float lastImpact, lastBonk;
+        public Lift onElev;
 
         public int wallet;
         public int deaths;
-        public float runTime;
+        public float runTime, liftClock;
         public bool cubbyUsed;
         public Checkpoint cp;
         public float bayMsg, skillMsg;
         public string skillName = "jump";
 
         int holdDir; float holdT, dudCool, bayMsgCool;
-        bool contactGround; float contactNx, contactNy = -1, contactImpact, contactBonk;
+        bool contactGround; float contactNx, contactNy = -1, contactImpact, contactBonk; Lift contactElev;
 
-        public RivetSim(LevelDef def, int startingWallet)
+        public RivetSim(LevelDef def, int startingWallet, bool canMagnet = false, bool canDouble = false)
         {
             level = def;
             wallet = startingWallet;
             BuildSegments();
             foreach (var c in def.cells) orbs.Add(new Orb { pos = c });
             foreach (var c in def.checkpoints) checkpoints.Add(new Checkpoint { pos = c });
+            for (int k = 0; k < def.catwalks.Count; k++)
+                catwalks.Add(new Catwalk { def = def.catwalks[k], rotDir = (k % 2 == 0 ? -1 : 1) * (0.6f + 0.6f * Frac(k * 0.618f)) });
+            foreach (var l in def.lifts) lifts.Add(new Lift { def = l, y = l.y0, prevY = l.y0 });
             canJump = !def.noJump;
+            this.canMagnet = canMagnet;
+            this.canDouble = canDouble;
             cp = checkpoints[0]; cp.active = true;
             SpawnAt(cp);
         }
+
+        static float Frac(float v) => v - Mathf.Floor(v);
 
         void BuildSegments()
         {
@@ -82,12 +106,11 @@ namespace Rivet.Sim
 
         public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, _ => true };
         public bool ExitLocked => !string.IsNullOrEmpty(level.requires) && !HasSkill(level.requires);
-        public Vector2 ExitPos => level.exit;
 
         public void SpawnAt(Checkpoint c)
         {
             x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false;
-            coyote = 0; jumpBuf = 0; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
+            coyote = 0; jumpBuf = 0; onElev = null; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
         }
 
         // Called on the frame the jump button goes down (the prototype sets this from the keydown event).
@@ -98,6 +121,8 @@ namespace Rivet.Sim
             if (exiting > 0) { ExitStep(dt); return; }
             if (gone) return;
             runTime += dt;
+            UpdateLifts(dt);
+            if (onElev != null) y += onElev.dy; // ride the lift
 
             int input = inp.move;
             if (input != 0 && input == holdDir) holdT += dt; else { holdDir = input; holdT = 0; }
@@ -134,8 +159,9 @@ namespace Rivet.Sim
             coyote = grounded ? 0.1f : coyote - dt;
             if (canJump && jumpBuf > 0 && coyote > 0)
             {
-                vy = Mathf.Min(vy, 0) - JUMP; vx += nx * 120;
-                grounded = false; coyote = 0; jumpBuf = 0; jumping = true; power = 1.4f;
+                float lift = onElev != null ? Mathf.Min(0, onElev.dy / dt) : 0;
+                vy = Mathf.Min(vy, 0) - JUMP + lift * 0.6f; vx += nx * 120;
+                grounded = false; coyote = 0; jumpBuf = 0; jumping = true; onElev = null; power = 1.4f;
                 events.Add(SimEvent.Jump);
             }
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
@@ -147,7 +173,7 @@ namespace Rivet.Sim
 
             if (grounded)
             {
-                float tx = -ny, ty = nx; float vt = vx * tx + vy * ty;
+                float tx = -ny, ty = nx; float vt = vx * tx + (onElev != null ? 0 : vy * ty);
                 if (input != 0)
                 {
                     float cap = MAXV + (MAXV_HELD - MAXV) * Mathf.Min(1, holdT / HOLD_FULL);
@@ -156,10 +182,9 @@ namespace Rivet.Sim
                     float uphill = -ty * input; if (uphill > 0 && sp >= 0 && sp < cap) a += G * uphill * 0.95f;
                     vx += tx * input * a * dt; vy += ty * input * a * dt;
                 }
-                else
+                else if (vt != 0)
                 {
                     float dv = -Mathf.Sign(vt) * Mathf.Min(Mathf.Abs(vt), FRIC * dt);
-                    if (vt == 0) dv = 0;
                     vx += tx * dv; vy += ty * dv;
                 }
             }
@@ -172,11 +197,12 @@ namespace Rivet.Sim
             bool was = grounded;
             Collide();
             grounded = contactGround; nx = contactNx; ny = contactNy;
-            lastImpact = contactImpact; lastBonk = contactBonk;
+            onElev = contactGround ? contactElev : null;
+            if (onElev != null) vy = 0;
             if (grounded)
             {
                 jumping = false; usedDouble = false;
-                float vt = vx * -ny + vy * nx; spin = vt / R;
+                float vt = vx * -ny + (onElev != null ? 0 : vy * nx); spin = vt / R;
                 if (!was && contactImpact > 350)
                 {
                     events.Add(contactImpact > 800 ? SimEvent.HardLand : SimEvent.Land);
@@ -188,13 +214,16 @@ namespace Rivet.Sim
             angle += spin * dt;
 
             {   // core power: bright while rolling or airborne, dim (never off) when still
-                float spd = Mathf.Sqrt(vx * vx + vy * vy);
+                float pvy = onElev != null ? 0 : vy;
+                float spd = Mathf.Sqrt(vx * vx + pvy * pvy);
                 bool moving = !grounded || spd > 25 || input != 0;
                 float target = moving ? (grounded ? 0.72f + 0.28f * Mathf.Min(1, spd / MAXV) : 1.0f) : 0.3f;
                 float rate = target > power ? 9 : 2.2f;
                 power += (target - power) * (1 - Mathf.Exp(-dt * rate));
             }
             squash = Mathf.Max(0, squash - dt * 5);
+
+            UpdateCatwalks(dt);
 
             foreach (var o in orbs)
                 if (!o.got && Vector2.Distance(new Vector2(x, y), o.pos) < R + 10) { o.got = true; wallet++; events.Add(SimEvent.Orb); }
@@ -210,8 +239,45 @@ namespace Rivet.Sim
             {
                 exiting = EXIT_T; events.Add(SimEvent.ExitStart); return;
             }
-            if (y > DEATH_Y) Die();
+            foreach (var t in level.toxic)
+                if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
+            if (y > DEATH_Y) Die(false);
         }
+
+        void UpdateLifts(float dt)
+        {
+            liftClock += dt;
+            foreach (var e in lifts)
+            {
+                e.prevY = e.y;
+                float ph = (1 - Mathf.Cos(2 * Mathf.PI * (liftClock / e.def.T + e.def.ph))) / 2;
+                e.y = e.def.y0 + (e.def.y1 - e.def.y0) * ph; e.dy = e.y - e.prevY;
+            }
+        }
+
+        void UpdateCatwalks(float dt)
+        {
+            foreach (var cw in catwalks)
+            {
+                switch (cw.state)
+                {
+                    case CatwalkState.Shaking:
+                        cw.t += dt;
+                        if (cw.t > CATWALK_SHAKE) { cw.state = CatwalkState.Falling; cw.vy = 0; events.Add(SimEvent.CatwalkCollapse); }
+                        break;
+                    case CatwalkState.Falling:
+                        cw.vy += G * 0.8f * dt; cw.dy += cw.vy * dt; cw.rot += cw.rotDir * dt;
+                        if (cw.dy > 900) { cw.state = CatwalkState.Gone; cw.t = 0; }
+                        break;
+                    case CatwalkState.Gone:
+                        cw.t += dt;
+                        if (cw.t > CATWALK_RETURN) ResetCatwalk(cw);
+                        break;
+                }
+            }
+        }
+
+        static void ResetCatwalk(Catwalk c) { c.state = CatwalkState.Ok; c.t = 0; c.dy = 0; c.vy = 0; c.rot = 0; }
 
         void ExitStep(float dt)
         {
@@ -222,43 +288,88 @@ namespace Rivet.Sim
             if (exiting <= 0) { exiting = 0; gone = true; events.Add(SimEvent.LevelDone); }
         }
 
-        public void Die()
+        public void Die(bool acid = false)
         {
             if (exiting > 0) return;
-            deaths++; events.Add(SimEvent.Die);
+            deaths++; events.Add(acid ? SimEvent.AcidDeath : SimEvent.Die);
+            foreach (var c in catwalks) ResetCatwalk(c);
             SpawnAt(cp);
         }
 
-        bool CircleSeg(in Seg s, out float cnx, out float cny, out float pen)
+        // Respawn at the last checkpoint without counting a fall (the R key).
+        public void Restart()
+        {
+            foreach (var c in catwalks) ResetCatwalk(c);
+            SpawnAt(cp);
+        }
+
+        bool CircleSeg(float ax, float ay, float bx, float by, out float cnx, out float cny, out float pen)
         {
             cnx = cny = pen = 0;
-            float dx = s.bx - s.ax, dy = s.by - s.ay, l2 = dx * dx + dy * dy;
-            float t = ((x - s.ax) * dx + (y - s.ay) * dy) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
-            float px = x - (s.ax + dx * t), py = y - (s.ay + dy * t); float d2 = px * px + py * py;
+            float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+            float t = ((x - ax) * dx + (y - ay) * dy) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+            float px = x - (ax + dx * t), py = y - (ay + dy * t); float d2 = px * px + py * py;
             if (d2 >= R * R || d2 == 0) return false;
             float d = Mathf.Sqrt(d2); cnx = px / d; cny = py / d; pen = R - d;
             return true;
         }
 
+        void ApplyContact(float cnx, float cny, float pen, Lift elev)
+        {
+            x += cnx * pen; y += cny * pen;
+            float ev = elev != null ? elev.dy / STEP : 0; // platform vertical velocity
+            float rvx = vx, rvy = vy - ev;
+            float vn = rvx * cnx + rvy * cny;
+            if (vn < 0)
+            {
+                bool wall = Mathf.Abs(cny) < 0.5f; float e = wall && vn < -160 ? 0.35f : 0;
+                vx -= cnx * vn * (1 + e); vy -= cny * vn * (1 + e);
+                if (wall && vn < -160) contactBonk = Mathf.Max(contactBonk, -vn); else contactImpact = Mathf.Max(contactImpact, -vn);
+            }
+            if (cny < -0.5f) { contactGround = true; contactNx = cnx; contactNy = cny; if (elev != null) contactElev = elev; }
+        }
+
+        // One-way platform top (catwalks, lift decks): only catches Rivet coming down from above.
+        bool OneWay(float px, float py, float w, float prevSurf, out float cnx, out float cny, out float pen)
+        {
+            cnx = cny = pen = 0;
+            if (x < px - R || x > px + w + R) return false;
+            if (prevY + R > prevSurf + 6) return false;
+            return CircleSeg(px, py, px + w, py, out cnx, out cny, out pen) && cny < -0.3f;
+        }
+
         void Collide()
         {
-            contactGround = false; contactNx = 0; contactNy = -1; contactImpact = 0; contactBonk = 0;
+            contactGround = false; contactNx = 0; contactNy = -1; contactImpact = 0; contactBonk = 0; contactElev = null;
             for (int it = 0; it < 2; it++)
+            {
                 for (int i = 0; i < segs.Count; i++)
                 {
                     var s = segs[i];
                     if (x < s.minx || x > s.maxx || y < s.miny || y > s.maxy) continue;
-                    if (!CircleSeg(s, out float cnx, out float cny, out float pen)) continue;
-                    x += cnx * pen; y += cny * pen;
-                    float vn = vx * cnx + vy * cny;
-                    if (vn < 0)
-                    {
-                        bool wall = Mathf.Abs(cny) < 0.5f; float e = wall && vn < -160 ? 0.35f : 0;
-                        vx -= cnx * vn * (1 + e); vy -= cny * vn * (1 + e);
-                        if (wall && vn < -160) contactBonk = Mathf.Max(contactBonk, -vn); else contactImpact = Mathf.Max(contactImpact, -vn);
-                    }
-                    if (cny < -0.5f) { contactGround = true; contactNx = cnx; contactNy = cny; }
+                    if (CircleSeg(s.ax, s.ay, s.bx, s.by, out float cnx, out float cny, out float pen)) ApplyContact(cnx, cny, pen, null);
                 }
+                foreach (var cw in catwalks)
+                {
+                    if (cw.state != CatwalkState.Ok && cw.state != CatwalkState.Shaking) continue;
+                    if (vy < -1) continue;
+                    if (OneWay(cw.x, cw.y, cw.w, cw.y, out float cnx, out float cny, out float pen))
+                    {
+                        ApplyContact(cnx, cny, pen, null);
+                        if (cw.rotting && cw.state == CatwalkState.Ok) { cw.state = CatwalkState.Shaking; cw.t = 0; events.Add(SimEvent.CatwalkCreak); }
+                    }
+                }
+                foreach (var e in lifts)
+                {
+                    if (onElev != e && vy - e.dy / STEP < -1) continue;
+                    if (OneWay(e.x, e.y, e.w, Mathf.Max(e.y, e.prevY), out float cnx, out float cny, out float pen))
+                    {
+                        bool wasOn = onElev == e;
+                        ApplyContact(cnx, cny, pen, e);
+                        if (!wasOn && it == 0 && contactImpact > 250) events.Add(SimEvent.LiftClank);
+                    }
+                }
+            }
         }
     }
 }

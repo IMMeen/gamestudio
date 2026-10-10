@@ -23,6 +23,24 @@ namespace Rivet.Sim
         public Vector2 exit;
         public List<Vector2Int> skylights = new(); // (x, broken 0/1)
         public List<Vector2> lamps = new();
+        public List<CatwalkDef> catwalks = new();
+        public List<LiftDef> lifts = new();
+        public List<Vector3> toxic = new();        // acid pits: (x0, x1, surface y)
+        public List<Vector2> barrels = new();
+        public string backdrop;                   // null = warehouse, "vats" = chemical tanks
+    }
+
+    public struct CatwalkDef
+    {
+        public float x, y, w; public bool rotting;
+        public CatwalkDef(float x, float y, float w, bool rotting) { this.x = x; this.y = y; this.w = w; this.rotting = rotting; }
+    }
+
+    // Freight lift: deck moves between y0 and y1 on a cosine cycle of period T, offset by phase ph (0..1).
+    public struct LiftDef
+    {
+        public float x, w, y0, y1, T, ph;
+        public LiftDef(float x, float w, float y0, float y1, float T, float ph = 0) { this.x = x; this.w = w; this.y0 = y0; this.y1 = y1; this.T = T; this.ph = ph; }
     }
 
     public struct Ramp
