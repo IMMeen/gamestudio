@@ -2,11 +2,12 @@ using System.Collections.Generic;
 using Rivet.Sim;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 
 namespace Rivet.Game
 {
-    // Runs one level: fixed-step RivetSim, greybox visuals, follow camera and a temporary IMGUI HUD.
-    // Drop this on an empty GameObject in a scene; everything else is built at runtime.
+    // Runs one level: fixed-step RivetSim, visuals built from the Blender prop kit, the darkness lighting,
+    // follow camera and a temporary IMGUI HUD. Drop this on an empty GameObject; everything else is built at runtime.
     public class RivetGame : MonoBehaviour
     {
         const float W = 960, H = 540;
@@ -15,31 +16,42 @@ namespace Rivet.Game
         [SerializeField] int startingWallet = 0;
         [Tooltip("Assets/Art/Models/Rivet.fbx: needs child meshes Rivet_Body (rolls) and Rivet_Core (stays facing the camera). Falls back to primitives if empty.")]
         [SerializeField] GameObject rivetModel;
+        [Tooltip("Assets/Art/Models/Props.fbx from Tools/Blender/build_props.py. Missing props fall back to primitives.")]
+        [SerializeField] GameObject propsModel;
+        [Tooltip("Tileable concrete albedo (Assets/Art/Textures/Concrete.png).")]
+        [SerializeField] Texture2D concreteTexture;
 
         RivetSim sim;
+        PropKit kit;
         float acc, prevX, prevY;
-        float camX = -100, camY, shake;
+        float camX = -100, camY, shake, fade;
         bool levelDone;
 
         Camera cam;
         Transform rivetRoot, rivetBody, rivetCore;
-        Light rivetLight;
-        Material coreMat, exitMat;
+        Light rivetLight, exitLight;
+        Material coreMat, exitFieldMat, exitEmitMat;
         readonly List<GameObject> orbObjs = new();
-        readonly List<(Renderer lamp, Light light)> checkpointObjs = new();
+        readonly List<(Material glass, Light light)> checkpointObjs = new();
         TextMesh bayPlate;
         GameObject levelRoot;
 
-        Material concreteMat, panelMat, crateMat, steelMat, darkSteelMat, orbMat, amberMat, amberOffMat;
+        Material concreteMat, rubbleMat, paintMat, crateMat, steelMat, darkSteelMat, orbMat, amberMat, amberOffMat;
+        Material rustMat, catwalkMat, acidMat, beaconMat, beaconRedMat, barrelMat, chainMat, hookMat, magnetMat;
 
         readonly List<(Transform t, RivetSim.Catwalk cw)> catwalkObjs = new();
-        readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon)> liftObjs = new();
-        readonly List<(Transform pivot, Transform link, Transform hook, RivetSim.Chain ch)> chainObjs = new();
-        Transform magnetRing; Light magnetLight; Material chainMat, hookMat, magnetMat;
-        Material rustMat, catwalkMat, acidMat, beaconMat, beaconRedMat, barrelMat;
+        readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon, Light light)> liftObjs = new();
+        readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
+        Transform magnetRing; Light magnetLight;
+
+        static readonly Dictionary<string, Color> PowerColors = new()
+        {
+            ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f),
+        };
 
         void Start()
         {
+            kit = new PropKit(propsModel);
             MakeMaterials();
             LoadLevel(levelIndex, startingWallet);
         }
@@ -60,6 +72,7 @@ namespace Rivet.Game
             orbObjs.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear(); chainObjs.Clear();
             levelDone = false;
             levelIndex = i;
+            fade = 1;
 
             var def = Levels.Get(i);
             var (magnet, dbl) = Levels.PowersBefore(i);
@@ -67,7 +80,7 @@ namespace Rivet.Game
             prevX = sim.x; prevY = sim.y;
 
             levelRoot = new GameObject("Level");
-            LevelBuilder.Build(def, levelRoot.transform, concreteMat, panelMat, crateMat);
+            LevelBuilder.Build(def, levelRoot.transform, concreteMat, rubbleMat, crateMat, paintMat, buildCrates: !kit.Has("Crate"));
             BuildProps(def);
             BuildRivet();
             SetupCameraAndLights();
@@ -89,38 +102,33 @@ namespace Rivet.Game
 
         void MakeMaterials()
         {
-            concreteMat = Mat(new Color(0.36f, 0.36f, 0.35f), 0, 0.15f);
-            panelMat = Mat(new Color(0.55f, 0.6f, 0.66f), 0.7f, 0.45f);
+            concreteMat = Mat(new Color(0.75f, 0.75f, 0.74f), 0, 0.12f);
+            if (concreteTexture) concreteMat.SetTexture("_BaseMap", concreteTexture);
+            rubbleMat = Mat(new Color(0.16f, 0.15f, 0.14f), 0, 0.05f);
+            paintMat = Mat(new Color(0.62f, 0.5f, 0.14f), 0, 0.2f);
             crateMat = Mat(new Color(0.45f, 0.32f, 0.2f), 0, 0.2f);
             steelMat = Mat(new Color(0.72f, 0.74f, 0.78f), 0.9f, 0.75f);
-            darkSteelMat = Mat(new Color(0.2f, 0.2f, 0.22f), 0.8f, 0.5f);
+            darkSteelMat = Mat(new Color(0.16f, 0.16f, 0.18f), 0.8f, 0.5f);
             orbMat = Mat(new Color(0.5f, 0.9f, 1f), 0, 0.8f, new Color(0.5f, 0.9f, 1f) * 3f);
             amberMat = Mat(new Color(1f, 0.75f, 0.43f), 0, 0.5f, new Color(1f, 0.6f, 0.25f) * 4f);
             amberOffMat = Mat(new Color(0.3f, 0.22f, 0.15f), 0, 0.5f);
             coreMat = Mat(new Color(1f, 0.65f, 0.3f), 0, 0.9f, new Color(1f, 0.55f, 0.2f));
-            exitMat = Mat(new Color(0.4f, 1f, 0.6f, 0.35f), 0, 0.9f, new Color(0.3f, 1f, 0.5f) * 2f);
-            MakeTransparent(exitMat);
             catwalkMat = Mat(new Color(0.4f, 0.42f, 0.45f), 0.8f, 0.4f);
             rustMat = Mat(new Color(0.45f, 0.2f, 0.1f), 0.5f, 0.2f);
-            acidMat = Mat(new Color(0.35f, 0.9f, 0.2f), 0, 0.9f, new Color(0.35f, 1f, 0.2f) * 1.6f);
-            beaconMat = Mat(new Color(1f, 0.7f, 0.2f), 0, 0.6f, new Color(1f, 0.6f, 0.1f) * 3f);
-            beaconRedMat = Mat(new Color(1f, 0.2f, 0.15f), 0, 0.6f, new Color(1f, 0.15f, 0.1f) * 3f);
+            acidMat = Mat(new Color(0.3f, 0.85f, 0.15f), 0, 0.95f, new Color(0.3f, 1f, 0.15f) * 1.4f);
+            beaconMat = Mat(new Color(1f, 0.7f, 0.2f), 0, 0.6f, new Color(1f, 0.6f, 0.1f) * 4f);
+            beaconRedMat = Mat(new Color(1f, 0.2f, 0.15f), 0, 0.6f, new Color(1f, 0.15f, 0.1f) * 4f);
             barrelMat = Mat(new Color(0.25f, 0.35f, 0.15f), 0.3f, 0.3f);
             chainMat = Mat(new Color(0.3f, 0.3f, 0.32f), 0.9f, 0.4f);
             hookMat = Mat(new Color(0.55f, 0.5f, 0.75f), 0.8f, 0.5f, new Color(0.5f, 0.45f, 1f) * 0.8f);
             // unlit, so Rivet's own core light can't wash the violet out to white
             magnetMat = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = new Color(0.62f, 0.45f, 1f) };
-        }
-
-        static void MakeTransparent(Material m)
-        {
-            m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0);
-            m.SetOverrideTag("RenderType", "Transparent");
-            m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            m.SetInt("_ZWrite", 0);
-            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            // exit curtain: additive shimmer
+            exitFieldMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            LevelLighting.SetAdditive(exitFieldMat);
+            exitFieldMat.SetTexture("_BaseMap", LevelLighting.BeamTexture()); // feathered sides
+            exitFieldMat.SetTextureScale("_BaseMap", new Vector2(1, 0.3f));
+            exitFieldMat.SetTextureOffset("_BaseMap", new Vector2(0, 0.7f));
         }
 
         static GameObject Prim(PrimitiveType t, string name, Transform parent, Vector3 pos, Vector3 scale, Material m)
@@ -134,65 +142,142 @@ namespace Rivet.Game
             return go;
         }
 
+        static Light PointLight(string name, Transform parent, Vector3 localPos, Color color, float range, float intensity)
+        {
+            var l = new GameObject(name).AddComponent<Light>();
+            l.transform.SetParent(parent, false); l.transform.localPosition = localPos;
+            l.type = LightType.Point; l.color = color; l.range = range; l.intensity = intensity;
+            return l;
+        }
+
+        // A thin hanging rod or cable between two world points (x, y in game px), at depth z.
+        void Rod(string name, Transform parent, float x, float yTop, float yBottom, float z, float thickness = 0.015f)
+        {
+            float len = (yBottom - yTop) / 100f;
+            if (len <= 0) return;
+            Prim(PrimitiveType.Cylinder, name, parent, RivetSpace.ToWorld(x, (yTop + yBottom) / 2, z), new Vector3(thickness, len / 2, thickness), darkSteelMat);
+        }
+
         // ---------------- props ----------------
         void BuildProps(LevelDef def)
         {
             var props = new GameObject("Props").transform; props.SetParent(levelRoot.transform, false);
+            float roofY = def.roof + 40; // where hangers attach on horizontal levels
 
+            // orbs: hexagonal power cells with their own small glow
             foreach (var c in def.cells)
             {
-                var o = Prim(PrimitiveType.Cylinder, "Orb", props, RivetSpace.ToWorld(c), new Vector3(0.18f, 0.03f, 0.18f), orbMat);
-                o.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                var o = kit.Spawn("Orb", props, RivetSpace.ToWorld(c));
+                if (!o) { o = Prim(PrimitiveType.Cylinder, "Orb", props, RivetSpace.ToWorld(c), new Vector3(0.18f, 0.03f, 0.18f), orbMat); }
+                PointLight("Orb Glow", o.transform, new Vector3(0, 0, -1.1f), new Color(0.5f, 0.9f, 1f), 1.9f, 1.6f);
                 orbObjs.Add(o);
             }
 
+            // checkpoints: lantern posts that light amber when passed
             foreach (var c in def.checkpoints)
             {
-                var post = Prim(PrimitiveType.Cylinder, "Checkpoint", props, RivetSpace.ToWorld(c.x, c.y - 30, 0.4f), new Vector3(0.05f, 0.3f, 0.05f), darkSteelMat);
-                var lamp = Prim(PrimitiveType.Sphere, "Lantern", post.transform.parent, RivetSpace.ToWorld(c.x, c.y - 64, 0.4f), Vector3.one * 0.12f, amberOffMat);
-                var l = new GameObject("Lantern Light").AddComponent<Light>();
-                l.transform.SetParent(lamp.transform, false); l.type = LightType.Point; l.range = 2.5f; l.intensity = 0; l.color = new Color(1f, 0.7f, 0.4f);
-                checkpointObjs.Add((lamp.GetComponent<Renderer>(), l));
+                var post = kit.Spawn("Lantern", props, RivetSpace.ToWorld(c.x, c.y, 0.3f));
+                Material glass;
+                if (post) glass = PropKit.InstanceMaterial(post, "Lantern_Glass");
+                else
+                {
+                    post = Prim(PrimitiveType.Cylinder, "Checkpoint", props, RivetSpace.ToWorld(c.x, c.y - 30, 0.3f), new Vector3(0.05f, 0.3f, 0.05f), darkSteelMat);
+                    glass = new Material(amberOffMat);
+                    Prim(PrimitiveType.Sphere, "Lantern", props, RivetSpace.ToWorld(c.x, c.y - 64, 0.3f), Vector3.one * 0.12f, glass);
+                }
+                var l = PointLight("Lantern Light", props, RivetSpace.ToWorld(c.x, c.y - 60, -1.2f), new Color(1f, 0.7f, 0.4f), 3.6f, 0);
+                checkpointObjs.Add((glass, l));
             }
 
-            // exit: two pylons and an energy curtain
-            {
-                float ex = def.exit.x, ey = def.exit.y;
-                var exitRoot = new GameObject("Exit").transform; exitRoot.SetParent(props, false);
-                Prim(PrimitiveType.Cube, "Pylon L", exitRoot, RivetSpace.ToWorld(ex + 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
-                Prim(PrimitiveType.Cube, "Pylon R", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
-                Prim(PrimitiveType.Cube, "Field", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2), new Vector3((RivetSim.EXIT_W - 8) / 100f, RivetSim.EXIT_H / 100f, 0.05f), exitMat);
-                var el = new GameObject("Exit Light").AddComponent<Light>();
-                el.transform.SetParent(exitRoot, false); el.transform.localPosition = RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2, -0.5f);
-                el.type = LightType.Point; el.range = 3; el.intensity = 2; el.color = new Color(0.4f, 1f, 0.6f);
-            }
-
-            // charging bay plate
-            if (def.cubby != null)
-            {
-                var cb = def.cubby;
-                var plateGo = new GameObject("Bay Plate");
-                plateGo.transform.SetParent(props, false);
-                plateGo.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, cb.top - 18, -0.85f);
-                bayPlate = plateGo.AddComponent<TextMesh>();
-                bayPlate.text = $"⬢ {cb.cost}"; bayPlate.anchor = TextAnchor.MiddleCenter; bayPlate.characterSize = 0.05f; bayPlate.fontSize = 48;
-                var bl = new GameObject("Bay Light").AddComponent<Light>();
-                bl.transform.SetParent(props, false); bl.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.4f);
-                bl.type = LightType.Point; bl.range = 2f; bl.intensity = 3; bl.color = new Color(0.5f, 0.95f, 1f);
-            }
+            BuildExit(def, props);
+            if (def.cubby != null) BuildBay(def.cubby, props);
 
             foreach (var s in def.signs)
             {
-                var go = new GameObject("Sign");
+                var go = new GameObject(s.afterCharging ? "Sign (after charging)" : "Sign");
                 go.transform.SetParent(props, false);
                 go.transform.localPosition = RivetSpace.ToWorld(s.x, s.y, 0.75f);
                 var tm = go.AddComponent<TextMesh>();
                 tm.text = s.text; tm.anchor = TextAnchor.MiddleCenter; tm.characterSize = 0.045f; tm.fontSize = 48;
-                tm.color = new Color(0.85f, 0.75f, 0.35f);
+                tm.color = new Color(0.78f, 0.68f, 0.32f);
                 if (s.afterCharging) go.SetActive(false);
-                go.name = s.afterCharging ? "Sign (after charging)" : "Sign";
             }
 
+            // crates
+            if (kit.Has("Crate"))
+                foreach (var c in def.crates)
+                    kit.Spawn("Crate", props, RivetSpace.ToWorld(c.x + c.width / 2, c.y + c.height / 2), new Vector3(c.width / 100f, c.height / 100f, 0.8f));
+
+            // fallen-panel ramps: a steel panel laid along the slope of each rubble wedge
+            foreach (var r in def.ramps)
+            {
+                float lowX = r.dir > 0 ? r.x0 : r.x1, highX = r.dir > 0 ? r.x1 : r.x0;
+                var a = RivetSpace.ToWorld(lowX, r.b); var b = RivetSpace.ToWorld(highX, r.b - r.h);
+                var d = b - a;
+                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                if (!kit.Spawn("RampPanel", props, a, new Vector3(d.magnitude, 1, 1), Quaternion.Euler(0, 0, ang)))
+                    Prim(PrimitiveType.Cube, "Ramp Panel", props, (a + b) / 2, new Vector3(d.magnitude, 0.04f, 0.9f), steelMat).transform.localRotation = Quaternion.Euler(0, 0, ang);
+            }
+
+            BuildCatwalks(def, props, roofY);
+            BuildLifts(def, props, roofY);
+
+            foreach (var a in def.toxic)
+            {
+                float x0 = a.x, x1 = a.y, surf = a.z;
+                Prim(PrimitiveType.Cube, "Acid", props, RivetSpace.ToWorld((x0 + x1) / 2, (surf + 700) / 2), new Vector3((x1 - x0) / 100f, (700 - surf) / 100f, LevelBuilder.Depth), acidMat);
+            }
+
+            BuildChains(def, props);
+
+            foreach (var b in def.barrels)
+                if (!kit.Spawn("Drum", props, RivetSpace.ToWorld(b.x, b.y, 0.45f), rot: Quaternion.Euler(0, b.x * 37 % 360, 0)))
+                    Prim(PrimitiveType.Cylinder, "Barrel", props, RivetSpace.ToWorld(b.x, b.y - 26, 0.45f), new Vector3(0.36f, 0.26f, 0.36f), barrelMat);
+        }
+
+        void BuildExit(LevelDef def, Transform props)
+        {
+            float ex = def.exit.x, ey = def.exit.y;
+            var exitRoot = new GameObject("Exit").transform; exitRoot.SetParent(props, false);
+            var left = kit.Spawn("Pylon", exitRoot, RivetSpace.ToWorld(ex + 4, ey));
+            var right = kit.Spawn("Pylon", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey));
+            if (left && right)
+            {
+                exitEmitMat = PropKit.InstanceMaterial(left, "Pylon_Emitter");
+                foreach (var r in right.GetComponentsInChildren<Renderer>())
+                {
+                    var mats = r.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++) if (mats[i] && mats[i].name.StartsWith("Pylon_Emitter")) mats[i] = exitEmitMat;
+                    r.sharedMaterials = mats;
+                }
+            }
+            else
+            {
+                Prim(PrimitiveType.Cube, "Pylon L", exitRoot, RivetSpace.ToWorld(ex + 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
+                Prim(PrimitiveType.Cube, "Pylon R", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
+            }
+            Prim(PrimitiveType.Quad, "Field", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2 - 4, 0.02f), new Vector3((RivetSim.EXIT_W - 10) / 100f, (RivetSim.EXIT_H - 10) / 100f, 1), exitFieldMat);
+            exitLight = PointLight("Exit Light", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2, -1.2f), new Color(0.4f, 1f, 0.6f), 4f, 3.5f);
+        }
+
+        void BuildBay(Cubby cb, Transform props)
+        {
+            var color = PowerColors.TryGetValue(cb.grants, out var c) ? c : Color.white;
+            var frame = kit.Spawn("BayFrame", props, RivetSpace.ToWorld(cb.x0, cb.floor));
+            var glow = PropKit.InstanceMaterial(frame, "Bay_Glow");
+            if (glow) { glow.color = color; glow.SetColor("_EmissionColor", color * 3f); }
+
+            var plateGo = new GameObject("Bay Plate");
+            plateGo.transform.SetParent(props, false);
+            plateGo.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, cb.top - 22, -0.55f);
+            bayPlate = plateGo.AddComponent<TextMesh>();
+            bayPlate.text = $"{cb.cost} ORBS"; bayPlate.anchor = TextAnchor.MiddleCenter; bayPlate.characterSize = 0.04f; bayPlate.fontSize = 48;
+            PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 4.5f);
+        }
+
+        void BuildCatwalks(LevelDef def, Transform props, float roofY)
+        {
+            const float seg = 40f; // px per kit bay
             for (int k = 0; k < sim.catwalks.Count; k++)
             {
                 var cw = sim.catwalks[k];
@@ -200,40 +285,61 @@ namespace Rivet.Game
                 var pivot = new GameObject(cw.rotting ? "Rotting Catwalk" : "Catwalk").transform;
                 pivot.SetParent(props, false);
                 pivot.localPosition = RivetSpace.ToWorld(cw.x + cw.w / 2, cw.y);
-                Prim(PrimitiveType.Cube, "Deck", pivot, new Vector3(0, -0.04f, 0), new Vector3(cw.w / 100f, 0.08f, 1.0f), cw.rotting ? rustMat : catwalkMat);
-                Prim(PrimitiveType.Cube, "Rail", pivot, new Vector3(0, 0.22f, 0.45f), new Vector3(cw.w / 100f, 0.03f, 0.03f), cw.rotting ? rustMat : catwalkMat);
+                int n = Mathf.Max(1, Mathf.RoundToInt(cw.w / seg));
+                float stretch = cw.w / (n * seg);
+                bool built = kit.Has("GantrySeg");
+                for (int i = 0; i < n && built; i++)
+                {
+                    string part = cw.rotting ? ((i * 7 + k) % 3 == 0 ? "GantrySegRot2" : "GantrySegRot") : "GantrySeg";
+                    kit.Spawn(part, pivot, new Vector3(-cw.w / 200f + i * seg * stretch / 100f, 0, 0), new Vector3(stretch, 1, 1));
+                }
+                if (!built)
+                {
+                    Prim(PrimitiveType.Cube, "Deck", pivot, new Vector3(0, -0.04f, 0), new Vector3(cw.w / 100f, 0.08f, 1.0f), cw.rotting ? rustMat : catwalkMat);
+                    Prim(PrimitiveType.Cube, "Rail", pivot, new Vector3(0, 0.22f, 0.45f), new Vector3(cw.w / 100f, 0.03f, 0.03f), cw.rotting ? rustMat : catwalkMat);
+                }
+                // end post closing the railing, and hanger rods up to the roof (or 150 px up in shafts)
+                if (built) Prim(PrimitiveType.Cube, "End Post", pivot, new Vector3(cw.w / 200f, 0.13f, 0.46f), new Vector3(0.03f, 0.26f, 0.03f), cw.rotting ? rustMat : darkSteelMat);
+                float top = def.vertical ? -150 : roofY - cw.y;
+                foreach (float ex in new[] { -cw.w / 2 + 6, cw.w / 2 - 6 })
+                {
+                    if (cw.rotting && ex > 0 && k % 2 == 0) continue; // a broken rod
+                    Prim(PrimitiveType.Cylinder, "Hanger Rod", pivot, new Vector3(ex / 100f, -top / 200f, 0.4f), new Vector3(0.012f, -top / 200f, 0.012f), cw.rotting ? rustMat : darkSteelMat);
+                }
                 catwalkObjs.Add((pivot, cw));
             }
+        }
 
+        void BuildLifts(LevelDef def, Transform props, float roofY)
+        {
             foreach (var lift in sim.lifts)
             {
                 var t = new GameObject("Freight Lift").transform;
                 t.SetParent(props, false);
-                Prim(PrimitiveType.Cube, "Deck", t, new Vector3(0, -0.06f, 0), new Vector3(lift.w / 100f, 0.12f, 1.1f), darkSteelMat);
-                Prim(PrimitiveType.Cube, "Cage L", t, new Vector3(-lift.w / 200f + 0.03f, 0.35f, 0.45f), new Vector3(0.04f, 0.7f, 0.04f), darkSteelMat);
-                Prim(PrimitiveType.Cube, "Cage R", t, new Vector3(lift.w / 200f - 0.03f, 0.35f, 0.45f), new Vector3(0.04f, 0.7f, 0.04f), darkSteelMat);
-                Prim(PrimitiveType.Cube, "Cage Top", t, new Vector3(0, 0.7f, 0.45f), new Vector3(lift.w / 100f, 0.04f, 0.04f), darkSteelMat);
-                var beacon = Prim(PrimitiveType.Sphere, "Beacon", t, new Vector3(lift.w / 200f - 0.03f, 0.76f, 0.45f), Vector3.one * 0.07f, beaconMat).GetComponent<Renderer>();
-                // cable up to the roof
-                float top = Mathf.Min(lift.def.y0, lift.def.y1);
-                Prim(PrimitiveType.Cylinder, "Cable", props, RivetSpace.ToWorld(lift.x + lift.w / 2, top / 2, 0.45f), new Vector3(0.015f, top / 200f, 0.015f), darkSteelMat);
-                liftObjs.Add((t, lift, beacon));
+                if (!kit.Spawn("Lift", t, Vector3.zero, new Vector3(lift.w / 100f, 1, 1)))
+                {
+                    Prim(PrimitiveType.Cube, "Deck", t, new Vector3(0, -0.06f, 0), new Vector3(lift.w / 100f, 0.12f, 1.1f), darkSteelMat);
+                    Prim(PrimitiveType.Cube, "Cage Top", t, new Vector3(0, 0.7f, 0.45f), new Vector3(lift.w / 100f, 0.04f, 0.04f), darkSteelMat);
+                }
+                var beacon = Prim(PrimitiveType.Sphere, "Beacon", t, new Vector3(lift.w / 200f - 0.05f, 0.8f, -0.5f), Vector3.one * 0.06f, beaconMat).GetComponent<Renderer>();
+                var bl = PointLight("Beacon Light", t, new Vector3(lift.w / 200f - 0.05f, 0.8f, -1.2f), new Color(1f, 0.6f, 0.2f), 2.4f, 2.5f);
+                // cable from the roof down to the lift's highest stop (it moves with the cage visually enough)
+                float top = Mathf.Min(lift.def.y0, lift.def.y1) - 80;
+                Rod("Cable", props, lift.x + lift.w / 2, def.vertical ? top - 400 : roofY, top, 0.0f, 0.02f);
+                // guide rails either side
+                float railTop = def.vertical ? top - 400 : roofY, railBottom = Mathf.Max(lift.def.y0, lift.def.y1) + 20;
+                Rod("Rail", props, lift.x - 6, railTop, railBottom, 0.5f, 0.025f);
+                Rod("Rail", props, lift.x + lift.w + 6, railTop, railBottom, 0.5f, 0.025f);
+                liftObjs.Add((t, lift, beacon, bl));
             }
+        }
 
-            foreach (var a in def.toxic)
-            {
-                float x0 = a.x, x1 = a.y, surf = a.z;
-                Prim(PrimitiveType.Cube, "Acid", props, RivetSpace.ToWorld((x0 + x1) / 2, (surf + 700) / 2), new Vector3((x1 - x0) / 100f, (700 - surf) / 100f, LevelBuilder.Depth), acidMat);
-                var l = new GameObject("Acid Glow").AddComponent<Light>();
-                l.transform.SetParent(props, false); l.transform.localPosition = RivetSpace.ToWorld((x0 + x1) / 2, surf - 40, -0.6f);
-                l.type = LightType.Point; l.range = Mathf.Clamp((x1 - x0) / 100f, 2f, 8f); l.intensity = 2.5f; l.color = new Color(0.4f, 1f, 0.3f);
-            }
-
-            if (sim.chains.Count > 0)
+        void BuildChains(LevelDef def, Transform props)
+        {
+            if (sim.chains.Count > 0 && !def.vertical)
             {
                 // roof truss the chains hang from (Rivet bonks on it, see RivetSim roof clamp)
-                float beamY = def.roof + 40;
-                Prim(PrimitiveType.Cube, "Roof Truss", props, RivetSpace.ToWorld(def.xMax / 2, beamY - 10), new Vector3(def.xMax / 100f + 6, 0.2f, 0.4f), darkSteelMat);
+                Prim(PrimitiveType.Cube, "Roof Truss", props, RivetSpace.ToWorld(def.xMax / 2, def.roof + 30), new Vector3(def.xMax / 100f + 6, 0.2f, 0.5f), darkSteelMat);
             }
             // in shafts, chains hang mid-air: give each one a short beam unless a gantry already holds it
             if (def.vertical)
@@ -243,24 +349,25 @@ namespace Rivet.Game
                     if (!underGantry && ch.ay > def.roof + 60)
                         Prim(PrimitiveType.Cube, "Chain Beam", props, RivetSpace.ToWorld(ch.x, ch.ay - 12), new Vector3(0.92f, 0.12f, 0.5f), darkSteelMat);
                 }
+
+            const float linkStep = 0.055f;
             foreach (var ch in sim.chains)
             {
                 var pivot = new GameObject("Chain").transform;
                 pivot.SetParent(props, false);
                 pivot.localPosition = RivetSpace.ToWorld(ch.x, ch.ay);
-                var link = Prim(PrimitiveType.Cylinder, "Links", pivot, Vector3.zero, Vector3.one, chainMat).transform;
-                var hook = Prim(PrimitiveType.Sphere, "Hook", pivot, Vector3.zero, Vector3.one * 0.12f, hookMat).transform;
-                chainObjs.Add((pivot, link, hook, ch));
-            }
-
-            foreach (var b in def.barrels)
-                Prim(PrimitiveType.Cylinder, "Barrel", props, RivetSpace.ToWorld(b.x, b.y - 26, 0.45f), new Vector3(0.36f, 0.26f, 0.36f), barrelMat);
-
-            foreach (var lp in def.lamps)
-            {
-                var l = new GameObject("Hanging Lamp").AddComponent<Light>();
-                l.transform.SetParent(props, false); l.transform.localPosition = RivetSpace.ToWorld(lp.x, lp.y, -0.3f);
-                l.type = LightType.Point; l.range = 6; l.intensity = 3; l.color = new Color(1f, 0.85f, 0.6f);
+                float len = ch.len / 100f;
+                if (kit.Has("ChainLink"))
+                {
+                    int n = Mathf.FloorToInt(len / linkStep);
+                    for (int i = 0; i < n; i++)
+                        kit.Spawn("ChainLink", pivot, new Vector3(0, -(i + 0.5f) * linkStep, 0), rot: Quaternion.Euler(0, i % 2 == 0 ? 0 : 90, 0));
+                }
+                else Prim(PrimitiveType.Cylinder, "Links", pivot, new Vector3(0, -len / 2, 0), new Vector3(0.025f, len / 2, 0.025f), chainMat);
+                if (!kit.Spawn("Hook", pivot, new Vector3(0, -len, 0)))
+                    Prim(PrimitiveType.Sphere, "Hook", pivot, new Vector3(0, -len, 0), Vector3.one * 0.12f, hookMat);
+                PointLight("Hook Glow", pivot, new Vector3(0, -len - 0.1f, -1.0f), new Color(0.6f, 0.5f, 1f), 1.6f, 0.9f);
+                chainObjs.Add((pivot, ch));
             }
         }
 
@@ -316,12 +423,9 @@ namespace Rivet.Game
             magnetRing.localPosition = new Vector3(0, 0, -0.05f);
             magnetRing.gameObject.AddComponent<MeshFilter>().sharedMesh = RingMesh(0.22f, 0.26f, 48);
             magnetRing.gameObject.AddComponent<MeshRenderer>().sharedMaterial = magnetMat;
-            magnetLight = new GameObject("Magnet Light").AddComponent<Light>();
-            magnetLight.transform.SetParent(rivetRoot, false); magnetLight.transform.localPosition = new Vector3(0, 0, -0.5f);
-            magnetLight.type = LightType.Point; magnetLight.range = 2f; magnetLight.intensity = 2f; magnetLight.color = new Color(0.65f, 0.55f, 1f);
-            rivetLight = new GameObject("Core Light").AddComponent<Light>();
-            rivetLight.transform.SetParent(rivetRoot, false); rivetLight.transform.localPosition = new Vector3(0, 0, -0.6f);
-            rivetLight.type = LightType.Point; rivetLight.color = new Color(1f, 0.7f, 0.4f);
+            magnetLight = PointLight("Magnet Light", rivetRoot, new Vector3(0, 0, -1.1f), new Color(0.65f, 0.55f, 1f), 2.6f, 2.2f);
+            // Rivet's own light: the pool shrinks when it sits still and opens back up when it moves (spec section 2)
+            rivetLight = PointLight("Core Light", rivetRoot, new Vector3(0, 0, -1.3f), new Color(1f, 0.7f, 0.4f), 3f, 3f);
         }
 
         // Flat annulus facing the camera (-Z).
@@ -347,20 +451,22 @@ namespace Rivet.Game
             cam = Camera.main;
             if (!cam) { cam = new GameObject("Main Camera").AddComponent<Camera>(); cam.tag = "MainCamera"; }
             cam.orthographic = false; cam.fieldOfView = 30;
-            cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.04f, 0.045f, 0.05f);
+            cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.008f, 0.009f, 0.011f);
             cam.nearClipPlane = 0.1f; cam.farClipPlane = 100;
+            var camData = cam.GetComponent<UniversalAdditionalCameraData>();
+            if (!camData) camData = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
+            camData.renderPostProcessing = true;
 
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.16f, 0.17f, 0.18f);
-            foreach (var l in FindObjectsByType<Light>())
-                if (l.type == LightType.Directional) { l.intensity = 0.6f; l.color = new Color(0.75f, 0.85f, 0.8f); l.transform.rotation = Quaternion.Euler(50, -20, 0); }
+            LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"));
 
-            // backdrop wall so the space reads as a warehouse
             // back wall from below the floor up past the roof (shafts are tall)
             float topPx = Mathf.Min(-450, sim.level.roof - 500), botPx = 950;
-            Prim(PrimitiveType.Quad, "Back Wall", levelRoot.transform,
+            var wall = Prim(PrimitiveType.Quad, "Back Wall", levelRoot.transform,
                 new Vector3(sim.level.xMax / 200f, -(topPx + botPx) / 200f, 3f),
-                new Vector3(sim.level.xMax / 100f + 20, (botPx - topPx) / 100f, 1), Mat(new Color(0.14f, 0.14f, 0.15f), 0, 0.1f));
+                new Vector3(sim.level.xMax / 100f + 20, (botPx - topPx) / 100f, 1), new Material(concreteMat));
+            var wm = wall.GetComponent<Renderer>().sharedMaterial;
+            wm.color = new Color(0.38f, 0.38f, 0.4f);
+            wm.SetTextureScale("_BaseMap", new Vector2((sim.level.xMax / 100f + 20) * 0.35f, (botPx - topPx) / 100f * 0.35f));
         }
 
         // ---------------- loop ----------------
@@ -382,11 +488,12 @@ namespace Rivet.Game
             bool magDown = (kb != null && (kb.xKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame)) || (pad != null && pad.buttonWest.wasPressedThisFrame);
             bool jumpDown = jumpKeyDown || upKeyDown || padADown;
 
-            // temporary level select until the title screen exists
+            // temporary level select until the title screen exists (1-9, 0 = Level 10)
             if (kb != null)
                 for (int n = 0; n < Levels.Count; n++)
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); return; }
 
+            fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
             if (levelDone)
             {
                 if (jumpDown || (kb != null && kb.enterKey.wasPressedThisFrame))
@@ -396,7 +503,7 @@ namespace Rivet.Game
                 }
                 return;
             }
-            if ((kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.selectButton.wasPressedThisFrame)) sim.Restart();
+            if ((kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.selectButton.wasPressedThisFrame)) { sim.Restart(); fade = 1; }
             if (jumpKeyDown) sim.PressJump(JumpSource.Key);
             if (upKeyDown) sim.PressJump(JumpSource.Up);
             if (padADown) sim.PressJump(JumpSource.PadA);
@@ -427,8 +534,10 @@ namespace Rivet.Game
                 switch (e)
                 {
                     case SimEvent.HardLand: shake = 6; break;
+                    case SimEvent.CatwalkCollapse: shake = 5; break;
                     case SimEvent.ExitStart: shake = 5; break;
                     case SimEvent.SkillUnlocked: shake = 4; RevealAfterChargingSigns(); break;
+                    case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
                     case SimEvent.LevelDone: levelDone = true; break;
                 }
             }
@@ -471,30 +580,25 @@ namespace Rivet.Game
             var coreCol = sim.exiting > 0 ? new Color(0.4f, 1f, 0.55f) : new Color(1f, 0.55f, 0.2f);
             coreMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(0.6f, 6f, Mathf.Clamp01(pw / 1.6f)));
             rivetLight.color = sim.exiting > 0 ? new Color(0.5f, 1f, 0.6f) : new Color(1f, 0.7f, 0.4f);
-            rivetLight.intensity = 1.5f + pw * 4f;
-            rivetLight.range = 1.5f + pw * 2.5f;
+            rivetLight.intensity = 2f + pw * 6f;
+            rivetLight.range = 1.9f + pw * 3f;
 
             for (int i = 0; i < orbObjs.Count; i++)
             {
                 bool got = sim.orbs[i].got;
                 if (orbObjs[i].activeSelf == got) orbObjs[i].SetActive(!got);
-                if (!got) orbObjs[i].transform.localRotation = Quaternion.Euler(90, Time.time * 60 + i * 30, 0);
+                if (!got) orbObjs[i].transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 1.6f + i) * 35, Time.time * 25 + i * 30);
             }
             for (int i = 0; i < checkpointObjs.Count; i++)
             {
                 bool on = sim.checkpoints[i].active;
-                checkpointObjs[i].lamp.sharedMaterial = on ? amberMat : amberOffMat;
-                checkpointObjs[i].light.intensity = on ? 2f : 0f;
+                var glass = checkpointObjs[i].glass;
+                if (glass) { glass.EnableKeyword("_EMISSION"); glass.SetColor("_EmissionColor", on ? new Color(1f, 0.6f, 0.25f) * 4f : new Color(0.1f, 0.06f, 0.02f)); }
+                checkpointObjs[i].light.intensity = on ? 3f : 0f;
             }
-            foreach (var (pivot, link, hook, ch) in chainObjs)
-            {
-                // the held chain is drawn to Rivet; free chains show their full length to the hook
-                float len = ch == sim.chain ? ch.d : ch.len;
+            foreach (var (pivot, ch) in chainObjs)
                 pivot.localRotation = Quaternion.Euler(0, 0, ch.theta * Mathf.Rad2Deg);
-                link.localPosition = new Vector3(0, -len / 200f, 0);
-                link.localScale = new Vector3(0.025f, len / 200f, 0.025f);
-                hook.localPosition = new Vector3(0, -ch.len / 100f, 0);
-            }
+
             bool magnetized = sim.MagnetOn || sim.chain != null;
             magnetRing.gameObject.SetActive(magnetized);
             magnetLight.enabled = magnetized;
@@ -508,7 +612,7 @@ namespace Rivet.Game
                 cwT.localPosition = RivetSpace.ToWorld(cw.x + cw.w / 2 + shakeX, cw.y + cw.dy);
                 cwT.localRotation = Quaternion.Euler(0, 0, -cw.rot * Mathf.Rad2Deg);
             }
-            foreach (var (liftT, lift, beacon) in liftObjs)
+            foreach (var (liftT, lift, beacon, light) in liftObjs)
             {
                 float ly = Mathf.Lerp(lift.prevY, lift.y, t);
                 liftT.localPosition = RivetSpace.ToWorld(lift.x + lift.w / 2, ly);
@@ -517,12 +621,17 @@ namespace Rivet.Game
                 bool on = sinkingDown ? (Time.time * 8 % 1) < 0.5f : (Time.time * 1.5f % 1) < 0.6f;
                 beacon.sharedMaterial = sinkingDown ? beaconRedMat : beaconMat;
                 beacon.enabled = on;
+                light.enabled = on;
+                light.color = sinkingDown ? new Color(1f, 0.2f, 0.15f) : new Color(1f, 0.6f, 0.2f);
             }
             if (bayPlate && sim.level.cubby != null)
                 bayPlate.color = sim.cubbyUsed ? new Color(1f, 0.7f, 0.3f) : sim.wallet >= sim.level.cubby.cost ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.35f, 0.3f);
-            var exitCol = sim.ExitLocked ? new Color(1f, 0.3f, 0.25f, 0.35f) : new Color(0.4f, 1f, 0.6f, 0.35f);
-            exitMat.color = exitCol;
-            exitMat.SetColor("_EmissionColor", new Color(exitCol.r, exitCol.g, exitCol.b) * 2f);
+
+            var exitCol = sim.ExitLocked ? new Color(1f, 0.3f, 0.25f) : new Color(0.4f, 1f, 0.6f);
+            float shimmer = 0.2f + 0.06f * Mathf.Sin(Time.time * 9) + 0.03f * Mathf.Sin(Time.time * 23);
+            exitFieldMat.SetColor("_BaseColor", new Color(exitCol.r, exitCol.g, exitCol.b, shimmer));
+            if (exitLight) exitLight.color = exitCol;
+            if (exitEmitMat) { exitEmitMat.color = exitCol; exitEmitMat.SetColor("_EmissionColor", exitCol * 4f); }
         }
 
         // Height meter on the right edge for shafts: progress from the floor (y 460) to the exit, with checkpoint ticks.
@@ -560,8 +669,16 @@ namespace Rivet.Game
             big.normal.textColor = new Color(1f, 0.8f, 0.4f);
             small.normal.textColor = new Color(0.9f, 0.85f, 0.75f);
 
+            // fade from black on level start and respawn
+            if (fade > 0)
+            {
+                var old = GUI.color; GUI.color = new Color(0, 0, 0, fade);
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = old;
+            }
+
             GUI.Label(new Rect(16, 12, 600, 28), $"Level {levelIndex + 1}: {sim.level.name}", small);
-            GUI.Label(new Rect(16, 38, 300, 28), $"⬢ Orbs: {sim.wallet}", small);
+            GUI.Label(new Rect(16, 38, 300, 28), $"Orbs: {sim.wallet}", small);
             if (!sim.canJump) GUI.Label(new Rect(16, 64, 300, 28), "Jump: offline", small);
 
             if (sim.level.vertical) DrawHeightMeter();
@@ -588,7 +705,7 @@ namespace Rivet.Game
                 GUI.Label(new Rect(r.x + 40, r.y + 80, r.width, 28), $"Time  {sim.runTime:0.00} s", small);
                 GUI.Label(new Rect(r.x + 40, r.y + 106, r.width, 28), $"Orbs carried  {sim.wallet}", small);
                 GUI.Label(new Rect(r.x + 40, r.y + 132, r.width, 28), $"Falls  {sim.deaths}", small);
-                GUI.Label(new Rect(r.x + 40, r.y + 172, r.width, 28), "Press Jump or Enter to replay", small);
+                GUI.Label(new Rect(r.x + 40, r.y + 172, r.width, 28), "Press Jump or Enter for the next level", small);
             }
         }
     }

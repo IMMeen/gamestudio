@@ -4,62 +4,113 @@ using UnityEngine;
 
 namespace Rivet.Game
 {
-    // Builds greybox 3D geometry for a level by extruding its 2D polygons along Z.
-    // Placeholder until the Blender models replace it; collision never comes from here (RivetSim owns it).
+    // Builds the concrete terrain by extruding each level's 2D polygons along Z, with world-space UVs for the
+    // tiling concrete texture and a worn lip of faded yellow safety paint along every top edge (spec section 6).
+    // Collision never comes from here (RivetSim owns it).
     public static class LevelBuilder
     {
-        public const float Depth = 1.6f; // world units of extrusion, centred on z = 0
+        public const float Depth = 1.6f;    // world units of extrusion, centred on z = 0
+        const float UvScale = 0.5f;         // texture repeats every 2 units
+        const float PaintHeight = 0.045f, LipHeight = 0.03f;
 
-        public static GameObject Build(LevelDef def, Transform parent, Material concrete, Material panel, Material crate)
+        public static GameObject Build(LevelDef def, Transform parent, Material concrete, Material rubble, Material crate, Material paint, bool buildCrates)
         {
             var root = new GameObject(def.name);
             root.transform.SetParent(parent, false);
             int n = 0;
-            foreach (var poly in def.polys) Extrude($"Terrain {n++}", poly, concrete, root.transform);
+            foreach (var poly in def.polys) Extrude($"Terrain {n++}", poly, concrete, root.transform, 1f, paint);
             n = 0;
-            foreach (var r in def.ramps) Extrude($"Ramp {n++}", r.Points, panel, root.transform, 0.9f);
-            n = 0;
-            foreach (var c in def.crates)
-                Extrude($"Crate {n++}", new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) }, crate, root.transform, 0.8f);
+            // fallen-panel ramps: the triangle is rubble; RivetGame lays a steel panel along its slope
+            foreach (var r in def.ramps) Extrude($"Ramp Rubble {n++}", r.Points, rubble, root.transform, 0.85f);
+            if (buildCrates)
+            {
+                n = 0;
+                foreach (var c in def.crates)
+                    Extrude($"Crate {n++}", new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) }, crate, root.transform, 0.8f);
+            }
             return root;
         }
 
-        public static GameObject Extrude(string name, Vector2[] pxPoly, Material mat, Transform parent, float depthScale = 1f)
+        public static GameObject Extrude(string name, Vector2[] pxPoly, Material mat, Transform parent, float depthScale = 1f, Material paint = null)
         {
             var pts = new List<Vector2>(pxPoly.Length);
             foreach (var p in pxPoly) pts.Add(new Vector2(p.x / RivetSpace.PxPerUnit, -p.y / RivetSpace.PxPerUnit));
             if (SignedArea(pts) < 0) pts.Reverse(); // counter-clockwise in world space
 
             float zf = -Depth * 0.5f * depthScale, zb = Depth * 0.5f * depthScale;
-            var verts = new List<Vector3>(); var tris = new List<int>();
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
 
             // front cap (faces -Z, toward the camera)
             var cap = Triangulate(pts);
             int f0 = verts.Count;
-            foreach (var p in pts) verts.Add(new Vector3(p.x, p.y, zf));
+            foreach (var p in pts) { verts.Add(new Vector3(p.x, p.y, zf)); uvs.Add(p * UvScale); }
             for (int i = 0; i < cap.Count; i += 3) { tris.Add(f0 + cap[i]); tris.Add(f0 + cap[i + 1]); tris.Add(f0 + cap[i + 2]); }
 
             // side walls, with their own vertices so normals stay hard
+            float run = 0;
             for (int i = 0; i < pts.Count; i++)
             {
                 var a = pts[i]; var b = pts[(i + 1) % pts.Count];
+                float len = Vector2.Distance(a, b);
                 int s = verts.Count;
                 verts.Add(new Vector3(a.x, a.y, zf)); verts.Add(new Vector3(b.x, b.y, zf));
                 verts.Add(new Vector3(b.x, b.y, zb)); verts.Add(new Vector3(a.x, a.y, zb));
+                uvs.Add(new Vector2(run, zf) * UvScale); uvs.Add(new Vector2(run + len, zf) * UvScale);
+                uvs.Add(new Vector2(run + len, zb) * UvScale); uvs.Add(new Vector2(run, zb) * UvScale);
+                run += len;
                 tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
                 tris.Add(s); tris.Add(s + 2); tris.Add(s + 3);
             }
 
-            var mesh = new Mesh { name = name };
-            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            mesh.SetVertices(verts); mesh.SetTriangles(tris, 0);
+            var mesh = new Mesh { name = name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
 
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+
+            if (paint) AddSafetyPaint(go.transform, pts, zf, zb, paint);
             return go;
+        }
+
+        // Faded yellow paint on the front of every walkable top edge, plus a thin strip on the top face
+        // where the lip is worn. Edges at the off-screen floor bottom are skipped.
+        static void AddSafetyPaint(Transform parent, List<Vector2> pts, float zf, float zb, Material paint)
+        {
+            var verts = new List<Vector3>(); var tris = new List<int>();
+            float bottomY = -Levels.FB / RivetSpace.PxPerUnit + 0.01f;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var a = pts[i]; var b = pts[(i + 1) % pts.Count];
+                var d = b - a; float len = d.magnitude; if (len < 0.05f) continue;
+                var nrm = new Vector2(d.y, -d.x) / len; // outward for a counter-clockwise polygon
+                if (nrm.y < 0.6f || a.y <= bottomY || b.y <= bottomY) continue;
+
+                // band on the front face, just below the edge (follows slopes)
+                float z = zf - 0.004f;
+                int s = verts.Count;
+                verts.Add(new Vector3(a.x, a.y - 0.008f, z)); verts.Add(new Vector3(b.x, b.y - 0.008f, z));
+                verts.Add(new Vector3(b.x, b.y - PaintHeight, z)); verts.Add(new Vector3(a.x, a.y - PaintHeight, z));
+                // top edges of a counter-clockwise polygon run right to left, so wind these to face -Z
+                tris.Add(s); tris.Add(s + 2); tris.Add(s + 1); tris.Add(s); tris.Add(s + 3); tris.Add(s + 2);
+
+                // strip on the top face along the front lip
+                float y0 = 0.003f;
+                s = verts.Count;
+                verts.Add(new Vector3(a.x, a.y + y0, zf)); verts.Add(new Vector3(a.x, a.y + y0, zf + LipHeight * 3));
+                verts.Add(new Vector3(b.x, b.y + y0, zf + LipHeight * 3)); verts.Add(new Vector3(b.x, b.y + y0, zf));
+                tris.Add(s); tris.Add(s + 2); tris.Add(s + 1); tris.Add(s); tris.Add(s + 3); tris.Add(s + 2);
+            }
+            if (verts.Count == 0) return;
+            var mesh = new Mesh { name = "Safety Paint" };
+            mesh.SetVertices(verts); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("Safety Paint");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = paint;
         }
 
         static float SignedArea(List<Vector2> p)
