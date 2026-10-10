@@ -127,6 +127,7 @@ namespace Rivet.Game
             audioFx.SetHum(false, 0, false);
             state = State.Cutscene;
             ui.HideAll();
+            var sky = cam.transform.Find("Sky Gradient"); if (sky) Destroy(sky.gameObject); // the level's sky would cover the cutscene sets
             fade = 0; ui.Fade = 0;
             cutscenes.Play(which, then);
         }
@@ -699,14 +700,8 @@ namespace Rivet.Game
 
             LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"));
 
-            // back wall from below the floor up past the roof (shafts are tall)
-            float topPx = Mathf.Min(-450, sim.level.roof - 500), botPx = 950;
-            var wall = Prim(PrimitiveType.Quad, "Back Wall", levelRoot.transform,
-                new Vector3(sim.level.xMax / 200f, -(topPx + botPx) / 200f, 3f),
-                new Vector3(sim.level.xMax / 100f + 20, (botPx - topPx) / 100f, 1), new Material(concreteMat));
-            var wm = wall.GetComponent<Renderer>().sharedMaterial;
-            wm.color = new Color(0.38f, 0.38f, 0.4f);
-            wm.SetTextureScale("_BaseMap", new Vector2((sim.level.xMax / 100f + 20) * 0.35f, (botPx - topPx) / 100f * 0.35f));
+            // parallax backdrop for the level's Background setting (warehouse, vats or tower)
+            Backdrop.Build(sim.level, Mathf.Max(0, levelIndex), levelRoot.transform, cam);
         }
 
         // ---------------- loop ----------------
