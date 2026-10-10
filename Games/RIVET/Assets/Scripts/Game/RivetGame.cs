@@ -20,6 +20,10 @@ namespace Rivet.Game
         [SerializeField] GameObject propsModel;
         [Tooltip("Tileable concrete albedo (Assets/Art/Textures/Concrete.png).")]
         [SerializeField] Texture2D concreteTexture;
+        [Tooltip("Display face: Assets/Art/Fonts/StardosStencil-Bold.ttf")]
+        [SerializeField] Font displayFont;
+        [Tooltip("Body face: Assets/Art/Fonts/SpecialElite-Regular.ttf")]
+        [SerializeField] Font bodyFont;
 
         RivetSim sim;
         PropKit kit;
@@ -49,17 +53,20 @@ namespace Rivet.Game
             ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f),
         };
 
-        enum State { Title, Playing, Cleared, End }
+        enum State { Title, Playing, Cleared, End, Cutscene }
         State state;
         RivetUI ui;
-        const string WalletKey = "rivet-orbs-v1";
+        Cutscenes cutscenes;
+        const string WalletKey = "rivet-orbs-v1", RooftopKey = "rivet-rooftop-seen";
 
         void Start()
         {
             kit = new PropKit(propsModel);
             MakeMaterials();
+            RivetUI.SetFonts(displayFont, bodyFont);
             ui = RivetUI.Create(transform, Levels.Count, i => Levels.Get(i).name);
             ui.StartGame += NewGame;
+            ui.Rooftop += () => PlayCutscene(Cutscenes.Scene.Rooftop, GoTitle);
             ui.SelectLevel += i => { SelectLevel(i); Play(); };
             ui.Next += AdvanceFromCleared;
             ui.Title += GoTitle;
@@ -72,14 +79,24 @@ namespace Rivet.Game
             if (sim != null) SaveWallet(sim.wallet);
             LoadLevel(0, SavedWallet());
             state = State.Title;
+            ui.SetRooftopAvailable(PlayerPrefs.GetInt(RooftopKey, 0) == 1);
             ui.ShowTitle();
         }
 
-        // "Start the game" resets the wallet to 0 and begins at Level 1 (the intro cutscene will go first).
+        // "Start the game" resets the wallet to 0, plays the intro, then begins Level 1.
         void NewGame()
         {
-            LoadLevel(0, 0);
-            Play();
+            SaveWallet(0);
+            PlayCutscene(Cutscenes.Scene.Intro, () => { LoadLevel(0, 0); Play(); });
+        }
+
+        void PlayCutscene(Cutscenes.Scene which, System.Action then)
+        {
+            if (!cutscenes) cutscenes = Cutscenes.Create(transform, cam, kit, rivetModel);
+            state = State.Cutscene;
+            ui.HideAll();
+            fade = 0; ui.Fade = 0;
+            cutscenes.Play(which, then);
         }
 
         void Play()
@@ -106,7 +123,16 @@ namespace Rivet.Game
         {
             SaveWallet(sim.wallet);
             if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
-            else { state = State.End; ui.ShowToBeContinued(); }
+            else
+            {
+                // after Level 10: the rooftop scene, then "To be continued"; the title then offers a replay
+                PlayCutscene(Cutscenes.Scene.Rooftop, () =>
+                {
+                    PlayerPrefs.SetInt(RooftopKey, 1); PlayerPrefs.Save();
+                    ui.SetRooftopAvailable(true);
+                    state = State.End; ui.ShowToBeContinued();
+                });
+            }
         }
 
         static int SavedWallet() => PlayerPrefs.GetInt(WalletKey, 0);
@@ -253,6 +279,7 @@ namespace Rivet.Game
                 var tm = go.AddComponent<TextMesh>();
                 tm.text = s.text; tm.anchor = TextAnchor.MiddleCenter; tm.characterSize = 0.045f; tm.fontSize = 48;
                 tm.color = new Color(0.78f, 0.68f, 0.32f);
+                if (displayFont) { tm.font = displayFont; tm.GetComponent<MeshRenderer>().sharedMaterial = displayFont.material; }
                 if (s.afterCharging) go.SetActive(false);
             }
 
@@ -544,6 +571,7 @@ namespace Rivet.Game
             fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
             ui.Fade = fade;
 
+            if (state == State.Cutscene) return; // the cutscene owns the camera and input
             if (state != State.Playing)
             {
                 // menus own the input; the level behind just animates

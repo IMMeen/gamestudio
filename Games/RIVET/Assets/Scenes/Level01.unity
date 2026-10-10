@@ -168,6 +168,8 @@ MonoBehaviour:
   rivetModel: {fileID: 919132149155446097, guid: 5973e1dd577f79b458d76910d838b226, type: 3}
   propsModel: {fileID: 919132149155446097, guid: 97211c456f8a733429a3b86e1df82ab1, type: 3}
   concreteTexture: {fileID: 2800000, guid: 9b049ab2b03fe1942a2e5a89085b4594, type: 3}
+  displayFont: {fileID: 12800000, guid: 5b81658bf3ec1ce4e87905fe2cfe2794, type: 3}
+  bodyFont: {fileID: 12800000, guid: ef984169ab0340949a5f3892bc602ff0, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

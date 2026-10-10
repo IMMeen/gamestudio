@@ -26,7 +26,16 @@ namespace Rivet.Game
         static readonly Color Green = new(0.45f, 1f, 0.6f);
         static readonly Color Red = new(1f, 0.38f, 0.32f);
 
-        public event Action StartGame, Next, Title;
+        public event Action StartGame, Next, Title, Rooftop;
+
+        internal static TMP_FontAsset DisplayFont, BodyFont;
+
+        // Dynamic TMP font assets built from the imported TTFs (Assets/Art/Fonts).
+        public static void SetFonts(Font display, Font body)
+        {
+            if (display && !DisplayFont) DisplayFont = TMP_FontAsset.CreateFontAsset(display);
+            if (body && !BodyFont) BodyFont = TMP_FontAsset.CreateFontAsset(body);
+        }
         public event Action<int> SelectLevel;
 
         RectTransform root;
@@ -102,7 +111,7 @@ namespace Rivet.Game
             var wash = Img("Wash", tp, new Color(0, 0, 0, 0.55f)); Stretch(wash.rectTransform);
 
             var panel = Img("Panel", tp, PanelBg).rectTransform;
-            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(560, 500));
+            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(560, 520));
             var v = Vertical(panel, 6, new RectOffset(28, 28, 18, 18));
 
             Label(v, "RIVET", 72, Amber, FontStyles.Bold, 76).characterSpacing = 18;
@@ -111,6 +120,9 @@ namespace Rivet.Game
             startButton = MakeButton(v, "Start the game", 18, 34, () => StartGame?.Invoke());
             var challenge = MakeButton(v, "Challenge mode  (coming soon)", 15, 28, null);
             challenge.interactable = false;
+            // appears once the rooftop scene has been seen (spec section 8)
+            rooftopButton = MakeButton(v, "Rooftop scene", 15, 28, () => Rooftop?.Invoke());
+            rooftopButton.gameObject.SetActive(false);
             Spacer(v, 4);
             Label(v, "PICK A LEVEL", 13, Dim, FontStyles.Normal, 18).characterSpacing = 4;
 
@@ -132,6 +144,7 @@ namespace Rivet.Game
 
             Spacer(v, 4);
             var toggle = MakeButton(v, "Controls  ▼", 14, 26, ToggleControls);
+            titleLevels = levelButtons; titleControls = toggle;
             WireTitleNavigation(levelButtons, toggle);
             controlsToggleLabel = toggle.GetComponentInChildren<TextMeshProUGUI>();
             var block = Label(v,
@@ -161,8 +174,23 @@ namespace Rivet.Game
                 nav.selectOnRight = c < cols - 1 && i + 1 < levels.Count ? levels[i + 1] : null;
                 levels[i].navigation = nav;
             }
-            startButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnDown = levels[0], selectOnUp = controls };
+            bool roof = rooftopButton.gameObject.activeSelf;
+            UnityEngine.UI.Selectable aboveGrid = roof ? rooftopButton : startButton;
+            for (int c = 0; c < cols && c < levels.Count; c++)
+            {
+                var nav = levels[c].navigation; nav.selectOnUp = aboveGrid; levels[c].navigation = nav;
+            }
+            startButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnDown = aboveGrid == startButton ? levels[0] : rooftopButton, selectOnUp = controls };
+            rooftopButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = startButton, selectOnDown = levels[0] };
             controls.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = At(rows - 1, 0), selectOnDown = startButton };
+        }
+
+        List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton;
+
+        public void SetRooftopAvailable(bool available)
+        {
+            rooftopButton.gameObject.SetActive(available);
+            WireTitleNavigation(titleLevels, titleControls);
         }
 
         void BuildCleared()
@@ -255,6 +283,13 @@ namespace Rivet.Game
             titlePanel.SetActive(true); clearedPanel.SetActive(false); endPanel.SetActive(false);
             hud.SetActive(false);
             Select(startButton);
+        }
+
+        public void HideAll()
+        {
+            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false);
+            hud.SetActive(false);
+            EventSystem.current?.SetSelectedGameObject(null);
         }
 
         public void ShowGame()
@@ -387,7 +422,7 @@ namespace Rivet.Game
         }
 
         // ---------------- helpers ----------------
-        static UnityEngine.UI.Image Img(string name, Transform parent, Color c)
+        internal static UnityEngine.UI.Image Img(string name, Transform parent, Color c)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(UnityEngine.UI.Image));
             go.transform.SetParent(parent, false);
@@ -396,14 +431,14 @@ namespace Rivet.Game
             return img;
         }
 
-        static void Stretch(RectTransform rt) { rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero; }
+        internal static void Stretch(RectTransform rt) { rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero; }
 
-        static void Anchor(RectTransform rt, Vector2 at, Vector2 size)
+        internal static void Anchor(RectTransform rt, Vector2 at, Vector2 size)
         {
             rt.anchorMin = rt.anchorMax = rt.pivot = at; rt.anchoredPosition = Vector2.zero; rt.sizeDelta = size;
         }
 
-        static void Corner(RectTransform rt, Vector2 at, Vector2 offset, Vector2 size)
+        internal static void Corner(RectTransform rt, Vector2 at, Vector2 offset, Vector2 size)
         {
             rt.anchorMin = rt.anchorMax = rt.pivot = at; rt.anchoredPosition = offset; rt.sizeDelta = size;
         }
@@ -418,7 +453,7 @@ namespace Rivet.Game
             return rt;
         }
 
-        static void Layout(GameObject go, float height)
+        internal static void Layout(GameObject go, float height)
         {
             var le = go.GetComponent<UnityEngine.UI.LayoutElement>() ?? go.AddComponent<UnityEngine.UI.LayoutElement>();
             le.preferredHeight = height; le.minHeight = height;
@@ -429,11 +464,15 @@ namespace Rivet.Game
             var go = new GameObject("Spacer", typeof(RectTransform)); go.transform.SetParent(parent, false); Layout(go, h);
         }
 
-        static TextMeshProUGUI Label(Transform parent, string text, float size, Color color, FontStyles style, float height)
+        internal static TextMeshProUGUI Label(Transform parent, string text, float size, Color color, FontStyles style, float height)
         {
             var go = new GameObject("Label", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var t = go.AddComponent<TextMeshProUGUI>();
+            // bold text uses the stencil display face (spec section 10), everything else the typewriter face
+            bool display = (style & FontStyles.Bold) != 0 && DisplayFont;
+            if (display) { t.font = DisplayFont; style &= ~FontStyles.Bold; }
+            else if (BodyFont) t.font = BodyFont;
             t.text = text; t.fontSize = size; t.color = color; t.fontStyle = style;
             t.alignment = TextAlignmentOptions.Center; t.raycastTarget = false;
             t.textWrappingMode = TextWrappingModes.Normal;
@@ -441,7 +480,7 @@ namespace Rivet.Game
             return t;
         }
 
-        static UnityEngine.UI.Button MakeButton(Transform parent, string text, float size, float height, Action onClick)
+        internal static UnityEngine.UI.Button MakeButton(Transform parent, string text, float size, float height, Action onClick)
         {
             var bg = Img("Button", parent, Color.white);
             bg.raycastTarget = true;
