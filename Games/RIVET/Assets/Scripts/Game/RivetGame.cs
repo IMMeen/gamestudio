@@ -72,8 +72,8 @@ namespace Rivet.Game
             BuildRivet();
             SetupCameraAndLights();
 
-            camX = Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
-            camY = Mathf.Clamp(sim.y - 420, def.camMin, 300);
+            camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
+            camY = def.vertical ? Mathf.Clamp(sim.y - H * 0.58f, def.roof - 60, 40) : Mathf.Clamp(sim.y - 420, def.camMin, 300);
         }
 
         // ---------------- materials ----------------
@@ -235,6 +235,14 @@ namespace Rivet.Game
                 float beamY = def.roof + 40;
                 Prim(PrimitiveType.Cube, "Roof Truss", props, RivetSpace.ToWorld(def.xMax / 2, beamY - 10), new Vector3(def.xMax / 100f + 6, 0.2f, 0.4f), darkSteelMat);
             }
+            // in shafts, chains hang mid-air: give each one a short beam unless a gantry already holds it
+            if (def.vertical)
+                foreach (var ch in sim.chains)
+                {
+                    bool underGantry = sim.catwalks.Exists(c => Mathf.Abs(c.y - ch.ay) < 30 && ch.x > c.x && ch.x < c.x + c.w);
+                    if (!underGantry && ch.ay > def.roof + 60)
+                        Prim(PrimitiveType.Cube, "Chain Beam", props, RivetSpace.ToWorld(ch.x, ch.ay - 12), new Vector3(0.92f, 0.12f, 0.5f), darkSteelMat);
+                }
             foreach (var ch in sim.chains)
             {
                 var pivot = new GameObject("Chain").transform;
@@ -348,7 +356,11 @@ namespace Rivet.Game
                 if (l.type == LightType.Directional) { l.intensity = 0.6f; l.color = new Color(0.75f, 0.85f, 0.8f); l.transform.rotation = Quaternion.Euler(50, -20, 0); }
 
             // backdrop wall so the space reads as a warehouse
-            Prim(PrimitiveType.Quad, "Back Wall", levelRoot.transform, new Vector3(sim.level.xMax / 200f, -2.5f, 3f), new Vector3(sim.level.xMax / 100f + 20, 14, 1), Mat(new Color(0.14f, 0.14f, 0.15f), 0, 0.1f));
+            // back wall from below the floor up past the roof (shafts are tall)
+            float topPx = Mathf.Min(-450, sim.level.roof - 500), botPx = 950;
+            Prim(PrimitiveType.Quad, "Back Wall", levelRoot.transform,
+                new Vector3(sim.level.xMax / 200f, -(topPx + botPx) / 200f, 3f),
+                new Vector3(sim.level.xMax / 100f + 20, (botPx - topPx) / 100f, 1), Mat(new Color(0.14f, 0.14f, 0.15f), 0, 0.1f));
         }
 
         // ---------------- loop ----------------
@@ -433,8 +445,9 @@ namespace Rivet.Game
         {
             var L = sim.level;
             float look = Mathf.Clamp(sim.vx * 0.35f, -140, 140);
-            float tx = Mathf.Clamp(sim.x - W * 0.42f + look, -140, L.xMax - W);
-            float ty = Mathf.Clamp(sim.y - 420, L.camMin, 300);
+            // vertical shafts centre Rivet and look ahead in the direction of falling, clamped roof to floor
+            float tx = L.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, L.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f + look, -140, L.xMax - W);
+            float ty = L.vertical ? Mathf.Clamp(sim.y - H * 0.58f + Mathf.Clamp(sim.vy * 0.12f, -60, 90), L.roof - 60, 40) : Mathf.Clamp(sim.y - 420, L.camMin, 300);
             camX = Mathf.Lerp(camX, tx, 1 - Mathf.Exp(-dt * 5));
             camY = Mathf.Lerp(camY, ty, 1 - Mathf.Exp(-dt * 4));
             shake = Mathf.Max(0, shake - dt * 20);
@@ -512,6 +525,30 @@ namespace Rivet.Game
             exitMat.SetColor("_EmissionColor", new Color(exitCol.r, exitCol.g, exitCol.b) * 2f);
         }
 
+        // Height meter on the right edge for shafts: progress from the floor (y 460) to the exit, with checkpoint ticks.
+        void DrawHeightMeter()
+        {
+            float top = sim.level.exit.y;
+            float Frac(float y) => Mathf.Clamp01((460 - y) / (460 - top));
+            float s = Screen.height / H;
+            float x = Screen.width - 22 * s, y0 = Screen.height - 70 * s, y1 = 90 * s;
+            var old = GUI.color;
+            GUI.color = new Color(1, 1, 1, 0.25f);
+            GUI.DrawTexture(new Rect(x - 2 * s, y1, 4 * s, y0 - y1), Texture2D.whiteTexture);
+            foreach (var c in sim.checkpoints)
+            {
+                float ty = Mathf.Lerp(y0, y1, Frac(c.pos.y));
+                GUI.color = c.active ? new Color(1f, 0.75f, 0.43f) : new Color(1, 1, 1, 0.4f);
+                GUI.DrawTexture(new Rect(x - 7 * s, ty - 1.5f * s, 14 * s, 3 * s), Texture2D.whiteTexture);
+            }
+            GUI.color = new Color(0.43f, 1f, 0.63f);
+            GUI.DrawTexture(new Rect(x - 7 * s, y1 - 2 * s, 14 * s, 4 * s), Texture2D.whiteTexture);
+            float py = Mathf.Lerp(y0, y1, Frac(sim.y));
+            GUI.color = new Color(1f, 0.6f, 0.25f);
+            GUI.DrawTexture(new Rect(x - 5 * s, py - 5 * s, 10 * s, 10 * s), Texture2D.whiteTexture);
+            GUI.color = old;
+        }
+
         // ---------------- temporary HUD ----------------
         GUIStyle big, small;
 
@@ -526,6 +563,8 @@ namespace Rivet.Game
             GUI.Label(new Rect(16, 12, 600, 28), $"Level {levelIndex + 1}: {sim.level.name}", small);
             GUI.Label(new Rect(16, 38, 300, 28), $"⬢ Orbs: {sim.wallet}", small);
             if (!sim.canJump) GUI.Label(new Rect(16, 64, 300, 28), "Jump: offline", small);
+
+            if (sim.level.vertical) DrawHeightMeter();
 
             var mid = new Rect(0, Screen.height * 0.25f, Screen.width, 50);
             if (sim.bayMsg > 0 && sim.level.cubby != null)

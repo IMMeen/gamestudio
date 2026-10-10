@@ -15,7 +15,7 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 7;
+        public static int Count => 10;
 
         public static LevelDef Get(int i) => i switch
         {
@@ -26,6 +26,9 @@ namespace Rivet.Sim
             4 => AcidHall(),
             5 => SinkingLifts(),
             6 => RottingGantries(),
+            7 => StairwellShaft(),
+            8 => RustedStack(),
+            9 => ChainTower(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
@@ -209,6 +212,88 @@ namespace Rivet.Sim
             exit = new Vector2(6010, 260),
             skylights = new List<Vector2Int> { new(300,1), new(850,0), new(1400,1), new(1950,0), new(2500,1), new(3050,0), new(3600,1), new(4150,0), new(4700,1), new(5250,0), new(5800,1) },
             lamps = new List<Vector2> { new(3240,200), new(5800,170) },
+        };
+
+        static List<CatwalkDef> Gantries(params float[] xywc)
+        {
+            var list = new List<CatwalkDef>();
+            for (int i = 0; i < xywc.Length; i += 4) list.Add(new CatwalkDef(xywc[i], xywc[i + 1], xywc[i + 2], xywc[i + 3] != 0));
+            return list;
+        }
+
+        static List<Vector2> Pts(params float[] xy)
+        {
+            var list = new List<Vector2>();
+            for (int i = 0; i < xy.Length; i += 2) list.Add(new Vector2(xy[i], xy[i + 1]));
+            return list;
+        }
+
+        static LevelDef StairwellShaft() => new LevelDef
+        {
+            name = "The Stairwell Shaft",
+            vertical = true, roof = -1800, xMax = 1180,
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-2200, -60,-2200, -60,460, 1100,460, 1100,-2200, 1400,-2200, 1400,FB),
+                P(800,-1580, 800,-1600, 1100,-1600, 1100,-1580),
+            },
+            catwalks = Gantries(
+                80,350,280,0, 400,240,280,0, 720,130,280,0, 400,20,280,0, 80,-90,280,0, 400,-200,280,0, 720,-310,280,0, 400,-420,280,0, 80,-530,280,0,
+                400,-640,280,0, 720,-750,280,0, 400,-860,280,0, 80,-970,280,0, 400,-1080,280,0, 720,-1190,280,0, 400,-1300,280,0, 80,-1410,280,0, 480,-1500,260,0),
+            barrels = Pts(980,460),
+            cells = Pts(540,180, 540,-40, 540,-260, 540,-480, 540,-700, 540,-920, 540,-1140, 540,-1360, 620,-1560, 1000,400, -20,-150, 1040,-760),
+            checkpoints = Pts(60,460, 760,-310, 120,-970),
+            exit = new Vector2(940, -1600),
+            signs = new List<Sign> { new(400, 410, "THE ONLY WAY OUT IS UP.") },
+            skylights = new List<Vector2Int> { new(100,1), new(480,0), new(860,1) },
+            lamps = Pts(1040,150, -10,-450, 1040,-1050),
+        };
+
+        static LevelDef RustedStack() => new LevelDef
+        {
+            name = "The Rusted Stack",
+            vertical = true, roof = -2200, xMax = 1180,
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-2600, -60,-2600, -60,460, 1100,460, 1100,-2600, 1400,-2600, 1400,FB),
+                P(800,-1980, 800,-2000, 1100,-2000, 1100,-1980),
+            },
+            catwalks = Gantries(
+                80,350,280,0, 400,240,280,1, 720,130,280,0, 400,20,280,0, 80,-90,280,1, 400,-260,280,0, 720,-370,280,0, 400,-480,280,1, 80,-590,280,0, 400,-700,280,0,
+                720,-870,280,1, 400,-980,280,0, 80,-1090,280,0, 400,-1200,280,1, 720,-1310,280,0, 400,-1480,280,0, 80,-1590,280,1, 400,-1700,280,0, 720,-1810,280,0, 440,-1920,260,0),
+            barrels = Pts(980,460),
+            cells = Pts(860,70, 220,-150, 860,-430, 220,-650, 860,-930, 220,-1150, 860,-1370, 220,-1650, 860,-1870, 240,-175, 560,-785, 560,-1395),
+            checkpoints = Pts(60,460, 760,-370, 120,-1090, 440,-1700),
+            exit = new Vector2(940, -2000),
+            signs = new List<Sign> { new(400, 410, "THE ROTTEN ONES WON’T WAIT.") },
+            skylights = new List<Vector2Int> { new(100,0), new(480,1), new(860,1) },
+            lamps = Pts(1040,150, -10,-500, 1040,-1150, -10,-1750),
+        };
+
+        static LevelDef ChainTower() => new LevelDef
+        {
+            name = "The Chain Tower",
+            vertical = true, roof = -2550, xMax = 1180,
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-2950, -60,-2950, -60,460, 1100,460, 1100,-2950, 1400,-2950, 1400,FB),
+                P(760,0, 760,-20, 1100,-20, 1100,0),
+                P(-60,-780, -60,-800, 400,-800, 400,-780),
+                P(780,-2240, 780,-2260, 1100,-2260, 1100,-2240),
+            },
+            catwalks = Gantries(
+                100,350,260,0, 420,240,260,0, 60,130,240,0, 560,-260,240,0, 240,-370,240,0, 560,-480,240,1, 840,-590,240,0, 410,-910,190,0, 60,-1020,240,1,
+                360,-1130,240,0, 660,-1430,240,0, 340,-1540,240,1, 40,-1650,240,0, 340,-1760,240,1, 640,-1870,240,0, 340,-1980,240,0, 40,-2090,240,0,
+                940,-140,160,0, 940,-1300,160,1, 130,-2400,170,0),
+            chains = new List<ChainDef> { new(680,200,-242), new(660,340,-1000), new(780,230,-1412), new(520,340,-2480) },
+            barrels = Pts(980,460),
+            cells = Pts(230,300, 550,190, 180,80, 680,-40, 680,-320, 360,-420, 960,-640, 520,-800, 180,-860, 480,-1180, 780,-1300, 460,-1590, 160,-1700, 760,-1920,
+                160,-2140, 700,-2250, 860,-2310, 1070,-190, 1020,-1340, 210,-2450),
+            checkpoints = Pts(60,460, 920,-590, 400,-1130, 80,-1650, 380,-1980),
+            exit = new Vector2(940, -2260),
+            signs = new List<Sign> { new(400, 410, "SWING ACROSS. CLIMB UP.") },
+            skylights = new List<Vector2Int> { new(100,1), new(480,0), new(860,1) },
+            lamps = Pts(-10,250, 1040,-350, -10,-1250, 1040,-1700, -10,-2200),
         };
 
         static LevelDef ChemicalVats() => new LevelDef

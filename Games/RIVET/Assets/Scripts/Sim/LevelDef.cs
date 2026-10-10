@@ -30,6 +30,7 @@ namespace Rivet.Sim
         public string backdrop;                   // null = warehouse, "vats" = chemical tanks
         public List<ChainDef> chains = new();
         public float camMin = -40;                // camera ceiling; acid levels raise it to keep the acid in view
+        public bool vertical;                     // shaft levels: climbed from the floor (y 460) up to the roof
     }
 
     // Chain hanging from an anchor at (x, ay), length len, ending in a weighted hook.
