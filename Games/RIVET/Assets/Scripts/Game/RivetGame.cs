@@ -46,6 +46,7 @@ namespace Rivet.Game
         readonly List<(Transform t, RivetSim.Catwalk cw)> catwalkObjs = new();
         readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon, Light light, Transform cableL, Transform cableR)> liftObjs = new();
         LevelEffects fx;
+        GameObject signsRoot;
         float liftRoofY;
         readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
         Transform magnetRing; Light magnetLight;
@@ -435,10 +436,13 @@ namespace Rivet.Game
             BuildExit(def, props);
             if (def.cubby != null) BuildBay(def.cubby, props);
 
+            // the signs are grouped so the menus can hide them (they'd read through the title panel)
+            signsRoot = new GameObject("Signs");
+            signsRoot.transform.SetParent(props, false);
             foreach (var s in def.signs)
             {
                 var go = new GameObject(s.afterCharging ? "Sign (after charging)" : "Sign");
-                go.transform.SetParent(props, false);
+                go.transform.SetParent(signsRoot.transform, false);
                 go.transform.localPosition = RivetSpace.ToWorld(s.x, s.y, 0.75f);
                 var tm = go.AddComponent<TextMesh>();
                 tm.text = s.text; tm.anchor = TextAnchor.MiddleCenter; tm.characterSize = 0.045f; tm.fontSize = 48;
@@ -741,6 +745,7 @@ namespace Rivet.Game
             if (state == State.Editor) { UpdateVisuals(); return; } // the editor owns the camera and input
             // Shift + I + O on the title reveals the hidden Edit button (spec section 13)
             if (state == State.Title && kb != null && kb.shiftKey.isPressed && kb.iKey.isPressed && kb.oKey.isPressed) ui.SetEditUnlocked(true);
+            if (signsRoot) signsRoot.SetActive(state != State.Title);
             if (state != State.Playing)
             {
                 audioFx.SetHum(false, 0, false);
@@ -963,6 +968,7 @@ namespace Rivet.Game
                 cwT.localPosition = RivetSpace.ToWorld(cw.x + cw.w / 2 + shakeX, cw.y + cw.dy);
                 cwT.localRotation = Quaternion.Euler(0, 0, -cw.rot * Mathf.Rad2Deg);
             }
+            int liftIdx = 0;
             foreach (var (liftT, lift, beacon, light, cableL, cableR) in liftObjs)
             {
                 float ly = Mathf.Lerp(lift.prevY, lift.y, t);
@@ -973,6 +979,9 @@ namespace Rivet.Game
                 SetCable(cableR, lift.x + lift.w / 2 + half, liftRoofY, RivetSpace.ToWorld(lift.x + lift.w / 2 + half, ly - 9, 0));
                 // sinking lifts strobe red while descending; others blink amber
                 bool sinkingDown = lift.Dips && lift.dy > 0;
+                // acid runs off the deck for a few seconds after it rises back out
+                if (fx) fx.UpdateLiftDrip(liftIdx, ly > RivetSim.TOX, RivetSpace.ToWorld(lift.x + lift.w / 2, ly + 14, 0), lift.w / 100f);
+                liftIdx++;
                 // splash as a sinking lift goes under, if it's on screen
                 if (state == State.Playing && lift.prevY < RivetSim.TOX && lift.y >= RivetSim.TOX && lift.x + lift.w > camX - 50 && lift.x < camX + W + 50)
                     audioFx.Play("splash");

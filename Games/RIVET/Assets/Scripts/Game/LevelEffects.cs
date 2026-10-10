@@ -29,7 +29,68 @@ namespace Rivet.Game
             foreach (var a in def.toxic) fx.Acid(a.x, a.y, a.z);
             if (def.cubby != null) fx.BuildBay(def.cubby, bayColor);
             fx.BuildExit(def.exit);
+            fx.drips = Particles("Acid Drips", go.transform, Additive(), 400, worldSpace: true);
+            var dm = fx.drips.main; dm.gravityModifier = 0.9f;
+            var dr = fx.drips.GetComponent<ParticleSystemRenderer>();
+            dr.renderMode = ParticleSystemRenderMode.Stretch; dr.velocityScale = 0.06f; dr.lengthScale = 1.5f;
+            foreach (var b in def.barrels) fx.Barrel(b);
             return fx;
+        }
+
+        // ---------------- leaking toxic barrels ----------------
+        // Each drum weeps acid from a split low on its front: drops run down and fall into a glowing puddle at its foot.
+        readonly List<(Vector3 hole, Material puddle, float phase)> barrels = new();
+        ParticleSystem drips;
+
+        void Barrel(Vector2 b)
+        {
+            float side = (b.x * 13 % 2) < 1 ? -1 : 1; // vary which side the split is on
+            var hole = RivetSpace.ToWorld(b.x + side * 9, b.y - 16, 0.27f);
+            var q = Quad("Acid Puddle", RivetSpace.ToWorld(b.x + side * 12, b.y - 1, 0.24f), new Vector2(0.62f, 0.26f));
+            q.transform.localRotation = Quaternion.Euler(78, 0, 0); // lying nearly flat on the floor
+            var m = Additive(); q.GetComponent<Renderer>().sharedMaterial = m;
+            // a wet streak down the drum from the split
+            var lr = new GameObject("Acid Streak").AddComponent<LineRenderer>();
+            lr.transform.SetParent(transform, false);
+            lr.useWorldSpace = true; lr.positionCount = 2; lr.SetPosition(0, hole); lr.SetPosition(1, RivetSpace.ToWorld(b.x + side * 10, b.y - 1, 0.27f));
+            lr.widthCurve = AnimationCurve.Linear(0, 0.05f, 1, 0.03f);
+            lr.sharedMaterial = Additive(); lr.sharedMaterial.SetColor("_BaseColor", new Color(0.7f, 1f, 0.45f, 0.95f));
+            barrels.Add((hole, m, b.x * 0.37f));
+        }
+
+        void Update()
+        {
+            foreach (var (hole, puddle, phase) in barrels)
+            {
+                float pulse = 0.8f + 0.15f * Mathf.Sin(Time.time * 2.3f + phase) + 0.08f * Mathf.Sin(Time.time * 5.1f + phase * 2);
+                puddle.SetColor("_BaseColor", new Color(AcidGreen.r, AcidGreen.g, AcidGreen.b, pulse));
+                if (Random.value < Time.deltaTime * 9) Drip(hole + new Vector3(0, 0, -0.02f), 0.2f, 0.2f); // lands in the puddle
+            }
+        }
+
+        void Drip(Vector3 at, float speed, float life)
+        {
+            drips.Emit(new ParticleSystem.EmitParams
+            {
+                position = at, velocity = new Vector3(Random.Range(-0.05f, 0.05f), -Random.Range(0, speed), 0),
+                startColor = Color.Lerp(new Color(0.7f, 1f, 0.4f), Color.white, Random.value * 0.35f),
+                startSize = Random.Range(0.04f, 0.07f), startLifetime = life * Random.Range(0.85f, 1.15f),
+            }, 1);
+        }
+
+        // ---------------- lifts dripping as they rise out of the acid ----------------
+        readonly Dictionary<int, float> liftWet = new();
+
+        // i: the lift's index; submerged: its deck is under the acid; underside: world point under the deck's centre.
+        public void UpdateLiftDrip(int i, bool submerged, Vector3 underside, float width)
+        {
+            liftWet.TryGetValue(i, out float wet);
+            wet = submerged ? 1 : Mathf.Max(0, wet - Time.deltaTime / 3.5f); // drips thin out over a few seconds
+            liftWet[i] = wet;
+            if (submerged || wet <= 0) return;
+            float rate = 90 * wet * wet * width;
+            for (int n = 0; n < 4 && Random.value < rate * Time.deltaTime - n; n++)
+                Drip(underside + new Vector3(Random.Range(-width / 2, width / 2), 0, Random.Range(-0.4f, 0.4f)), 0.1f, 0.55f);
         }
 
         // ---------------- orbs ----------------
