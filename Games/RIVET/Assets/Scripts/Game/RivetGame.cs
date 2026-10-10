@@ -13,6 +13,8 @@ namespace Rivet.Game
 
         [SerializeField] int levelIndex = 0;
         [SerializeField] int startingWallet = 0;
+        [Tooltip("Assets/Art/Models/Rivet.fbx: needs child meshes Rivet_Body (rolls) and Rivet_Core (stays facing the camera). Falls back to primitives if empty.")]
+        [SerializeField] GameObject rivetModel;
 
         RivetSim sim;
         float acc, prevX, prevY;
@@ -174,6 +176,7 @@ namespace Rivet.Game
         void BuildRivet()
         {
             rivetRoot = new GameObject("Rivet").transform; rivetRoot.SetParent(levelRoot.transform, false);
+            if (rivetModel && BuildRivetFromModel()) { AddCoreLight(); return; }
             rivetBody = Prim(PrimitiveType.Sphere, "Body", rivetRoot, Vector3.zero, Vector3.one * 0.36f, steelMat).transform;
             // eight rivets around the rim so the roll reads
             for (int k = 0; k < 8; k++)
@@ -183,6 +186,40 @@ namespace Rivet.Game
             }
             // core stays facing the camera like an eye
             rivetCore = Prim(PrimitiveType.Sphere, "Core", rivetRoot, new Vector3(0, 0, -0.16f), Vector3.one * 0.12f, coreMat).transform;
+            AddCoreLight();
+        }
+
+        // The model's body rolls with the sim; its core is re-parented to the root so the eye never turns.
+        bool BuildRivetFromModel()
+        {
+            var model = Instantiate(rivetModel, rivetRoot, false);
+            model.name = "Rivet Model";
+            var body = model.transform.Find("Rivet_Body");
+            var core = model.transform.Find("Rivet_Core");
+            if (!body || !core) { Debug.LogWarning("RIVET: model is missing Rivet_Body or Rivet_Core; using primitives."); Destroy(model); return false; }
+
+            rivetBody = body;
+            rivetCore = core;
+            core.SetParent(rivetRoot, true);
+            // instance the glowing core material so its emission can follow Rivet's power
+            var mr = core.GetComponent<MeshRenderer>();
+            var mats = mr.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+                if (mats[i] && mats[i].name.StartsWith("Rivet_Core") && !mats[i].name.Contains("Rim"))
+                {
+                    coreMat = new Material(mats[i]);
+                    coreMat.EnableKeyword("_EMISSION");
+                    mats[i] = coreMat;
+                }
+            mr.sharedMaterials = mats;
+            bodyBaseScale = 1f;
+            return true;
+        }
+
+        float bodyBaseScale = 0.36f;
+
+        void AddCoreLight()
+        {
             rivetLight = new GameObject("Core Light").AddComponent<Light>();
             rivetLight.transform.SetParent(rivetRoot, false); rivetLight.transform.localPosition = new Vector3(0, 0, -0.6f);
             rivetLight.type = LightType.Point; rivetLight.color = new Color(1f, 0.7f, 0.4f);
@@ -280,7 +317,7 @@ namespace Rivet.Game
             rivetRoot.gameObject.SetActive(!sim.gone);
             rivetRoot.localPosition = RivetSpace.ToWorld(x, y);
             float sq = sim.squash * 0.18f;
-            rivetBody.localScale = new Vector3(0.36f * (1 + sq), 0.36f * (1 - sq), 0.36f);
+            rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);
             rivetBody.localRotation = Quaternion.Euler(0, 0, -sim.angle * Mathf.Rad2Deg);
 
             float pw = sim.power;

@@ -60,6 +60,16 @@ namespace Rivet.Tests
         }
 
         [Test]
+        public void NoInput_RivetStaysAtTheSpawnCheckpoint()
+        {
+            var sim = new RivetSim(Levels.Get(0), 0);
+            float x0 = sim.x;
+            for (int i = 0; i < 5 / Dt; i++) sim.Step(Dt, new SimInput());
+            Assert.That(sim.x, Is.EqualTo(x0).Within(0.5f));
+            Assert.IsTrue(sim.grounded);
+        }
+
+        [Test]
         public void JumpRise_MatchesSpec_About126px()
         {
             var sim = new RivetSim(Levels.Get(0), 0) { canJump = true };
