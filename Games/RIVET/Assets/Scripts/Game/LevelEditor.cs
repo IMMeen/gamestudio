@@ -588,9 +588,13 @@ namespace Rivet.Game
             if (!Active || doc == null || cam != host.EditorCamera) return;
             if (!lineMat)
             {
-                lineMat = new Material(Shader.Find("Hidden/Internal-Colored")) { hideFlags = HideFlags.HideAndDontSave };
-                lineMat.SetInt("_ZTest", (int)CompareFunction.Always); lineMat.SetInt("_ZWrite", 0); lineMat.SetInt("_Cull", 0);
-                lineMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha); lineMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                // vertex-coloured, alpha-blended lines (Hidden/Internal-Colored can't ship in a player build)
+                lineMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { hideFlags = HideFlags.HideAndDontSave };
+                lineMat.SetFloat("_Surface", 1); lineMat.SetFloat("_Blend", 0);
+                lineMat.SetOverrideTag("RenderType", "Transparent");
+                lineMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); lineMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                lineMat.SetFloat("_ZWrite", 0); lineMat.SetFloat("_ZTest", (float)CompareFunction.Always); lineMat.SetFloat("_Cull", 0);
+                lineMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             }
             GL.PushMatrix();
             GL.LoadProjectionMatrix(cam.projectionMatrix);
