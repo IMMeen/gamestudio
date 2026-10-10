@@ -1,4 +1,4 @@
-"""Builds the Rivet droid and exports it for Unity.
+"""Builds the Rivet droid (model sheet "3D concept v2", Docs/Rivet_Model_Sheet.png) and exports it for Unity.
 
 Run headless:
   blender --background --factory-startup --python Tools/Blender/build_rivet.py -- <project_root>
@@ -7,11 +7,16 @@ Writes:
   Art/Blender/Rivet.blend        editable source (outside Assets/ so Unity doesn't need Blender to import it)
   Assets/Art/Models/Rivet.fbx    what the game uses
 
-Design (spec section 2): steel ball-bearing droid, radius 18 px = 0.18 Unity units, black-and-orange hazard band,
-eight rivets that turn as it rolls, and a round core at the centre that always faces the camera.
-The model faces the camera along Blender -Y. Two objects are exported:
-  Rivet_Body  rolls (spins about the view axis)
-  Rivet_Core  stays put, so the eye never rotates
+Design: a 36 cm steel ball-bearing droid. Brushed steel shell in four panels with a chipped yellow/black chevron band
+round the equator, a magnet emitter with copper coils on the back and a charging-port hatch on the right side. On the
+front, a gunmetal face plate with eight hex rivets frames a convex amber lens behind a six-blade iris, with two
+articulated eyelid shutters; a bent antenna with a red status light sits on top.
+
+The model faces the camera along Blender -Y, up is +Z. Exported objects:
+  Rivet_Body       the shell: rolls (spins about the view axis)
+  Rivet_Core       the face plate, lens and antenna: stays upright so the eye never turns
+    Rivet_LidTop     eyelid shutters, children of the core. Each is a patch of a sphere centred on the droid and
+    Rivet_LidBottom  rotates about the X axis through the centre to open and close (modelled in the neutral pose).
 """
 import math
 import os
@@ -21,11 +26,11 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-R = 0.18                 # body radius in metres (= Unity units)
-BAND_INNER = math.radians(38)   # band, measured as angle from the front pole
-BAND_OUTER = math.radians(56)
-RIVET_ANGLE = math.radians(47)
-STRIPES = 16
+R = 0.18                  # shell radius (= Unity units)
+RF = 0.198                # face plate surface: proud of the shell, so the lens assembly sits outside it
+HOLE = 15.0               # lens opening, degrees from the front pole
+RL = 0.1905               # eyelid shutters ride on this sphere, just behind the plate
+RI = 0.1835               # iris backplate (just outside the shell and its band)
 
 root = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.getcwd()
 blend_path = os.path.join(root, "Art", "Blender", "Rivet.blend")
@@ -35,116 +40,356 @@ os.makedirs(os.path.dirname(fbx_path), exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-scene.unit_settings.system = "METRIC"
-scene.unit_settings.scale_length = 1.0
 
 
-def material(name, rgb, metallic=0.0, rough=0.5, emit=None, emit_strength=0.0):
+def srgb(h):
+    """Hex colour to linear RGB for Blender."""
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+
+
+def material(name, hexcol, metallic=0.0, rough=0.5, emit=None, strength=0.0):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     bsdf = m.node_tree.nodes.get("Principled BSDF")
+    rgb = srgb(hexcol)
     bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = rough
     if emit:
-        bsdf.inputs["Emission Color"].default_value = (*emit, 1.0)
-        bsdf.inputs["Emission Strength"].default_value = emit_strength
+        bsdf.inputs["Emission Color"].default_value = (*srgb(emit), 1.0)
+        bsdf.inputs["Emission Strength"].default_value = strength
     m.diffuse_color = (*rgb, 1.0)
     return m
 
 
-M_STEEL = material("Rivet_Steel", (0.72, 0.74, 0.78), metallic=1.0, rough=0.22)
-M_BLACK = material("Rivet_BandBlack", (0.03, 0.03, 0.03), metallic=0.2, rough=0.45)
-M_ORANGE = material("Rivet_BandOrange", (0.95, 0.42, 0.05), metallic=0.1, rough=0.4)
-M_DARK = material("Rivet_DarkSteel", (0.18, 0.18, 0.2), metallic=1.0, rough=0.35)
-M_CORE = material("Rivet_Core", (1.0, 0.62, 0.25), rough=0.1, emit=(1.0, 0.55, 0.2), emit_strength=2.0)
-M_LENS = material("Rivet_CoreRim", (0.08, 0.08, 0.09), metallic=1.0, rough=0.3)
+# palette from the model sheet
+SHELL = material("Rivet_Shell", "9EA3A8", 1.0, 0.35)
+SEAM = material("Rivet_Seam", "1A1B1D", 0.6, 0.6)
+YEL = material("Rivet_HazardYellow", "F29E1A", 0.1, 0.5)
+BLK = material("Rivet_HazardBlack", "0F0E0D", 0.1, 0.55)
+PLATE = material("Rivet_FacePlate", "5C6168", 0.9, 0.4)
+BEZEL = material("Rivet_Bezel", "121314", 0.8, 0.3)
+COPPER = material("Rivet_Copper", "C76B38", 1.0, 0.35)
+CORE = material("Rivet_Core", "FFB03C", 0.0, 0.1, emit="FFB03C", strength=3.0)
+STATUS = material("Rivet_Status", "FF3C28", 0.0, 0.3, emit="FF3C28", strength=4.0)
+PORT = material("Rivet_Port", "6FE3FF", 0.0, 0.3, emit="6FE3FF", strength=3.0)
 
 
-def new_object(name, bm, mats):
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    for m in mats:
-        me.materials.append(m)
-    ob = bpy.data.objects.new(name, me)
-    scene.collection.objects.link(ob)
-    return ob
+class Builder:
+    def __init__(self, name, mats):
+        self.name, self.mats = name, mats
+        self.bm = bmesh.new()
+
+    def idx(self, m):
+        return self.mats.index(m)
+
+    def tag(self, faces, m, smooth=True):
+        for f in faces:
+            f.material_index = self.idx(m)
+            f.smooth = smooth
+
+    @staticmethod
+    def faces_of(geom):
+        return {f for v in geom["verts"] for f in v.link_faces}
+
+    def sphere_patch(self, radius, keep, m, u=64, v=32, pole="Z"):
+        """Part of a sphere centred on the droid. pole='Y' puts the rings around the front pole (-Y)."""
+        mat = Matrix.Rotation(math.radians(90), 4, "X") if pole == "Y" else Matrix.Identity(4)
+        if pole == "-Y":
+            mat = Matrix.Rotation(math.radians(-90), 4, "X")
+        geom = bmesh.ops.create_uvsphere(self.bm, u_segments=u, v_segments=v, radius=radius, matrix=mat)
+        faces = self.faces_of(geom)
+        drop = [f for f in faces if not keep(f.calc_center_median().normalized())]
+        bmesh.ops.delete(self.bm, geom=drop, context="FACES")
+        kept = [f for f in faces if f.is_valid]
+        self.tag(kept, m)
+        return kept
+
+    def torus(self, center, axis, major, minor, m, segs=48, ring=8):
+        rot = Vector(axis).normalized().to_track_quat("Z", "Y").to_matrix().to_4x4()
+        T = Matrix.Translation(center) @ rot
+        vs = []
+        for i in range(segs):
+            a = 2 * math.pi * i / segs
+            for j in range(ring):
+                b = 2 * math.pi * j / ring
+                p = Vector(((major + minor * math.cos(b)) * math.cos(a), (major + minor * math.cos(b)) * math.sin(a), minor * math.sin(b)))
+                vs.append(self.bm.verts.new(T @ p))
+        faces = []
+        for i in range(segs):
+            for j in range(ring):
+                i2, j2 = (i + 1) % segs, (j + 1) % ring
+                faces.append(self.bm.faces.new((vs[i * ring + j], vs[i2 * ring + j], vs[i2 * ring + j2], vs[i * ring + j2])))
+        bmesh.ops.recalc_face_normals(self.bm, faces=faces)
+        self.tag(faces, m)
+        return faces
+
+    def cyl(self, a, b, r, m, segs=10, smooth=True):
+        a, b = Vector(a), Vector(b)
+        d = b - a
+        rot = d.normalized().to_track_quat("Z", "Y").to_matrix().to_4x4()
+        geom = bmesh.ops.create_cone(self.bm, cap_ends=True, segments=segs, radius1=r, radius2=r, depth=d.length,
+                                     matrix=Matrix.Translation((a + b) / 2) @ rot)
+        f = self.faces_of(geom)
+        self.tag(f, m, smooth)
+        return f
+
+    def ball(self, c, r, m, scale=(1, 1, 1), u=16, v=10):
+        geom = bmesh.ops.create_uvsphere(self.bm, u_segments=u, v_segments=v, radius=r,
+                                         matrix=Matrix.Translation(c) @ Matrix.Diagonal((*scale, 1)))
+        f = self.faces_of(geom)
+        self.tag(f, m)
+        return f
+
+    def grid_patch(self, radius, theta_lo, theta_hi, m, n_psi=96, n_t=10):
+        """A ring-shaped patch round the front pole, from polar angle theta_lo to theta_hi(psi) (degrees), so its
+        outline is smooth rather than following the sphere's rings."""
+        rows = []
+        for i in range(n_psi):
+            psi = 2 * math.pi * i / n_psi
+            hi = theta_hi(psi)
+            row = []
+            for j in range(n_t + 1):
+                th = math.radians(theta_lo + (hi - theta_lo) * j / n_t)
+                row.append(self.bm.verts.new(Vector((math.sin(th) * math.cos(psi), -math.cos(th), math.sin(th) * math.sin(psi))) * radius))
+            rows.append(row)
+        faces = []
+        for i in range(n_psi):
+            r0, r1 = rows[i], rows[(i + 1) % n_psi]
+            for j in range(n_t):
+                f = self.bm.faces.new((r0[j], r1[j], r1[j + 1], r0[j + 1]))
+                f.normal_update()
+                if f.normal.dot(f.calc_center_median()) < 0:
+                    f.normal_flip()
+                faces.append(f)
+        self.tag(faces, m)
+        return faces
+
+    def surface_box(self, n, along, size, radius, m):
+        """A small box sitting on the sphere at direction n; 'along' is its long tangent direction."""
+        n = Vector(n).normalized()
+        u = (Vector(along) - n * Vector(along).dot(n)).normalized()
+        w = n.cross(u)
+        rot = Matrix((u, w, n)).transposed().to_4x4()
+        geom = bmesh.ops.create_cube(self.bm, size=1.0,
+                                     matrix=Matrix.Translation(n * radius) @ rot @ Matrix.Diagonal((*size, 1)))
+        f = self.faces_of(geom)
+        self.tag(f, m, smooth=False)
+        return f
+
+    def rim(self, faces, target_radius, is_mine, outward):
+        """Extrude the boundary edges of a patch (those is_mine selects) down to target_radius, giving it thickness.
+        outward: wall normals point away from the Y axis (True) or toward it (False)."""
+        fs = set(faces)
+        edges = [e for e in self.bm.edges if e.is_boundary and any(f in fs for f in e.link_faces)
+                 and is_mine(((e.verts[0].co + e.verts[1].co) / 2).normalized())]
+        ext = bmesh.ops.extrude_edge_only(self.bm, edges=edges)
+        for v in [g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)]:
+            v.co = v.co.normalized() * target_radius
+        walls = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMFace)]
+        for f in walls:
+            c = f.calc_center_median()
+            radial = Vector((c.x, 0, c.z))
+            if (f.normal.dot(radial) > 0) != outward:
+                f.normal_flip()
+            f.material_index = faces[0].material_index
+            f.smooth = False
+        return walls
+
+    def done(self, parent=None):
+        me = bpy.data.meshes.new(self.name)
+        self.bm.normal_update()
+        self.bm.to_mesh(me)
+        self.bm.free()
+        for m in self.mats:
+            me.materials.append(m)
+        ob = bpy.data.objects.new(self.name, me)
+        scene.collection.objects.link(ob)
+        if parent:
+            ob.parent = parent
+        return ob
 
 
-def front_pole_matrix():
-    # bmesh spheres have their poles on Z; rotate so the pole faces the camera (-Y)
-    return Matrix.Rotation(math.radians(90), 4, "X")
+def front_angle(d):
+    return math.degrees(math.acos(max(-1.0, min(1.0, -d.y))))
 
 
-# ---------- body: sphere + hazard band + rivets ----------
-bm = bmesh.new()
-bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32, radius=R, matrix=front_pole_matrix())
-for f in bm.faces:
-    f.smooth = True
-    c = f.calc_center_median()
-    # angle from the front pole (-Y axis)
-    theta = math.acos(max(-1.0, min(1.0, -c.y / c.length)))
-    if BAND_INNER <= theta <= BAND_OUTER:
-        phi = math.atan2(c.z, c.x)
-        stripe = int(((phi + math.pi) / (2 * math.pi)) * STRIPES) % STRIPES
-        f.material_index = 1 if stripe % 2 == 0 else 2
-    else:
-        f.material_index = 0
+def elev(d):
+    return math.degrees(math.atan2(d.z, -d.y))
 
-# rivets: small domes sitting on the band
+
+def azim(d):
+    return math.degrees(math.atan2(d.x, -d.y))
+
+
+# ================= shell (rolls) =================
+b = Builder("Rivet_Body", [SHELL, SEAM, YEL, BLK, PLATE, COPPER, PORT])
+BAND = math.radians(9.5)
+b.sphere_patch(R, lambda d: abs(math.asin(d.z)) > BAND - 0.001, SHELL, u=64, v=38)
+
+# hazard band: a slightly proud ring of diagonal chevrons round the equator, with a few chips of bare steel
+RB = R * 1.006
+ZB = RB * math.sin(BAND)
+NSTRIPE = 48
+SW = 2 * math.pi / NSTRIPE          # each stripe's width in radians of longitude
+for k in range(NSTRIPE):
+    vs = []
+    for j in range(7):              # up the band
+        z = -ZB + 2 * ZB * j / 6
+        rr = math.sqrt(RB * RB - z * z)
+        shear = (z / ZB) * SW * 0.9 # leaning chevrons
+        vs.append([b.bm.verts.new((rr * math.cos(k * SW + SW * i / 3 + shear), rr * math.sin(k * SW + SW * i / 3 + shear), z))
+                   for i in range(4)])
+    faces = []
+    for j in range(6):
+        for i in range(3):
+            f = b.bm.faces.new((vs[j][i], vs[j][i + 1], vs[j + 1][i + 1], vs[j + 1][i]))
+            f.normal_update()
+            if f.normal.dot(f.calc_center_median()) < 0:
+                f.normal_flip()
+            faces.append(f)
+    b.tag(faces, YEL if k % 2 == 0 else BLK)
+    if k % 7 == 3:                  # a chip of bare steel knocked out of the paint
+        b.ball(Vector((math.cos(k * SW + SW / 2), math.sin(k * SW + SW / 2), 0.12)).normalized() * RB, 0.006, SHELL, scale=(1, 1, 0.35))
+b.torus((0, 0, R * math.sin(BAND)), (0, 0, 1), R * math.cos(BAND) + 0.0012, 0.0016, SEAM, segs=96, ring=6)
+b.torus((0, 0, -R * math.sin(BAND)), (0, 0, 1), R * math.cos(BAND) + 0.0012, 0.0016, SEAM, segs=96, ring=6)
+
+# panel seams: four panels split front-to-back and side-to-side, plus a seam low on the shell
+b.torus((0, 0, 0), (1, 0, 0), R + 0.0004, 0.0013, SEAM, segs=96, ring=6)
+b.torus((0, 0, 0), (0, 1, 0), R + 0.0004, 0.0013, SEAM, segs=96, ring=6)
+z = -R * 0.55
+b.torus((0, 0, z), (0, 0, 1), math.sqrt(R * R - z * z) + 0.0004, 0.0013, SEAM, segs=96, ring=6)
+
+# magnet emitter on the back: gunmetal housing, copper coils, vent slots either side
+hous = b.sphere_patch(R * 1.022, lambda d: d.y > math.cos(math.radians(34)), PLATE, u=64, v=48, pole="-Y")
+b.rim(hous, R * 0.995, lambda d: True, outward=True)
+for r in (0.052, 0.038):
+    y = math.sqrt((R * 1.03) ** 2 - r * r)
+    b.torus((0, y, 0), (0, 1, 0), r, 0.0058, COPPER, segs=48, ring=8)
+b.ball((0, R * 1.0, 0), 0.026, PLATE, scale=(1, 0.55, 1))
+b.ball((0, R * 1.0 + 0.012, 0), 0.012, COPPER, scale=(1, 0.6, 1))
+for side in (-1, 1):
+    for k in range(7):
+        zz = -0.045 + k * 0.015
+        n = Vector((side * 0.072, 0, zz))
+        n.y = math.sqrt(1 - (n.x / (R * 1.022)) ** 2 - (zz / (R * 1.022)) ** 2) * R * 1.022
+        b.surface_box(n, (1, 0, 0), (0.028, 0.0045, 0.004), R * 1.024, SEAM)
+
+# charging-port hatch on the right side, below the band, with its cyan light
+n = Vector((-1, 0.05, -0.32)).normalized()
+up = Vector((0, 0, 1))
+u = (up - n * up.dot(n)).normalized()
+w = n.cross(u)
+for off, along, size in ((u * 0.024, w, (0.052, 0.003, 0.003)), (-u * 0.024, w, (0.052, 0.003, 0.003)),
+                         (w * 0.024, u, (0.052, 0.003, 0.003)), (-w * 0.024, u, (0.052, 0.003, 0.003))):
+    b.surface_box((n * R + off).normalized(), along, size, R + 0.0008, SEAM)
+b.ball(n * (R + 0.002), 0.0075, PORT, scale=(1, 1, 1))
+body = b.done()
+
+# ================= core: face plate, lens, iris, antenna (stays upright) =================
+c = Builder("Rivet_Core", [PLATE, BEZEL, CORE, SEAM, STATUS])
+
+
+def plate_edge(psi):
+    lim_e = 40 if math.sin(psi) > 0 else 46
+    return 1 / math.sqrt((math.cos(psi) / 42) ** 2 + (math.sin(psi) / lim_e) ** 2)
+
+
+plate = c.grid_patch(RF, HOLE, plate_edge, PLATE, n_psi=96, n_t=12)
+
+
+def plate_pt(a, e, lift=0.0005):
+    ar, er = math.radians(a), math.radians(e)
+    return Vector((math.sin(ar) * math.cos(er), -math.cos(ar) * math.cos(er), math.sin(er))) * (RF + lift)
+
+
+# the lower lip reads as a separate piece: a groove across the plate under the eye
+for k in range(16):
+    a0, a1 = -30 + k * 60 / 16, -30 + (k + 1) * 60 / 16
+    c.cyl(plate_pt(a0, -27 + 2.5 * (a0 / 30) ** 2), plate_pt(a1, -27 + 2.5 * (a1 / 30) ** 2), 0.0016, SEAM, segs=6)
+c.rim(plate, R * 0.998, lambda d: front_angle(d) > HOLE + 4, outward=True)    # plate thickness at its edge
+c.rim(plate, RL + 0.003, lambda d: front_angle(d) <= HOLE + 4, outward=False)  # the lens socket
+
+# eight hex rivets round the plate
 for k in range(8):
-    phi = k * math.pi / 4
-    n = Vector((math.sin(RIVET_ANGLE) * math.cos(phi), -math.cos(RIVET_ANGLE), math.sin(RIVET_ANGLE) * math.sin(phi)))
-    pos = n * R
-    rot = n.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    geom = bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=0.016,
-                                     matrix=Matrix.Translation(pos) @ rot @ Matrix.Diagonal((1, 1, 0.6, 1)))
-    for f in {f for v in geom["verts"] for f in v.link_faces}:
-        f.material_index = 3
-        f.smooth = True
+    t = math.radians(k * 45 + 22.5)
+    a, e = 34 * math.cos(t), 32 * math.sin(t) if math.sin(t) > 0 else 37 * math.sin(t)
+    d = Vector((math.sin(math.radians(a)) * math.cos(math.radians(e)), -math.cos(math.radians(a)) * math.cos(math.radians(e)), math.sin(math.radians(e))))
+    c.cyl(d * (RF - 0.001), d * (RF + 0.006), 0.0085, BEZEL, segs=6, smooth=False)
+    c.ball(d * (RF + 0.006), 0.006, BEZEL, scale=(1, 1, 0.5))
 
-body = new_object("Rivet_Body", bm, [M_STEEL, M_BLACK, M_ORANGE, M_DARK])
+# lens bezel ring round the opening
+hr = RF * math.sin(math.radians(HOLE))
+c.torus((0, -RF * math.cos(math.radians(HOLE)) - 0.001, 0), (0, 1, 0), hr + 0.002, 0.0065, BEZEL, segs=48, ring=10)
 
-# ---------- core: glowing lens in a dark rim, on the front pole ----------
-bm = bmesh.new()
-core_r = R * 0.34
-lens = bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=core_r,
-                                 matrix=Matrix.Translation((0, -R * 0.93, 0)) @ Matrix.Diagonal((1, 0.45, 1, 1)))
-for f in {f for v in lens["verts"] for f in v.link_faces}:
-    f.material_index = 0
-    f.smooth = True
-rim = bmesh.ops.create_circle(bm, cap_ends=False, segments=48, radius=core_r * 1.18,
-                              matrix=Matrix.Translation((0, -R * 0.95, 0)) @ Matrix.Rotation(math.radians(90), 4, "X"))
-rim_verts = rim["verts"]
-ext = bmesh.ops.extrude_edge_only(bm, edges=list({e for v in rim_verts for e in v.link_edges}))
-new_verts = [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]
-for v in new_verts:
-    v.co.y += 0.02
-    v.co.x *= 0.9
-    v.co.z *= 0.9
-bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-for f in bm.faces:
-    if f.material_index != 0 or any(v in rim_verts or v in new_verts for v in f.verts):
-        f.material_index = 1
-        f.smooth = True
-core = new_object("Rivet_Core", bm, [M_CORE, M_LENS])
+# iris: a dark backplate with six blade edges, a hexagonal amber core and a convex dome over it
+c.sphere_patch(RI, lambda d: front_angle(d) < HOLE + 6, BEZEL, u=48, v=48, pole="Y")
+for k in range(6):
+    t = math.radians(k * 60 + 15)
+    p0 = Vector((math.cos(t) * 0.030, -RI - 0.0015, math.sin(t) * 0.030))
+    p1 = Vector((math.cos(t + 0.55) * 0.047, -RI + 0.002, math.sin(t + 0.55) * 0.047))
+    c.cyl(p0, p1, 0.0012, SEAM, segs=4, smooth=False)
+c.cyl((0, -RI + 0.002, 0), (0, -RI - 0.003, 0), 0.029, CORE, segs=6, smooth=False)
+c.ball((0, -RI - 0.003, 0), 0.026, CORE, scale=(1, 0.1, 1), u=24, v=12)
 
-# ---------- save and export ----------
-for ob in (body, core):
-    ob.location = (0, 0, 0)
+# antenna: a mount on the crown and a rod bent in the crate fall, with the red status light
+c.cyl((0, 0, R - 0.006), (0, 0, R + 0.012), 0.014, PLATE, segs=12)
+c.ball((0, 0, R + 0.013), 0.008, BEZEL)
+k1, k2 = Vector((0, 0, R + 0.013)), Vector((-0.012, 0.004, R + 0.055))
+k3 = Vector((-0.032, 0.0, R + 0.105))
+c.cyl(k1, k2, 0.0035, BEZEL, segs=8)
+c.ball(k2, 0.0045, BEZEL)
+c.cyl(k2, k3, 0.0032, BEZEL, segs=8)
+c.ball(k3 + (k3 - k2).normalized() * 0.008, 0.011, STATUS, u=16, v=10)
+core = c.done()
 
+
+# ================= eyelid shutters =================
+def lid(name, e_edge, e_far, half_az, curve):
+    """A shutter on the RL sphere from its edge at elevation e_edge (curving by 'curve' degrees at the sides)
+    to e_far, spanning +/-half_az. Pivot: the droid's centre."""
+    lb = Builder(name, [PLATE, BEZEL])
+    NA, NE = 17, 9
+    vs = []
+    for i in range(NA):
+        a = -half_az + 2 * half_az * i / (NA - 1)
+        edge = e_edge + curve * (a / half_az) ** 2
+        for j in range(NE):
+            e = edge + (e_far - edge) * j / (NE - 1)
+            ar, er = math.radians(a), math.radians(e)
+            vs.append(lb.bm.verts.new(Vector((math.sin(ar) * math.cos(er), -math.cos(ar) * math.cos(er), math.sin(er))) * RL))
+    faces = []
+    for i in range(NA - 1):
+        for j in range(NE - 1):
+            f = lb.bm.faces.new((vs[i * NE + j], vs[(i + 1) * NE + j], vs[(i + 1) * NE + j + 1], vs[i * NE + j + 1]))
+            f.normal_update()
+            if f.normal.dot(f.calc_center_median()) < 0:
+                f.normal_flip()
+            faces.append(f)
+    lb.tag(faces, PLATE)
+    edge_faces = [f for f in faces if any(v in [vs[i * NE] for i in range(NA)] for v in f.verts)]
+    lb.tag(edge_faces, BEZEL)          # a dark lip along the closing edge
+    bmesh.ops.solidify(lb.bm, geom=faces, thickness=0.0035)
+    return lb.done(parent=core)
+
+
+# neutral pose: lids relaxed, the top one just over the lens's upper rim and the bottom one under its lower rim
+lid_top = lid("Rivet_LidTop", 9.0, 30.0, 24.0, -3.0)      # kept inside the plate even fully open (+10 deg)
+lid_bot = lid("Rivet_LidBottom", -11.0, -30.0, 24.0, 3.0)
+
+objects = (body, core, lid_top, lid_bot)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
 # The FBX exporter maps Blender -Y to Unity +Z, but the game camera looks down +Z from -Z.
 # Turn the meshes 180 degrees about Z for export only, so Rivet's front lands on Unity -Z.
 flip = Matrix.Rotation(math.pi, 4, "Z")
-for ob in (body, core):
+for ob in objects:
     ob.data.transform(flip)
 
 bpy.ops.object.select_all(action="DESELECT")
-body.select_set(True)
-core.select_set(True)
+for ob in objects:
+    ob.select_set(True)
 bpy.context.view_layer.objects.active = body
 bpy.ops.export_scene.fbx(
     filepath=fbx_path,
@@ -161,7 +406,7 @@ bpy.ops.export_scene.fbx(
     bake_anim=False,
 )
 
-for ob in (body, core):
+for ob in objects:
     d = ob.dimensions
     print(f"RIVET_EXPORT {ob.name}: verts={len(ob.data.vertices)} dims=({d.x:.3f},{d.y:.3f},{d.z:.3f})")
 print(f"RIVET_EXPORT wrote {fbx_path}")

@@ -654,6 +654,10 @@ namespace Rivet.Game
             rivetBody = body;
             rivetCore = core;
             core.SetParent(rivetRoot, true);
+            coreBaseRot = core.localRotation;
+            lidTop = core.Find("Rivet_LidTop"); lidBottom = core.Find("Rivet_LidBottom");
+            if (lidTop) lidTopBase = lidTop.localRotation;
+            if (lidBottom) lidBottomBase = lidBottom.localRotation;
             // instance the glowing core material so its emission can follow Rivet's power
             var mr = core.GetComponent<MeshRenderer>();
             var mats = mr.sharedMaterials;
@@ -670,6 +674,40 @@ namespace Rivet.Game
         }
 
         float bodyBaseScale = 0.36f;
+
+        // ---- face: eyelid shutters and gaze (model sheet expressions) ----
+        Transform lidTop, lidBottom;
+        Quaternion coreBaseRot = Quaternion.identity, lidTopBase, lidBottomBase;
+        float lidTopOpen, lidBottomOpen, lidTilt, gazeYaw, gazePitch, facing = 1, happyT, blinkIn = 3, blinkT;
+
+        // Lids rotate about the droid's X axis from their neutral pose: + opens either lid, - closes it.
+        // Neutral (relaxed) when rolling; low power droops them when Rivet sits still; alarmed opens them wide on a
+        // hard fall; determined lowers and angles the top lid while magnetized; happy lifts the lower lid into a
+        // squint on a pickup or while charging; and Rivet blinks now and then. The face also turns toward where it rolls.
+        void UpdateFace(float dt, float glow)
+        {
+            if (!rivetCore) return;
+            if (Mathf.Abs(sim.vx) > 20) facing = Mathf.Sign(sim.vx);
+            happyT = Mathf.Max(0, happyT - dt);
+            float top = 0, bottom = 0, tilt = 0, pitch = 0;
+            if (sim.infuse > 0 || happyT > 0) { top = 0; bottom = -8; }                        // happy squint
+            else if (sim.MagnetOn) { top = -6; bottom = 1; tilt = 9 * facing; }                // determined
+            else if (!sim.grounded && sim.vy > 420) { top = 9; bottom = 7; pitch = -8; }       // alarmed
+            else if (!sim.grounded && sim.vy < -150) { top = 6; bottom = 2; pitch = 8; tilt = -6 * facing; } // curious
+            else if (glow < 0.2f) { top = -6; bottom = -3; pitch = -4; }                       // low power
+            // blink
+            blinkIn -= dt;
+            if (blinkIn <= 0) { blinkT = 0.14f; blinkIn = Random.Range(2.5f, 6f); }
+            if (blinkT > 0) { blinkT -= dt; top = -10f; bottom = -10f; }
+            float k = 1 - Mathf.Exp(-dt * (blinkT > 0 ? 40 : 10));
+            lidTopOpen = Mathf.Lerp(lidTopOpen, top, k); lidBottomOpen = Mathf.Lerp(lidBottomOpen, bottom, k);
+            lidTilt = Mathf.Lerp(lidTilt, tilt, k);
+            gazeYaw = Mathf.Lerp(gazeYaw, -16 * facing * Mathf.Clamp01(Mathf.Abs(sim.vx) / 250f), 1 - Mathf.Exp(-dt * 6));
+            gazePitch = Mathf.Lerp(gazePitch, pitch, 1 - Mathf.Exp(-dt * 6));
+            rivetCore.localRotation = Quaternion.Euler(gazePitch, gazeYaw, 0) * coreBaseRot;
+            if (lidTop) lidTop.localRotation = lidTopBase * Quaternion.Euler(lidTopOpen, 0, lidTilt);
+            if (lidBottom) lidBottom.localRotation = lidBottomBase * Quaternion.Euler(-lidBottomOpen, 0, 0);
+        }
 
         void AddCoreLight()
         {
@@ -932,7 +970,8 @@ namespace Rivet.Game
             // the eye lens: a dim ember when Rivet sits still, brightening as it rolls (power 0.3 still .. 1+ moving)
             float pw = sim.power;
             float glow = Mathf.InverseLerp(0.3f, 1.1f, pw);
-            var coreCol = sim.exiting > 0 ? new Color(0.4f, 1f, 0.55f) : new Color(1f, 0.55f, 0.2f);
+            UpdateFace(Time.deltaTime, glow);
+            var coreCol = sim.exiting > 0 ? new Color(0.4f, 1f, 0.55f) : new Color(1f, 0.62f, 0.2f);
             coreMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(0.12f, 7f, glow * glow + Mathf.Max(0, pw - 1.1f)));
             rivetLight.color = sim.exiting > 0 ? new Color(0.5f, 1f, 0.6f) : new Color(1f, 0.7f, 0.4f);
             rivetLight.intensity = Mathf.Lerp(0.8f, 8f, glow) + Mathf.Max(0, pw - 1.1f) * 6f;
@@ -941,7 +980,7 @@ namespace Rivet.Game
             for (int i = 0; i < orbObjs.Count; i++)
             {
                 bool got = sim.orbs[i].got;
-                if (got && orbObjs[i].activeSelf && fx) fx.OrbCollected(orbObjs[i].transform.position); // sparkle as it's picked up
+                if (got && orbObjs[i].activeSelf && fx) { fx.OrbCollected(orbObjs[i].transform.position); happyT = 0.6f; } // sparkle as it's picked up, and Rivet squints happily
                 if (orbObjs[i].activeSelf == got) orbObjs[i].SetActive(!got);
                 if (!got) orbObjs[i].transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 1.6f + i) * 35, Time.time * 25 + i * 30);
             }

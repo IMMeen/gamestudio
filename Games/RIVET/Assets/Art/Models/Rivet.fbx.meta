@@ -17,6 +17,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Rivet_Bezel
+    second: {fileID: 2100000, guid: ab7245a89ae5650428ee8e8c36ce4a1e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_Copper
+    second: {fileID: 2100000, guid: a77ceef80c5f480418f38e3403416d4e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Rivet_Core
     second: {fileID: 2100000, guid: 57cef21c199df7f44816953bbc94be39, type: 2}
   - first:
@@ -29,6 +39,41 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Rivet_DarkSteel
     second: {fileID: 2100000, guid: 08b1f577c4b68984ba478e0285b4f408, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_FacePlate
+    second: {fileID: 2100000, guid: 18caea4468b12bb4a938e52d5cb6911d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_HazardBlack
+    second: {fileID: 2100000, guid: 2dd0617e47e0fcd40b8d97d3caafc6f6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_HazardYellow
+    second: {fileID: 2100000, guid: d0f5f2ede43ee734db8e6cba7b2faf9e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_Port
+    second: {fileID: 2100000, guid: 166b0ad08e7a76d4d95963846a025260, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_Seam
+    second: {fileID: 2100000, guid: 6d00e691578d58e409ddedaceb267407, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_Shell
+    second: {fileID: 2100000, guid: 8ff4aea0ea7b1784c94d5a35426dddd6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rivet_Status
+    second: {fileID: 2100000, guid: 46607400656fbcf46a5a8d9e0728ee8c, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
