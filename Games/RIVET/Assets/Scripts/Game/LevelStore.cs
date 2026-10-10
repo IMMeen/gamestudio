@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Rivet.Sim;
+using UnityEngine;
+
+namespace Rivet.Game
+{
+    // Saved level edits (spec section 13): edits to built-in levels replace them in play, and custom levels are
+    // kept in a list. Both are saved automatically as JSON documents in the persistent data folder.
+    public class LevelStore
+    {
+        const string FileName = "rivet-levels-v1.json";
+        readonly string path;
+        readonly Dictionary<int, LevelDoc> edits = new();
+        public readonly List<LevelDoc> Custom = new();
+
+        public LevelStore(string folder = null)
+        {
+            path = Path.Combine(folder ?? Application.persistentDataPath, FileName);
+            try
+            {
+                if (!File.Exists(path)) return;
+                if (MiniJson.Parse(File.ReadAllText(path)) is not Dictionary<string, object> root) return;
+                if (root.TryGetValue("edits", out var e) && e is Dictionary<string, object> ed)
+                    foreach (var kv in ed)
+                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc && i >= 0 && i < Levels.Count)
+                            edits[i] = LevelDoc.FromObject(doc);
+                if (root.TryGetValue("custom", out var c) && c is List<object> cl)
+                    foreach (var doc in cl) if (doc is Dictionary<string, object> dd) Custom.Add(LevelDoc.FromObject(dd));
+            }
+            catch (Exception ex) { Debug.LogWarning($"RIVET: couldn't read saved levels ({ex.Message})"); }
+        }
+
+        public void Save()
+        {
+            try
+            {
+                // documents are written as JSON text and spliced in, so the file is one readable JSON object
+                var sb = new System.Text.StringBuilder("{\"edits\":{");
+                bool first = true;
+                foreach (var kv in edits) { if (!first) sb.Append(','); first = false; sb.Append('"').Append(kv.Key).Append("\":").Append(kv.Value.ToJson()); }
+                sb.Append("},\"custom\":[");
+                for (int i = 0; i < Custom.Count; i++) { if (i > 0) sb.Append(','); sb.Append(Custom[i].ToJson()); }
+                sb.Append("]}");
+                File.WriteAllText(path, sb.ToString());
+            }
+            catch (Exception ex) { Debug.LogWarning($"RIVET: couldn't save levels: {ex.Message}"); }
+        }
+
+        public bool IsEdited(int i) => edits.ContainsKey(i);
+
+        // The level to play for built-in slot i: the saved edit if there is one, otherwise the original.
+        public LevelDef LevelFor(int i) => edits.TryGetValue(i, out var d) ? d.ToLevel() : Levels.Get(i);
+
+        // A working copy of a built-in level's document (the edit if there is one).
+        public LevelDoc DocFor(int i) => edits.TryGetValue(i, out var d) ? d.Clone() : LevelDoc.FromLevel(Levels.Get(i));
+
+        public void SetEdit(int i, LevelDoc d) { edits[i] = d.Clone(); Save(); }
+        public void ResetEdit(int i) { if (edits.Remove(i)) Save(); }
+        public void SetCustom(int k, LevelDoc d) { Custom[k] = d.Clone(); Save(); }
+        public int AddCustom(LevelDoc d) { Custom.Add(d.Clone()); Save(); return Custom.Count - 1; }
+        public void DeleteCustom(int k) { Custom.RemoveAt(k); Save(); }
+    }
+}

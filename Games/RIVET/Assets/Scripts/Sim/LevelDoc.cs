@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace Rivet.Sim
+{
+    // The editable "document" form of a level (spec section 13), field for field the prototype's v2 document, so
+    // text exported from the browser editor imports here and vice versa. Every element the editor knows about lives
+    // in one of these lists; items are classes so the editor can hold on to a selection.
+    public class LevelDoc
+    {
+        public class Pt { public float x, y; }
+        public class Poly { public List<Vector2> pts = new(); }
+        public class RectItem { public float x, y, w, h; }
+        public class RampItem { public float x, w, h, y = 460; public int dir = 1; }
+        public class Span { public float x0, x1, y; }
+        public class Gantry { public float x, y, w; public bool c; }
+        public class LiftItem { public float x, w, y0, y1, T = 5, ph; }
+        public class ChainItem { public float x, len, ay = ChainDef.DefaultAnchorY; }
+        public class SignItem { public float x, y; public string text = "NEW SIGN"; public bool after; public string padText = ""; }
+        public class Beam { public float x; public bool b; }
+        public class Bay { public float x0, x1, top, floor; public string grants = "jump"; public int cost = 6; }
+        public class Powers { public bool jump = true, magnet, @double; }
+
+        public int v = 2;
+        public string name = "";
+        public float xMax = 2000;
+        public bool vertical;
+        public float roof = 30;
+        public float? camMin;
+        public string backdrop = "warehouse";
+        public string requires = "";
+        public bool noJump;
+        public Powers powers;   // null for built-in levels: their powers come from earlier levels' bays
+
+        public List<Poly> polys = new();
+        public List<RectItem> ground = new();
+        public List<RampItem> ramps = new();
+        public List<RectItem> crates = new();
+        public List<Span> pits = new();
+        public List<Span> toxic = new();
+        public List<Gantry> catwalks = new();
+        public List<LiftItem> elevators = new();
+        public List<ChainItem> chains = new();
+        public List<Pt> cells = new(), barrels = new(), lamps = new(), checkpoints = new();
+        public List<SignItem> signs = new();
+        public List<Beam> skylights = new();
+        public Pt exit = new() { x = 0, y = 460 };
+        public Bay cubby;
+
+        // ---------------- level <-> document ----------------
+        public static LevelDoc FromLevel(LevelDef L)
+        {
+            var d = new LevelDoc
+            {
+                name = L.name, xMax = L.xMax, vertical = L.vertical, roof = L.roof,
+                camMin = L.camMin == -40 ? null : L.camMin,
+                backdrop = L.backdrop ?? (L.vertical ? "tower" : "warehouse"),
+                requires = L.requires ?? "", noJump = L.noJump,
+                powers = L.fixedPowers ? new Powers { jump = L.powerJump, magnet = L.powerMagnet, @double = L.powerDouble } : null,
+            };
+            foreach (var p in L.polys) d.polys.Add(new Poly { pts = new List<Vector2>(p) });
+            foreach (var r in L.ramps) d.ramps.Add(new RampItem { x = r.x0, w = r.x1 - r.x0, h = r.h, y = r.b, dir = r.dir });
+            foreach (var c in L.crates) d.crates.Add(new RectItem { x = c.x, y = c.y, w = c.width, h = c.height });
+            foreach (var p in L.pits) d.pits.Add(new Span { x0 = p.x, x1 = p.y, y = p.z == 0 ? 460 : p.z });
+            foreach (var t in L.toxic) d.toxic.Add(new Span { x0 = t.x, x1 = t.y, y = t.z });
+            foreach (var c in L.catwalks) d.catwalks.Add(new Gantry { x = c.x, y = c.y, w = c.w, c = c.rotting });
+            foreach (var e in L.lifts) d.elevators.Add(new LiftItem { x = e.x, w = e.w, y0 = e.y0, y1 = e.y1, T = e.T, ph = e.ph });
+            foreach (var c in L.chains) d.chains.Add(new ChainItem { x = c.x, len = c.len, ay = c.ay });
+            foreach (var p in L.cells) d.cells.Add(new Pt { x = p.x, y = p.y });
+            foreach (var p in L.barrels) d.barrels.Add(new Pt { x = p.x, y = p.y });
+            foreach (var p in L.lamps) d.lamps.Add(new Pt { x = p.x, y = p.y });
+            foreach (var s in L.signs) d.signs.Add(new SignItem { x = s.x, y = s.y, text = s.text, after = s.afterCharging, padText = s.padText ?? "" });
+            foreach (var s in L.skylights) d.skylights.Add(new Beam { x = s.x, b = s.y != 0 });
+            foreach (var c in L.checkpoints) d.checkpoints.Add(new Pt { x = c.x, y = c.y });
+            d.exit = new Pt { x = L.exit.x, y = L.exit.y };
+            if (L.cubby != null) d.cubby = new Bay { x0 = L.cubby.x0, x1 = L.cubby.x1, top = L.cubby.top, floor = L.cubby.floor, grants = L.cubby.grants, cost = L.cubby.cost };
+            return d;
+        }
+
+        public LevelDef ToLevel()
+        {
+            var L = new LevelDef
+            {
+                name = name, xMax = xMax, vertical = vertical, roof = vertical ? roof : 30,
+                camMin = camMin ?? -40, backdrop = backdrop,
+                requires = string.IsNullOrEmpty(requires) ? null : requires,
+                noJump = powers != null ? !powers.jump : noJump,
+            };
+            if (powers != null) { L.fixedPowers = true; L.powerJump = powers.jump; L.powerMagnet = powers.magnet; L.powerDouble = powers.@double; }
+            foreach (var p in polys) L.polys.Add(p.pts.ToArray());
+            foreach (var g in ground) L.polys.Add(new[] { new Vector2(g.x, g.y + g.h), new Vector2(g.x, g.y), new Vector2(g.x + g.w, g.y), new Vector2(g.x + g.w, g.y + g.h) });
+            foreach (var r in ramps) L.ramps.Add(new Ramp(r.x, r.x + r.w, r.h, r.y, r.dir));
+            foreach (var c in crates) L.crates.Add(new Rect(c.x, c.y, c.w, c.h));
+            foreach (var p in pits) L.pits.Add(new Vector3(p.x0, p.x1, p.y));
+            foreach (var t in toxic) L.toxic.Add(new Vector3(t.x0, t.x1, t.y));
+            foreach (var c in catwalks) L.catwalks.Add(new CatwalkDef(c.x, c.y, c.w, c.c));
+            foreach (var e in elevators) L.lifts.Add(new LiftDef(e.x, e.w, e.y0, e.y1, e.T, e.ph));
+            foreach (var c in chains) L.chains.Add(new ChainDef(c.x, c.len, c.ay));
+            foreach (var p in cells) L.cells.Add(new Vector2(p.x, p.y));
+            foreach (var p in barrels) L.barrels.Add(new Vector2(p.x, p.y));
+            foreach (var p in lamps) L.lamps.Add(new Vector2(p.x, p.y));
+            foreach (var s in signs) L.signs.Add(new Sign(s.x, s.y, s.text, s.after, string.IsNullOrEmpty(s.padText) ? null : s.padText));
+            foreach (var s in skylights) L.skylights.Add(new Vector2Int((int)s.x, s.b ? 1 : 0));
+            foreach (var c in checkpoints) L.checkpoints.Add(new Vector2(c.x, c.y));
+            if (L.checkpoints.Count == 0) L.checkpoints.Add(new Vector2(60, 460));
+            L.exit = new Vector2(exit.x, exit.y);
+            if (cubby != null) L.cubby = new Cubby { x0 = cubby.x0, x1 = cubby.x1, top = cubby.top, floor = cubby.floor, grants = cubby.grants, cost = cubby.cost };
+            return L;
+        }
+
+        // ---------------- new levels (prototype newLevelDoc) ----------------
+        public static LevelDoc NewLevel(string name, bool vertical, float size, string backdrop, Powers powers)
+        {
+            const float FB = Levels.FB;
+            var d = new LevelDoc { name = name, backdrop = backdrop, powers = powers, vertical = vertical };
+            if (!vertical)
+            {
+                float xm = Mathf.Round(size / 10) * 10; d.xMax = xm;
+                d.ground.Add(new RectItem { x = -300, y = -300, w = 240, h = FB + 300 });
+                d.ground.Add(new RectItem { x = -60, y = 460, w = xm - 20, h = FB - 460 });
+                d.ground.Add(new RectItem { x = xm - 80, y = -300, w = 300, h = FB + 300 });
+                d.checkpoints.Add(new Pt { x = 60, y = 460 });
+                d.exit = new Pt { x = xm - 260, y = 460 };
+                for (float x = 180; x < xm - 200; x += 600) d.skylights.Add(new Beam { x = x, b = ((int)(x / 600)) % 2 == 1 });
+                d.signs.Add(new SignItem { x = 160, y = 330, text = name.ToUpperInvariant() });
+            }
+            else
+            {
+                float roof = 460 - Mathf.Round(size / 10) * 10; d.roof = roof; d.xMax = 1180;
+                d.ground.Add(new RectItem { x = -300, y = roof - 400, w = 240, h = FB - roof + 400 });
+                d.ground.Add(new RectItem { x = -60, y = 460, w = 1160, h = FB - 460 });
+                d.ground.Add(new RectItem { x = 1100, y = roof - 400, w = 300, h = FB - roof + 400 });
+                d.ground.Add(new RectItem { x = 800, y = roof + 200, w = 300, h = 20 });
+                d.checkpoints.Add(new Pt { x = 60, y = 460 });
+                d.exit = new Pt { x = 940, y = roof + 200 };
+                d.skylights.Add(new Beam { x = 100, b = true }); d.skylights.Add(new Beam { x = 480 }); d.skylights.Add(new Beam { x = 860, b = true });
+            }
+            return d;
+        }
+
+        // Cuts a gap [x0, x1] out of Ground blocks whose top is at floor height y (prototype cutGround).
+        public bool CutGround(float x0, float x1, float y)
+        {
+            var output = new List<RectItem>(); bool cut = false;
+            foreach (var g in ground)
+            {
+                if (g.x < x1 && g.x + g.w > x0 && g.y <= y + 5 && g.y + g.h > y)
+                {
+                    cut = true;
+                    if (x0 > g.x) output.Add(new RectItem { x = g.x, y = g.y, w = x0 - g.x, h = g.h });
+                    if (g.x + g.w > x1) output.Add(new RectItem { x = x1, y = g.y, w = g.x + g.w - x1, h = g.h });
+                }
+                else output.Add(g);
+            }
+            ground = output;
+            return cut;
+        }
+
+        // ---------------- JSON (the prototype's export format) ----------------
+        public string ToJson() => MiniJson.Write(ToObject());
+
+        public LevelDoc Clone() => FromJson(ToJson());
+
+        Dictionary<string, object> ToObject()
+        {
+            List<object> L<T>(List<T> items, Func<T, object> f) { var o = new List<object>(); foreach (var i in items) o.Add(f(i)); return o; }
+            Dictionary<string, object> Pt(Pt p) => new() { ["x"] = p.x, ["y"] = p.y };
+            return new Dictionary<string, object>
+            {
+                ["v"] = 2, ["name"] = name, ["xMax"] = xMax, ["vertical"] = vertical, ["roof"] = roof,
+                ["camMin"] = camMin.HasValue ? (object)camMin.Value : null, ["backdrop"] = backdrop, ["requires"] = requires ?? "", ["noJump"] = noJump,
+                ["powers"] = powers == null ? null : new Dictionary<string, object> { ["jump"] = powers.jump, ["magnet"] = powers.magnet, ["double"] = powers.@double },
+                ["polys"] = L(polys, p => new Dictionary<string, object> { ["pts"] = L(p.pts, q => new List<object> { q.x, q.y }) }),
+                ["ground"] = L(ground, g => new Dictionary<string, object> { ["x"] = g.x, ["y"] = g.y, ["w"] = g.w, ["h"] = g.h }),
+                ["ramps"] = L(ramps, r => new Dictionary<string, object> { ["x"] = r.x, ["w"] = r.w, ["h"] = r.h, ["y"] = r.y, ["dir"] = r.dir }),
+                ["crates"] = L(crates, c => new Dictionary<string, object> { ["x"] = c.x, ["y"] = c.y, ["w"] = c.w, ["h"] = c.h }),
+                ["pits"] = L(pits, p => new Dictionary<string, object> { ["x0"] = p.x0, ["x1"] = p.x1, ["y"] = p.y }),
+                ["toxic"] = L(toxic, p => new Dictionary<string, object> { ["x0"] = p.x0, ["x1"] = p.x1, ["y"] = p.y }),
+                ["catwalks"] = L(catwalks, c => new Dictionary<string, object> { ["x"] = c.x, ["y"] = c.y, ["w"] = c.w, ["c"] = c.c }),
+                ["elevators"] = L(elevators, e => new Dictionary<string, object> { ["x"] = e.x, ["w"] = e.w, ["y0"] = e.y0, ["y1"] = e.y1, ["T"] = e.T, ["ph"] = e.ph }),
+                ["chains"] = L(chains, c => new Dictionary<string, object> { ["x"] = c.x, ["len"] = c.len, ["ay"] = c.ay }),
+                ["cells"] = L(cells, p => Pt(p)), ["barrels"] = L(barrels, p => Pt(p)), ["lamps"] = L(lamps, p => Pt(p)),
+                ["signs"] = L(signs, s => new Dictionary<string, object> { ["x"] = s.x, ["y"] = s.y, ["text"] = s.text, ["after"] = s.after, ["padText"] = s.padText ?? "" }),
+                ["skylights"] = L(skylights, s => new Dictionary<string, object> { ["x"] = s.x, ["b"] = s.b }),
+                ["checkpoints"] = L(checkpoints, p => Pt(p)),
+                ["exit"] = Pt(exit),
+                ["cubby"] = cubby == null ? null : new Dictionary<string, object> { ["x0"] = cubby.x0, ["x1"] = cubby.x1, ["top"] = cubby.top, ["floor"] = cubby.floor, ["grants"] = cubby.grants, ["cost"] = cubby.cost },
+            };
+        }
+
+        // Missing fields fall back to an empty document's values (prototype: Object.assign(emptyDoc(), raw)).
+        public static LevelDoc FromJson(string json)
+        {
+            if (MiniJson.Parse(json) is not Dictionary<string, object> o) throw new FormatException("Not a level document");
+            return FromObject(o);
+        }
+
+        internal static LevelDoc FromObject(Dictionary<string, object> o)
+        {
+            float F(Dictionary<string, object> d, string k, float def = 0) => d != null && d.TryGetValue(k, out var v) && v is double x ? (float)x : def;
+            bool B(Dictionary<string, object> d, string k) => d != null && d.TryGetValue(k, out var v) && v is bool x && x;
+            string S(Dictionary<string, object> d, string k, string def = "") => d != null && d.TryGetValue(k, out var v) && v is string x ? x : def;
+            List<Dictionary<string, object>> Objs(string k)
+            {
+                var r = new List<Dictionary<string, object>>();
+                if (o.TryGetValue(k, out var v) && v is List<object> list) foreach (var e in list) if (e is Dictionary<string, object> dd) r.Add(dd);
+                return r;
+            }
+
+            var d = new LevelDoc
+            {
+                name = S(o, "name"), xMax = F(o, "xMax", 2000), vertical = B(o, "vertical"), roof = F(o, "roof", 30),
+                camMin = o.TryGetValue("camMin", out var cm) && cm is double cmv ? (float)cmv : null,
+                backdrop = S(o, "backdrop", "warehouse"), requires = S(o, "requires"), noJump = B(o, "noJump"),
+            };
+            if (o.TryGetValue("powers", out var pw) && pw is Dictionary<string, object> pd)
+                d.powers = new Powers { jump = B(pd, "jump"), magnet = B(pd, "magnet"), @double = B(pd, "double") };
+            foreach (var p in Objs("polys"))
+            {
+                var poly = new Poly();
+                if (p.TryGetValue("pts", out var pts) && pts is List<object> pl)
+                    foreach (var q in pl) if (q is List<object> xy && xy.Count >= 2) poly.pts.Add(new Vector2(Convert.ToSingle(xy[0], CultureInfo.InvariantCulture), Convert.ToSingle(xy[1], CultureInfo.InvariantCulture)));
+                d.polys.Add(poly);
+            }
+            foreach (var g in Objs("ground")) d.ground.Add(new RectItem { x = F(g, "x"), y = F(g, "y"), w = F(g, "w"), h = F(g, "h") });
+            foreach (var r in Objs("ramps")) d.ramps.Add(new RampItem { x = F(r, "x"), w = F(r, "w"), h = F(r, "h"), y = F(r, "y", 460), dir = (int)F(r, "dir", 1) });
+            foreach (var c in Objs("crates")) d.crates.Add(new RectItem { x = F(c, "x"), y = F(c, "y"), w = F(c, "w"), h = F(c, "h") });
+            foreach (var p in Objs("pits")) d.pits.Add(new Span { x0 = F(p, "x0"), x1 = F(p, "x1"), y = F(p, "y", 460) });
+            foreach (var p in Objs("toxic")) d.toxic.Add(new Span { x0 = F(p, "x0"), x1 = F(p, "x1"), y = F(p, "y", RivetSim.TOX) });
+            foreach (var c in Objs("catwalks")) d.catwalks.Add(new Gantry { x = F(c, "x"), y = F(c, "y"), w = F(c, "w"), c = B(c, "c") });
+            foreach (var e in Objs("elevators")) d.elevators.Add(new LiftItem { x = F(e, "x"), w = F(e, "w"), y0 = F(e, "y0"), y1 = F(e, "y1"), T = F(e, "T", 5), ph = F(e, "ph") });
+            foreach (var c in Objs("chains")) d.chains.Add(new ChainItem { x = F(c, "x"), len = F(c, "len", 250), ay = F(c, "ay", ChainDef.DefaultAnchorY) });
+            foreach (var p in Objs("cells")) d.cells.Add(new Pt { x = F(p, "x"), y = F(p, "y") });
+            foreach (var p in Objs("barrels")) d.barrels.Add(new Pt { x = F(p, "x"), y = F(p, "y") });
+            foreach (var p in Objs("lamps")) d.lamps.Add(new Pt { x = F(p, "x"), y = F(p, "y") });
+            foreach (var s in Objs("signs")) d.signs.Add(new SignItem { x = F(s, "x"), y = F(s, "y"), text = S(s, "text"), after = B(s, "after"), padText = S(s, "padText") });
+            foreach (var s in Objs("skylights")) d.skylights.Add(new Beam { x = F(s, "x"), b = B(s, "b") });
+            foreach (var p in Objs("checkpoints")) d.checkpoints.Add(new Pt { x = F(p, "x"), y = F(p, "y") });
+            if (o.TryGetValue("exit", out var ex) && ex is Dictionary<string, object> exd) d.exit = new Pt { x = F(exd, "x"), y = F(exd, "y", 460) };
+            if (o.TryGetValue("cubby", out var cb) && cb is Dictionary<string, object> cbd)
+                d.cubby = new Bay { x0 = F(cbd, "x0"), x1 = F(cbd, "x1"), top = F(cbd, "top"), floor = F(cbd, "floor"), grants = S(cbd, "grants", "jump"), cost = (int)F(cbd, "cost", 6) };
+            if (d.checkpoints.Count == 0) d.checkpoints.Add(new Pt { x = 60, y = 460 });
+            return d;
+        }
+    }
+}

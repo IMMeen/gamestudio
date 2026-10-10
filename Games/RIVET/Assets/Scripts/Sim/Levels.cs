@@ -350,7 +350,7 @@ namespace Rivet.Sim
                 P(5660,370, 5660,350, 5800,350, 5800,370),
             },
             ramps = new List<Ramp> { new(790, 940, 45), new(1600, 1750, 72), new(3040, 3200, 78), new(4490, 4650, 82) },
-            pits = new List<Vector2> { new(1750, 1870), new(3200, 3340), new(4650, 4775) },
+            pits = new List<Vector3> { new(1750, 1870, 460), new(3200, 3340, 460), new(4650, 4775, 460) },
             cubby = new Cubby { x0 = 5800, x1 = 5880, top = 392, floor = 460, grants = "jump", cost = 6 },
             signs = new List<Sign>
             {

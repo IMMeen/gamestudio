@@ -8,7 +8,7 @@ namespace Rivet.Game
 {
     // Runs one level: fixed-step RivetSim, visuals built from the Blender prop kit, the darkness lighting,
     // follow camera and a temporary IMGUI HUD. Drop this on an empty GameObject; everything else is built at runtime.
-    public class RivetGame : MonoBehaviour
+    public class RivetGame : MonoBehaviour, IEditorHost
     {
         const float W = 960, H = 540;
 
@@ -53,7 +53,13 @@ namespace Rivet.Game
             ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f),
         };
 
-        enum State { Title, Playing, Cleared, End, Cutscene }
+        enum State { Title, Playing, Cleared, End, Cutscene, Editor }
+        enum Mode { Story, Custom, Playtest }
+        Mode mode = Mode.Story;
+        int customIndex = -1;
+        LevelStore store;
+        LevelEditor editor;
+        string levelLabel = "";
         State state;
         RivetUI ui;
         Cutscenes cutscenes;
@@ -79,6 +85,12 @@ namespace Rivet.Game
             cui.InitialsSkipped += () => cui.ShowBoard(records.Board(sim.level.id), null, 0);
             ui.StartGame += NewGame;
             ui.ChallengeMode += ShowChallengeList;
+            store = new LevelStore();
+            editor = LevelEditor.Create(transform, this, store);
+            editor.PlayCustom += PlayCustomLevel;
+            editor.Back += GoTitle;
+            ui.EditMode += () => { state = State.Editor; ui.HideAll(); editor.ShowPicker(); };
+            ui.CustomLevels += () => { state = State.Editor; ui.HideAll(); editor.ShowCustomList(); };
             ui.MuteClicked += ToggleMute;
             ui.SetMuted(audioFx.Muted);
             ui.Rooftop += () => PlayCutscene(Cutscenes.Scene.Rooftop, GoTitle);
@@ -93,6 +105,9 @@ namespace Rivet.Game
         {
             SaveWalletIfPlaying();
             cui?.HideAll();
+            mode = Mode.Story;
+            if (editor && editor.Active) editor.Leave();
+            ui.SetCustomAvailable(store != null && store.Custom.Count > 0);
             LoadLevel(0, SavedWallet());
             state = State.Title;
             ui.SetRooftopAvailable(PlayerPrefs.GetInt(RooftopKey, 0) == 1);
@@ -121,7 +136,70 @@ namespace Rivet.Game
             state = State.Playing;
             fade = 1;
             ui.ShowGame();
-            ui.Banner(sim.level.name.ToUpper(), $"LEVEL {levelIndex + 1}", 3f);
+            ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f);
+        }
+
+        // ---------------- editor host ----------------
+        public RivetSim EditorSim => sim;
+        public Camera EditorCamera => cam;
+
+        public void EditorShow(LevelDef def)
+        {
+            state = State.Editor;
+            BuildWorld(def, NewSimFor(def, 0, -1), "Editing: " + def.name);
+            ui.HideAll();
+            fade = 0; ui.Fade = 0;
+            audioFx.SetHum(false, 0, false);
+        }
+
+        public void EditorCamera2D(float x, float y)
+        {
+            camX = x; camY = y;
+            float dist = (H / 2 / RivetSpace.PxPerUnit) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            cam.transform.position = RivetSpace.ToWorld(camX + W / 2, camY + H / 2, -dist);
+            cam.transform.rotation = Quaternion.identity;
+        }
+
+        public void EditorLighting(bool full) =>
+            RenderSettings.ambientLight = full ? new Color(0.5f, 0.5f, 0.52f) : new Color(0.03f, 0.032f, 0.036f);
+
+        public void EditorPlaytest(LevelDef def)
+        {
+            mode = Mode.Playtest;
+            var c = def.cubby;
+            BuildWorld(def, NewSimFor(def, c != null ? c.cost : 0, -1), "Playtest: " + def.name);
+            levelLabel = "PLAYTEST  -  ESC RETURNS TO THE EDITOR";
+            Play();
+        }
+
+        public void EditorExit() => GoTitle();
+
+        void BackToEditor()
+        {
+            mode = Mode.Story;
+            state = State.Editor;
+            audioFx.SetHum(false, 0, false);
+            editor.ReturnFromPlaytest();
+        }
+
+        // Built-in levels take their powers from earlier bays; custom levels and challenges start with fixed ones.
+        RivetSim NewSimFor(LevelDef def, int wallet, int builtinIndex)
+        {
+            if (def.fixedPowers || builtinIndex < 0) return Challenges.NewSim(def, wallet);
+            var (magnet, dbl) = Levels.PowersBefore(builtinIndex);
+            return new RivetSim(def, wallet, magnet, dbl);
+        }
+
+        void PlayCustomLevel(int k)
+        {
+            mode = Mode.Custom; customIndex = k;
+            var def = store.Custom[k].ToLevel();
+            int wallet = SavedWallet();
+            if (def.cubby != null && wallet < def.cubby.cost) wallet = def.cubby.cost;
+            challengeIndex = -1;
+            BuildWorld(def, NewSimFor(def, wallet, -1), "Custom: " + def.name);
+            levelLabel = "CUSTOM LEVEL";
+            Play();
         }
 
         // Picking a level directly tops the wallet up to that level's bay cost, as the prototype does,
@@ -129,7 +207,7 @@ namespace Rivet.Game
         void SelectLevel(int i)
         {
             int wallet = sim != null ? sim.wallet : SavedWallet();
-            var c = Levels.Get(i).cubby;
+            var c = store.LevelFor(i).cubby;
             bool topped = c != null && wallet < c.cost;
             if (topped) wallet = c.cost;
             LoadLevel(i, wallet);
@@ -139,6 +217,7 @@ namespace Rivet.Game
         void AdvanceFromCleared()
         {
             SaveWallet(sim.wallet);
+            if (mode == Mode.Custom) { mode = Mode.Story; state = State.Editor; ui.HideAll(); editor.ShowCustomList(); return; }
             if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
             else
             {
@@ -157,10 +236,10 @@ namespace Rivet.Game
 
         void LoadLevel(int i, int wallet)
         {
-            var def = Levels.Get(i);
-            var (magnet, dbl) = Levels.PowersBefore(i);
-            levelIndex = i; challengeIndex = -1;
-            BuildWorld(def, new RivetSim(def, wallet, magnet, dbl), $"Level {i + 1}: {def.name}");
+            var def = store != null ? store.LevelFor(i) : Levels.Get(i);   // saved editor edits replace the original
+            levelIndex = i; challengeIndex = -1; mode = Mode.Story;
+            levelLabel = $"LEVEL {i + 1}";
+            BuildWorld(def, NewSimFor(def, wallet, i), $"Level {i + 1}: {def.name}");
         }
 
         void LoadChallenge(int c)
@@ -654,6 +733,9 @@ namespace Rivet.Game
             if (kb != null && kb.mKey.wasPressedThisFrame) ToggleMute();
 
             if (state == State.Cutscene) return; // the cutscene owns the camera and input
+            if (state == State.Editor) { UpdateVisuals(); return; } // the editor owns the camera and input
+            // Shift + I + O on the title reveals the hidden Edit button (spec section 13)
+            if (state == State.Title && kb != null && kb.shiftKey.isPressed && kb.iKey.isPressed && kb.oKey.isPressed) ui.SetEditUnlocked(true);
             if (state != State.Playing)
             {
                 audioFx.SetHum(false, 0, false);
@@ -667,7 +749,11 @@ namespace Rivet.Game
             if (kb != null)
                 for (int n = 0; n < Levels.Count; n++)
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }
-            if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame)) { GoTitle(); return; }
+            if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame))
+            {
+                if (mode == Mode.Playtest) BackToEditor(); else GoTitle();
+                return;
+            }
             if ((kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.selectButton.wasPressedThisFrame)) { sim.Restart(); fade = 1; }
             // challenge countdown: Rivet stays frozen until "Go!"; holding a direction is fine, early jumps are discarded
             if (IsChallenge && !cui.TickCountdown(Time.deltaTime))
@@ -745,10 +831,15 @@ namespace Rivet.Game
                     case SimEvent.LevelDone when IsChallenge:
                         levelDone = true; ChallengeDone();
                         break;
+                    case SimEvent.LevelDone when mode == Mode.Playtest:
+                        BackToEditor();
+                        break;
                     case SimEvent.LevelDone:
-                        levelDone = true; state = State.Cleared; SaveWallet(sim.wallet);
+                        levelDone = true; state = State.Cleared;
+                        if (mode == Mode.Story) SaveWallet(sim.wallet);
                         int got = sim.orbs.FindAll(o => o.got).Count;
-                        ui.ShowCleared($"Level {levelIndex + 1}: {sim.level.name}", sim.runTime, got, sim.orbs.Count, sim.wallet, sim.deaths, levelIndex == Levels.Count - 1);
+                        string clearedTitle = mode == Mode.Custom ? $"Custom: {sim.level.name}" : $"Level {levelIndex + 1}: {sim.level.name}";
+                        ui.ShowCleared(clearedTitle, sim.runTime, got, sim.orbs.Count, sim.wallet, sim.deaths, mode == Mode.Custom || levelIndex == Levels.Count - 1);
                         break;
                 }
             }

@@ -14,7 +14,7 @@ namespace Rivet.Sim
 
         public List<Vector2[]> polys = new();
         public List<Ramp> ramps = new();
-        public List<Vector2> pits = new();        // (x0, x1)
+        public List<Vector3> pits = new();        // (x0, x1, floor y; 0 = 460). Pits are drawn gaps; the terrain itself has the hole.
         public List<Rect> crates = new();         // x, y(top), w, h
         public Cubby cubby;
         public List<Sign> signs = new();
@@ -37,6 +37,7 @@ namespace Rivet.Sim
         public string blurb;
         public bool challenge;
         public bool powerJump = true, powerMagnet, powerDouble;
+        public bool fixedPowers;                  // custom levels and challenges: start with exactly the powers above
     }
 
     // Chain hanging from an anchor at (x, ay), length len, ending in a weighted hook.

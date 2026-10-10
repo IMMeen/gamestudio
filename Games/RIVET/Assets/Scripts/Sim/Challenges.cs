@@ -17,7 +17,7 @@ namespace Rivet.Sim
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
-        public static RivetSim NewSim(LevelDef def) => new RivetSim(def, 0, def.powerMagnet, def.powerDouble) { canJump = def.powerJump };
+        public static RivetSim NewSim(LevelDef def, int wallet = 0) => new RivetSim(def, wallet, def.powerMagnet, def.powerDouble) { canJump = def.powerJump };
 
         static Vector2[] P(params float[] xy)
         {

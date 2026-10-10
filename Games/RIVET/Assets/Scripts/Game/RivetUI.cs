@@ -26,7 +26,8 @@ namespace Rivet.Game
         static readonly Color Green = new(0.45f, 1f, 0.6f);
         static readonly Color Red = new(1f, 0.38f, 0.32f);
 
-        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode;
+        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels;
+        UnityEngine.UI.Button customButton, editButton;
         TextMeshProUGUI soundLabel;
 
         internal static TMP_FontAsset DisplayFont, BodyFont;
@@ -152,6 +153,14 @@ namespace Rivet.Game
             Spacer(v, 4);
             var toggle = MakeButton(v, "Controls  ▼", 14, 26, ToggleControls);
             titleLevels = levelButtons; titleControls = toggle;
+            // Custom levels (once any exist) and the hidden Edit button (Shift + I + O)
+            var extras = new GameObject("Extras", typeof(RectTransform)).GetComponent<RectTransform>();
+            extras.SetParent(v, false); Layout(extras.gameObject, 26);
+            var eh = extras.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            eh.spacing = 6; eh.childControlWidth = true; eh.childControlHeight = true; eh.childForceExpandWidth = true;
+            customButton = MakeButton(extras, "Custom levels", 14, 26, () => CustomLevels?.Invoke());
+            editButton = MakeButton(extras, "Edit", 14, 26, () => EditMode?.Invoke());
+            customButton.gameObject.SetActive(false); editButton.gameObject.SetActive(false);
             WireTitleNavigation(levelButtons, toggle);
             controlsToggleLabel = toggle.GetComponentInChildren<TextMeshProUGUI>();
             var block = Label(v,
@@ -193,7 +202,24 @@ namespace Rivet.Game
             startButton.navigation = Nav(controls, challengeButton);
             challengeButton.navigation = Nav(startButton, roof ? rooftopButton : levels[0]);
             rooftopButton.navigation = Nav(challengeButton, levels[0]);
-            controls.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = At(rows - 1, 0), selectOnDown = startButton };
+            var below = customButton && customButton.gameObject.activeSelf ? customButton : editButton && editButton.gameObject.activeSelf ? editButton : null;
+            controls.navigation = Nav(At(rows - 1, 0), below ? below : startButton);
+            if (customButton) customButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = controls, selectOnDown = startButton, selectOnRight = editButton.gameObject.activeSelf ? editButton : null };
+            if (editButton) editButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = controls, selectOnDown = startButton, selectOnLeft = customButton.gameObject.activeSelf ? customButton : null };
+        }
+
+        public void SetEditUnlocked(bool on)
+        {
+            if (editButton.gameObject.activeSelf == on) return;
+            editButton.gameObject.SetActive(on);
+            WireTitleNavigation(titleLevels, titleControls);
+        }
+
+        public void SetCustomAvailable(bool on)
+        {
+            if (customButton.gameObject.activeSelf == on) return;
+            customButton.gameObject.SetActive(on);
+            WireTitleNavigation(titleLevels, titleControls);
         }
 
         List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton, challengeButton;
