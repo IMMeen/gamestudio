@@ -29,7 +29,7 @@ namespace Rivet.Game
             var lighting = go.AddComponent<LevelLighting>();
 
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.03f, 0.032f, 0.036f);
+            LevelLighting.SetAmbient(new Color(0.03f, 0.032f, 0.036f));
             RenderSettings.fog = false;
             foreach (var l in FindObjectsByType<Light>())
                 if (l.type == LightType.Directional) l.enabled = false;
@@ -39,6 +39,16 @@ namespace Rivet.Game
             lighting.BuildLamps(def, lampModel);
             lighting.BuildAcidGlow(def);
             return lighting;
+        }
+
+        // URP lights objects from the ambient probe, which isn't refreshed when ambientLight changes at runtime,
+        // so set both.
+        public static void SetAmbient(Color c)
+        {
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = c;
+            var sh = new SphericalHarmonicsL2(); sh.AddAmbientLight(c);
+            RenderSettings.ambientProbe = sh;
         }
 
         void BuildPostProcessing()

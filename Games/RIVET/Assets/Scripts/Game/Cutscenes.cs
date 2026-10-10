@@ -84,7 +84,7 @@ namespace Rivet.Game
         {
             chrome.SetActive(false);
             if (setRoot) Destroy(setRoot);
-            RenderSettings.ambientLight = new Color(0.03f, 0.032f, 0.036f);
+            LevelLighting.SetAmbient(new Color(0.03f, 0.032f, 0.036f));
             cam.backgroundColor = savedBg; cam.fieldOfView = savedFov; cam.farClipPlane = savedFar;
             var done = onEnd; onEnd = null;
             done?.Invoke();
@@ -217,7 +217,7 @@ namespace Rivet.Game
         void BuildIntroSet()
         {
             var t = setRoot.transform;
-            RenderSettings.ambientLight = new Color(0.02f, 0.022f, 0.026f);
+            LevelLighting.SetAmbient(new Color(0.02f, 0.022f, 0.026f));
             cam.backgroundColor = new Color(0.005f, 0.006f, 0.008f);
             concrete = Lit(new Color(0.3f, 0.3f, 0.31f), 0, 0.1f);
             wood = Lit(new Color(0.4f, 0.28f, 0.16f), 0, 0.12f);
@@ -423,7 +423,7 @@ namespace Rivet.Game
         void BuildRoofSet()
         {
             var t = setRoot.transform;
-            RenderSettings.ambientLight = new Color(0.1f, 0.11f, 0.13f);
+            LevelLighting.SetAmbient(new Color(0.1f, 0.11f, 0.13f));
             cam.backgroundColor = new Color(0.07f, 0.075f, 0.09f);
             var roof = Lit(new Color(0.27f, 0.27f, 0.28f), 0, 0.1f);
             Box("Roof", t, new Vector3(0, -0.25f, 0), new Vector3(12, 0.5f, 8), roof);

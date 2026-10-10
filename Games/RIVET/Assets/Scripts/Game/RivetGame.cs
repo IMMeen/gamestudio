@@ -161,7 +161,7 @@ namespace Rivet.Game
         }
 
         public void EditorLighting(bool full) =>
-            RenderSettings.ambientLight = full ? new Color(0.5f, 0.5f, 0.52f) : new Color(0.03f, 0.032f, 0.036f);
+            LevelLighting.SetAmbient(full ? new Color(1.1f, 1.1f, 1.12f) : new Color(0.03f, 0.032f, 0.036f));
 
         public void EditorPlaytest(LevelDef def)
         {

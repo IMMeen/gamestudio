@@ -14,7 +14,7 @@ namespace Rivet.Game
         public event Action<int> PlayCustom;
         public event Action Back;
 
-        static readonly Color Bar = new(0.06f, 0.065f, 0.07f, 0.94f), Btn = new(0.14f, 0.14f, 0.15f, 1f), On = new(0.5f, 0.33f, 0.1f, 1f);
+        static readonly Color Bar = new(0.06f, 0.065f, 0.07f, 1f), Btn = new(0.14f, 0.14f, 0.15f, 1f), On = new(0.5f, 0.33f, 0.1f, 1f);
         static readonly Color Ink = new(0.86f, 0.84f, 0.78f), Dim = new(0.6f, 0.58f, 0.54f), Amber = new(1f, 0.74f, 0.38f);
 
         GameObject ui, pickers, modal;
@@ -162,13 +162,13 @@ namespace Rivet.Game
             Clear(toolbarRow);
             SmallButton(toolbarRow, "< Exit", () => { Leave(); host.EditorExit(); }, 70);
             var name = RivetUI.Label(toolbarRow, $"{(IsCustom ? "Custom" : "L" + (builtin + 1))}: {(string.IsNullOrEmpty(doc.name) ? "Untitled" : doc.name)}", 13, Amber, FontStyles.Normal, 26);
-            name.GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 260; ((RectTransform)name.transform).sizeDelta = new Vector2(260, 26);
+            name.GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 200; ((RectTransform)name.transform).sizeDelta = new Vector2(200, 26);
             name.alignment = TextAlignmentOptions.MidlineLeft;
             SmallButton(toolbarRow, "Undo", Undo, 60);
-            SetOn(SmallButton(toolbarRow, "Snap " + (snap ? "on" : "off") + " (G)", () => { snap = !snap; RefreshToolbar(); }, 110), snap);
-            SetOn(SmallButton(toolbarRow, "Drop to floor " + (floorSnap ? "on" : "off") + " (F)", () => { floorSnap = !floorSnap; RefreshToolbar(); }, 160), floorSnap);
-            SetOn(SmallButton(toolbarRow, "Lighting: " + (lit ? "full" : "in-game") + " (L)", () => { lit = !lit; host.EditorLighting(lit); RefreshToolbar(); }, 160), lit);
-            SmallButton(toolbarRow, "Playtest (P)", Playtest, 110);
+            SetOn(SmallButton(toolbarRow, "Snap " + (snap ? "on" : "off") + " (G)", () => { snap = !snap; RefreshToolbar(); }, 96), snap);
+            SetOn(SmallButton(toolbarRow, "Drop to floor " + (floorSnap ? "on" : "off") + " (F)", () => { floorSnap = !floorSnap; RefreshToolbar(); }, 140), floorSnap);
+            SetOn(SmallButton(toolbarRow, "Lighting: " + (lit ? "full" : "in-game") + " (L)", () => { lit = !lit; host.EditorLighting(lit); RefreshToolbar(); }, 140), lit);
+            SmallButton(toolbarRow, "Playtest (P)", Playtest, 100);
             if (IsCustom) SmallButton(toolbarRow, deleteArmed ? "Click again to delete" : "Delete level", DeleteLevel, 160);
             else SmallButton(toolbarRow, "Reset level", ResetLevel, 100);
             SmallButton(toolbarRow, "Export", ShowExport, 80);
