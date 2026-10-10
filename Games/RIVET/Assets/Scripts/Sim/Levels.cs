@@ -15,7 +15,7 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 5;
+        public static int Count => 7;
 
         public static LevelDef Get(int i) => i switch
         {
@@ -24,6 +24,8 @@ namespace Rivet.Sim
             2 => FreightLifts(),
             3 => ChemicalVats(),
             4 => AcidHall(),
+            5 => SinkingLifts(),
+            6 => RottingGantries(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
@@ -135,6 +137,78 @@ namespace Rivet.Sim
             exit = new Vector2(4900, 460),
             skylights = new List<Vector2Int> { new(300,1), new(800,0), new(1300,1), new(1800,0), new(2300,1), new(2800,1), new(3300,0), new(3800,1), new(4300,0), new(4800,1) },
             lamps = new List<Vector2> { new(2480,200), new(4750,180) },
+        };
+
+        static LevelDef SinkingLifts() => new LevelDef
+        {
+            name = "The Sinking Lifts",
+            xMax = 5290,
+            camMin = 40,
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-300, -60,-300, -60,460, 420,460, 420,FB),
+                P(2300,FB, 2300,430, 2460,430, 2460,FB),
+                P(4850,FB, 4850,460, 5290,460, 5290,-300, 5550,-300, 5550,FB),
+            },
+            toxic = new List<Vector3> { Acid(420,2300), Acid(2460,4850) },
+            chains = new List<ChainDef> { new(770,260), new(1100,250), new(1780,260), new(2140,250), new(3250,270), new(3580,250), new(4050,270), new(4390,250) },
+            lifts = new List<LiftDef>
+            {
+                new(510,130,440,610,5), new(1290,140,330,600,5.5f,0.25f), new(1520,130,600,300,5.5f,0.6f), new(2550,130,440,610,4.5f),
+                new(2770,130,610,360,4.5f,0.35f), new(2990,130,380,610,4.5f,0.7f), new(3780,140,320,610,6,0.5f), new(4590,140,400,610,5,0.3f),
+            },
+            signs = new List<Sign> { new(40, 250, "THE LIFTS SINK INTO THE ACID."), new(40, 295, "DON’T RIDE THEM DOWN.") },
+            barrels = new List<Vector2> { new(330,460), new(4950,460) },
+            cells = new List<Vector2>
+            {
+                new(575,330), new(930,190), new(1380,250), new(1615,220), new(1970,190), new(2380,380), new(2615,360),
+                new(2835,300), new(3055,320), new(3410,190), new(3860,250), new(4220,190), new(4660,330), new(5050,420),
+            },
+            checkpoints = new List<Vector2> { new(60,460), new(2380,430), new(4930,460) },
+            exit = new Vector2(5130, 460),
+            skylights = new List<Vector2Int> { new(250,0), new(760,1), new(1300,0), new(1850,1), new(2400,0), new(2950,1), new(3500,0), new(4050,1), new(4600,0), new(5100,1) },
+            lamps = new List<Vector2> { new(2380,200), new(5000,180) },
+        };
+
+        static LevelDef RottingGantries() => new LevelDef
+        {
+            name = "The Rotting Gantries",
+            xMax = 6200,
+            camMin = 40,
+            requires = "double",
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-300, -60,-300, -60,460, 420,460, 420,FB),
+                P(3160,FB, 3160,430, 3320,430, 3320,FB),
+                P(5560,FB, 5560,460, 6200,460, 6200,392, 6120,392, 6120,-300, 6450,-300, 6450,FB),
+                P(5940,280, 5940,260, 6120,260, 6120,280),
+            },
+            toxic = new List<Vector3> { Acid(420,3160), Acid(3320,5560) },
+            chains = new List<ChainDef> { new(1320,260), new(1660,250), new(2660,260), new(3000,250), new(4190,270), new(4530,250) },
+            lifts = new List<LiftDef> { new(1880,130,340,610,5,0.2f), new(3420,130,410,610,4.5f), new(4750,140,330,610,5.5f,0.3f) },
+            catwalks = new List<CatwalkDef>
+            {
+                new(520,420,140,true), new(790,380,140,true), new(1060,340,130,true),
+                new(2090,330,140,false), new(2400,300,130,true),
+                new(3640,380,130,true), new(3880,340,150,true),
+                new(5000,360,120,true), new(5300,400,130,false),
+            },
+            cubby = new Cubby { x0 = 6120, x1 = 6200, top = 392, floor = 460, grants = "double", cost = 50 },
+            signs = new List<Sign>
+            {
+                new(40, 250, "THE GANTRIES ARE ROTTEN."), new(40, 295, "DON’T STOP ON THEM."),
+                new(5700, 215, "DOUBLE JUMP  ▲▲", true, "DOUBLE JUMP: A, A"),
+            },
+            barrels = new List<Vector2> { new(330,460), new(5640,460) },
+            cells = new List<Vector2>
+            {
+                new(590,380), new(860,340), new(1125,300), new(1490,190), new(1945,300), new(2160,290), new(2465,260), new(2830,190), new(3240,380),
+                new(3485,370), new(3705,340), new(3955,300), new(4360,190), new(4820,290), new(5060,320), new(5365,360), new(6030,220),
+            },
+            checkpoints = new List<Vector2> { new(60,460), new(3240,430), new(5640,460) },
+            exit = new Vector2(6010, 260),
+            skylights = new List<Vector2Int> { new(300,1), new(850,0), new(1400,1), new(1950,0), new(2500,1), new(3050,0), new(3600,1), new(4150,0), new(4700,1), new(5250,0), new(5800,1) },
+            lamps = new List<Vector2> { new(3240,200), new(5800,170) },
         };
 
         static LevelDef ChemicalVats() => new LevelDef

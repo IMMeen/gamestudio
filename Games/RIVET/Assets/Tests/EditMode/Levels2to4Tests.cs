@@ -26,7 +26,7 @@ namespace Rivet.Tests
             sim.x = x; sim.y = surfaceY - RivetSim.R - 1; sim.vx = sim.vy = 0; sim.prevY = sim.y;
         }
 
-        [TestCase(0), TestCase(1), TestCase(2), TestCase(3)]
+        [TestCase(0), TestCase(1), TestCase(2), TestCase(3), TestCase(4), TestCase(5), TestCase(6)]
         public void EveryLevel_SpawnsSafely_AndHasJumpFromLevel2(int i)
         {
             var sim = Load(i);

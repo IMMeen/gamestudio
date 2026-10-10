@@ -537,6 +537,7 @@ namespace Rivet.Game
                 {
                     "jump" => "JUMP ONLINE  —  Space / Up / W / (A)",
                     "magnet" => "MAGNETISM ONLINE  —  X / Shift / (X) in mid-air",
+                    "double" => "DOUBLE JUMP ONLINE  —  jump again in mid-air",
                     _ => $"{sim.skillName.ToUpper()} ONLINE",
                 }, big);
 
