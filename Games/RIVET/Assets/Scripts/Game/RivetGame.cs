@@ -44,7 +44,9 @@ namespace Rivet.Game
         Material rustMat, catwalkMat, acidMat, beaconMat, beaconRedMat, barrelMat, chainMat, hookMat, magnetMat;
 
         readonly List<(Transform t, RivetSim.Catwalk cw)> catwalkObjs = new();
-        readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon, Light light)> liftObjs = new();
+        readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon, Light light, Transform cableL, Transform cableR)> liftObjs = new();
+        LevelEffects fx;
+        float liftRoofY;
         readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
         Transform magnetRing; Light magnetLight;
 
@@ -264,6 +266,7 @@ namespace Rivet.Game
             levelRoot = new GameObject("Level");
             LevelBuilder.Build(def, levelRoot.transform, concreteMat, rubbleMat, crateMat, paintMat, buildCrates: !kit.Has("Crate"));
             BuildProps(def);
+            fx = LevelEffects.Build(def, levelRoot.transform, def.cubby != null && PowerColors.TryGetValue(def.cubby.grants, out var bc) ? bc : Color.white);
             BuildRivet();
             SetupCameraAndLights();
 
@@ -456,7 +459,9 @@ namespace Rivet.Game
                 var a = RivetSpace.ToWorld(lowX, r.b); var b = RivetSpace.ToWorld(highX, r.b - r.h);
                 var d = b - a;
                 float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-                if (!kit.Spawn("RampPanel", props, a, new Vector3(d.magnitude, 1, 1), Quaternion.Euler(0, 0, ang)))
+                // lifted a hair off the rubble's slope so the two surfaces never share a plane (that flickered)
+                var lift = new Vector3(-Mathf.Sin(ang * Mathf.Deg2Rad), Mathf.Cos(ang * Mathf.Deg2Rad), 0) * 0.012f;
+                if (!kit.Spawn("RampPanel", props, a + lift, new Vector3(d.magnitude, 1, 1), Quaternion.Euler(0, 0, ang)))
                     Prim(PrimitiveType.Cube, "Ramp Panel", props, (a + b) / 2, new Vector3(d.magnitude, 0.04f, 0.9f), steelMat).transform.localRotation = Quaternion.Euler(0, 0, ang);
             }
 
@@ -497,7 +502,7 @@ namespace Rivet.Game
                 Prim(PrimitiveType.Cube, "Pylon L", exitRoot, RivetSpace.ToWorld(ex + 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
                 Prim(PrimitiveType.Cube, "Pylon R", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
             }
-            Prim(PrimitiveType.Quad, "Field", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2 - 4, 0.02f), new Vector3((RivetSim.EXIT_W - 10) / 100f, (RivetSim.EXIT_H - 10) / 100f, 1), exitFieldMat);
+            // the exit's energy curtain is drawn by LevelEffects
             exitLight = PointLight("Exit Light", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2, -1.2f), new Color(0.4f, 1f, 0.6f), 4f, 3.5f);
         }
 
@@ -551,28 +556,33 @@ namespace Rivet.Game
             }
         }
 
+        // Freight lifts are plain platforms hung from two cables that run from the roof truss down to the shackles
+        // at each end of the deck (x +/-0.42 of its width) and stretch every frame as the platform moves.
         void BuildLifts(LevelDef def, Transform props, float roofY)
         {
+            liftRoofY = def.vertical ? def.roof + 40 : roofY;
             foreach (var lift in sim.lifts)
             {
                 var t = new GameObject("Freight Lift").transform;
                 t.SetParent(props, false);
                 if (!kit.Spawn("Lift", t, Vector3.zero, new Vector3(lift.w / 100f, 1, 1)))
-                {
                     Prim(PrimitiveType.Cube, "Deck", t, new Vector3(0, -0.06f, 0), new Vector3(lift.w / 100f, 0.12f, 1.1f), darkSteelMat);
-                    Prim(PrimitiveType.Cube, "Cage Top", t, new Vector3(0, 0.7f, 0.45f), new Vector3(lift.w / 100f, 0.04f, 0.04f), darkSteelMat);
-                }
-                var beacon = Prim(PrimitiveType.Sphere, "Beacon", t, new Vector3(lift.w / 200f - 0.05f, 0.8f, -0.5f), Vector3.one * 0.06f, beaconMat).GetComponent<Renderer>();
-                var bl = PointLight("Beacon Light", t, new Vector3(lift.w / 200f - 0.05f, 0.8f, -1.2f), new Color(1f, 0.6f, 0.2f), 2.4f, 2.5f);
-                // cable from the roof down to the lift's highest stop (it moves with the cage visually enough)
-                float top = Mathf.Min(lift.def.y0, lift.def.y1) - 80;
-                Rod("Cable", props, lift.x + lift.w / 2, def.vertical ? top - 400 : roofY, top, 0.0f, 0.02f);
-                // guide rails either side
-                float railTop = def.vertical ? top - 400 : roofY, railBottom = Mathf.Max(lift.def.y0, lift.def.y1) + 20;
-                Rod("Rail", props, lift.x - 6, railTop, railBottom, 0.5f, 0.025f);
-                Rod("Rail", props, lift.x + lift.w + 6, railTop, railBottom, 0.5f, 0.025f);
-                liftObjs.Add((t, lift, beacon, bl));
+                // warning beacon on the deck's front corner
+                var beacon = Prim(PrimitiveType.Sphere, "Beacon", t, new Vector3(lift.w / 200f - 0.06f, 0.04f, -0.5f), new Vector3(0.07f, 0.05f, 0.07f), beaconMat).GetComponent<Renderer>();
+                var bl = PointLight("Beacon Light", t, new Vector3(lift.w / 200f - 0.06f, 0.1f, -1.2f), new Color(1f, 0.6f, 0.2f), 2.4f, 2.5f);
+                var cl = Prim(PrimitiveType.Cylinder, "Cable", props, Vector3.zero, Vector3.one, darkSteelMat).transform;
+                var cr = Prim(PrimitiveType.Cylinder, "Cable", props, Vector3.zero, Vector3.one, darkSteelMat).transform;
+                liftObjs.Add((t, lift, beacon, bl, cl, cr));
             }
+        }
+
+        // Stretch a cable cylinder between the roof (px y) and a shackle point (world).
+        void SetCable(Transform cable, float xPx, float roofPx, Vector3 shackle)
+        {
+            var top = RivetSpace.ToWorld(xPx, roofPx, shackle.z);
+            float len = Mathf.Max(0.01f, top.y - shackle.y);
+            cable.localPosition = new Vector3(shackle.x, (top.y + shackle.y) / 2, shackle.z);
+            cable.localScale = new Vector3(0.018f, len / 2, 0.018f);
         }
 
         void BuildChains(LevelDef def, Transform props)
@@ -909,16 +919,19 @@ namespace Rivet.Game
             rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);
             rivetBody.localRotation = Quaternion.Euler(0, 0, -sim.angle * Mathf.Rad2Deg);
 
+            // the eye lens: a dim ember when Rivet sits still, brightening as it rolls (power 0.3 still .. 1+ moving)
             float pw = sim.power;
+            float glow = Mathf.InverseLerp(0.3f, 1.1f, pw);
             var coreCol = sim.exiting > 0 ? new Color(0.4f, 1f, 0.55f) : new Color(1f, 0.55f, 0.2f);
-            coreMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(0.6f, 6f, Mathf.Clamp01(pw / 1.6f)));
+            coreMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(0.12f, 7f, glow * glow + Mathf.Max(0, pw - 1.1f)));
             rivetLight.color = sim.exiting > 0 ? new Color(0.5f, 1f, 0.6f) : new Color(1f, 0.7f, 0.4f);
-            rivetLight.intensity = 2f + pw * 6f;
-            rivetLight.range = 1.9f + pw * 3f;
+            rivetLight.intensity = Mathf.Lerp(0.8f, 8f, glow) + Mathf.Max(0, pw - 1.1f) * 6f;
+            rivetLight.range = Mathf.Lerp(1.4f, 4.6f, glow);
 
             for (int i = 0; i < orbObjs.Count; i++)
             {
                 bool got = sim.orbs[i].got;
+                if (got && orbObjs[i].activeSelf && fx) fx.OrbCollected(orbObjs[i].transform.position); // sparkle as it's picked up
                 if (orbObjs[i].activeSelf == got) orbObjs[i].SetActive(!got);
                 if (!got) orbObjs[i].transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 1.6f + i) * 35, Time.time * 25 + i * 30);
             }
@@ -945,10 +958,14 @@ namespace Rivet.Game
                 cwT.localPosition = RivetSpace.ToWorld(cw.x + cw.w / 2 + shakeX, cw.y + cw.dy);
                 cwT.localRotation = Quaternion.Euler(0, 0, -cw.rot * Mathf.Rad2Deg);
             }
-            foreach (var (liftT, lift, beacon, light) in liftObjs)
+            foreach (var (liftT, lift, beacon, light, cableL, cableR) in liftObjs)
             {
                 float ly = Mathf.Lerp(lift.prevY, lift.y, t);
                 liftT.localPosition = RivetSpace.ToWorld(lift.x + lift.w / 2, ly);
+                // cables follow the deck down to its shackles
+                float half = lift.w * 0.42f;
+                SetCable(cableL, lift.x + lift.w / 2 - half, liftRoofY, RivetSpace.ToWorld(lift.x + lift.w / 2 - half, ly - 9, 0));
+                SetCable(cableR, lift.x + lift.w / 2 + half, liftRoofY, RivetSpace.ToWorld(lift.x + lift.w / 2 + half, ly - 9, 0));
                 // sinking lifts strobe red while descending; others blink amber
                 bool sinkingDown = lift.Dips && lift.dy > 0;
                 // splash as a sinking lift goes under, if it's on screen
@@ -964,8 +981,13 @@ namespace Rivet.Game
                 bayPlate.color = sim.cubbyUsed ? new Color(1f, 0.7f, 0.3f) : sim.wallet >= sim.level.cubby.cost ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.35f, 0.3f);
 
             var exitCol = sim.ExitLocked ? new Color(1f, 0.3f, 0.25f) : new Color(0.4f, 1f, 0.6f);
-            float shimmer = 0.2f + 0.06f * Mathf.Sin(Time.time * 9) + 0.03f * Mathf.Sin(Time.time * 23);
-            exitFieldMat.SetColor("_BaseColor", new Color(exitCol.r, exitCol.g, exitCol.b, shimmer));
+            if (fx)
+            {
+                fx.UpdateExit(exitCol);
+                var cb = sim.level.cubby;
+                bool inBay = cb != null && sim.x > cb.x0 && sim.x < cb.x1 && sim.y > cb.top && !sim.gone;
+                fx.UpdateBay(inBay, sim.infuse > 0, sim.cubbyUsed, RivetSpace.ToWorld(x, y));
+            }
             if (exitLight) exitLight.color = exitCol;
             if (exitEmitMat) { exitEmitMat.color = exitCol; exitEmitMat.SetColor("_EmissionColor", exitCol * 4f); }
         }

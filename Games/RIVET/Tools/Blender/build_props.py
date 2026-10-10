@@ -181,8 +181,11 @@ objects.append(b.done())
 def gantry(name, frame, slat, missing=(), sag=(), rail_drop=0.0):
     b = Builder(name)
     w = 0.4
+    # stringers sit a hair below the slat tops, and a solid plate runs under the slats, so no two faces share a
+    # plane (that flickered) and the walkway reads as solid from below
     for y in (-0.48, 0.48):  # stringers
-        b.box((w / 2, y, -0.04), (w, 0.04, 0.08), frame)
+        b.box((w / 2, y, -0.046), (w, 0.04, 0.08), frame)
+    b.box((w / 2, 0, -0.036), (w, 0.92, 0.012), frame)
     for i in range(5):       # slats across the depth
         if i in missing:
             continue
@@ -203,18 +206,16 @@ objects.append(gantry("GantrySegRot", RUST_DARK, RUST, missing=(2,), sag=(4,), r
 objects.append(gantry("GantrySegRot2", RUST_DARK, RUST, missing=(0, 3), rail_drop=0.0))
 
 # ---------------- freight lift ----------------
+# a plain platform: steel deck, a frame underneath, and a cable shackle near each end (cables attach at x +/-0.42)
 b = Builder("Lift")
 b.box((0, 0, -0.05), (1.0, 1.05, 0.1), STEEL)
-for x in (-0.47, 0.47):
-    for y in (-0.5, 0.5):
-        b.box((x, y, 0.38), (0.04, 0.04, 0.76), DARK)
-    b.box((x, 0, 0.74), (0.04, 1.0, 0.04), DARK)
-    for z in (0.25, 0.5):  # cage bars on the sides only
-        b.box((x, 0, z), (0.02, 1.0, 0.02), DARK)
-b.box((0, 0.5, 0.74), (1.0, 0.04, 0.04), DARK)
-b.box((0, -0.5, 0.74), (1.0, 0.04, 0.04), DARK)
-b.box((0, 0.5, 0.38), (1.0, 0.02, 0.02), DARK)
-b.box((0, 0, 0.8), (0.1, 0.1, 0.08), DARK)   # cable shackle
+for y in (-0.5, 0.5):                       # edge channels along the front and back
+    b.box((0, y, -0.06), (1.02, 0.05, 0.12), DARK)
+for x in (-0.3, 0.0, 0.3):                  # cross beams underneath
+    b.box((x, 0, -0.13), (0.06, 1.0, 0.06), DARK)
+for x in (-0.42, 0.42):                     # shackles where the lifting cables hook on
+    b.box((x, 0, 0.02), (0.06, 0.12, 0.04), DARK)
+    b.torus((x, 0, 0.07), 0.03, 0.008, DARK, segs=12, ring=6)
 objects.append(b.done())
 
 # ---------------- fallen ramp panel ----------------

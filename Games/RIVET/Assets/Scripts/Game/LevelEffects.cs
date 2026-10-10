@@ -1,0 +1,275 @@
+using System.Collections.Generic;
+using Rivet.Sim;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Rivet.Game
+{
+    // Per-level visual effects: orb pickup sparkle, bubbling and steaming acid, the charging bay's entrance field
+    // and its charging sparks and arcs, and the exit field's shimmer and sparkle. Built with the level, removed with it.
+    public class LevelEffects : MonoBehaviour
+    {
+        static readonly Color OrbCyan = new(0.55f, 0.92f, 1f), AcidGreen = new(0.45f, 1f, 0.3f);
+
+        ParticleSystem sparks;            // shared world-space burst emitter (orbs, charging)
+        Material bayFieldMat, exitFieldMat;
+        ParticleSystem baySparkle, exitSparkle;
+        readonly List<LineRenderer> arcs = new();
+        Cubby bay; Color bayColor;
+        float bayActive;                  // eases the bay field up and down
+        Vector2 exitPos;
+
+        public static LevelEffects Build(LevelDef def, Transform parent, Color bayColor)
+        {
+            var go = new GameObject("Effects");
+            go.transform.SetParent(parent, false);
+            var fx = go.AddComponent<LevelEffects>();
+            fx.sparks = Particles("Sparks", go.transform, Additive(), 600, worldSpace: true);
+            foreach (var a in def.toxic) fx.Acid(a.x, a.y, a.z);
+            if (def.cubby != null) fx.BuildBay(def.cubby, bayColor);
+            fx.BuildExit(def.exit);
+            return fx;
+        }
+
+        // ---------------- orbs ----------------
+        public void OrbCollected(Vector3 world)
+        {
+            Burst(world, 26, OrbCyan, 0.6f, 1.8f, 0.3f, 0.6f, 0.02f, 0.05f, gravity: 0.6f);
+            var flash = new ParticleSystem.EmitParams { position = world + new Vector3(0, 0, -0.2f), startColor = Color.white, startSize = 0.6f, startLifetime = 0.15f, velocity = Vector3.zero };
+            sparks.Emit(flash, 1);
+        }
+
+        void Burst(Vector3 at, int n, Color c, float vMin, float vMax, float lifeMin, float lifeMax, float sMin, float sMax, float gravity = 0, Vector3? toward = null)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var dir = Random.insideUnitSphere; dir.z *= 0.3f;
+                var v = toward.HasValue ? (toward.Value - at) / Random.Range(lifeMin, lifeMax) : dir.normalized * Random.Range(vMin, vMax);
+                var p = new ParticleSystem.EmitParams
+                {
+                    position = at + new Vector3(0, 0, -0.15f), velocity = v,
+                    startColor = Color.Lerp(c, Color.white, Random.value * 0.4f),
+                    startSize = Random.Range(sMin, sMax), startLifetime = Random.Range(lifeMin, lifeMax),
+                };
+                sparks.Emit(p, 1);
+            }
+        }
+
+        // ---------------- acid: bubbles popping at the surface, and rising steam ----------------
+        void Acid(float x0, float x1, float surf)
+        {
+            float w = (x1 - x0) / 100f;
+            var center = RivetSpace.ToWorld((x0 + x1) / 2, surf - 3, -0.2f); // just above the surface, or the opaque acid hides them
+
+            var bubbles = Particles("Acid Bubbles", transform, Additive(), Mathf.CeilToInt(40 * w), worldSpace: false);
+            bubbles.transform.localPosition = center;
+            var m = bubbles.main;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 1.0f); m.startSpeed = new ParticleSystem.MinMaxCurve(0.02f, 0.12f);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.1f); m.startColor = new Color(0.8f, 1f, 0.6f, 0.9f); // paler than the acid so they read against it
+            var e = bubbles.emission; e.rateOverTime = 14 * w;
+            var sh = bubbles.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(w * 0.96f, 1.2f, 0.02f); sh.rotation = new Vector3(-90, 0, 0); // rotated so particles leave upward
+            // bubbles swell, then pop
+            var sol = bubbles.sizeOverLifetime; sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, 0.3f), new Keyframe(0.8f, 1.2f), new Keyframe(1, 0)));
+            bubbles.Play();
+
+            var steam = Particles("Acid Steam", transform, AlphaBlend(), Mathf.CeilToInt(30 * w), worldSpace: false);
+            steam.transform.localPosition = center;
+            m = steam.main;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(2.5f, 4f); m.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.35f);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.25f, 0.55f); m.startColor = new Color(0.6f, 0.95f, 0.55f, 0.3f);
+            m.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
+            e = steam.emission; e.rateOverTime = 6 * w;
+            sh = steam.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(w * 0.9f, 1f, 0.02f); sh.rotation = new Vector3(-90, 0, 0);
+            sol = steam.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 0.6f, 1, 2f));
+            var col = steam.colorOverLifetime; col.enabled = true; col.color = Fade();
+            var noise = steam.noise; noise.enabled = true; noise.strength = 0.15f; noise.frequency = 0.4f;
+            steam.Play();
+        }
+
+        // ---------------- charging bay ----------------
+        void BuildBay(Cubby cb, Color color)
+        {
+            bay = cb; bayColor = color;
+            // a shimmering field across the bay's opening, faint until Rivet rolls in
+            var q = Quad("Bay Field", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.42f), new Vector2((cb.x1 - cb.x0 - 6) / 100f, (cb.floor - cb.top - 4) / 100f));
+            bayFieldMat = Additive(); bayFieldMat.SetTexture("_BaseMap", Streaks());
+            q.GetComponent<Renderer>().sharedMaterial = bayFieldMat;
+            baySparkle = Particles("Bay Sparkle", transform, Additive(), 60, worldSpace: false);
+            baySparkle.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.45f);
+            Twinkle(baySparkle, new Vector3((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f, 0.05f), color, 0);
+            for (int i = 0; i < 3; i++)
+            {
+                var lr = new GameObject("Charge Arc").AddComponent<LineRenderer>();
+                lr.transform.SetParent(transform, false);
+                lr.useWorldSpace = true; lr.positionCount = 8; lr.widthMultiplier = 0.018f;
+                lr.sharedMaterial = Additive(); lr.sharedMaterial.SetColor("_BaseColor", new Color(color.r, color.g, color.b, 0.9f));
+                lr.enabled = false;
+                arcs.Add(lr);
+            }
+        }
+
+        // inside: Rivet is in the bay; charging: the 2.3 s infusion is running.
+        public void UpdateBay(bool inside, bool charging, bool used, Vector3 rivetWorld)
+        {
+            if (bay == null) return;
+            float target = charging ? 1f : inside ? 0.7f : used ? 0.05f : 0.15f;
+            bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * 3);
+            float shimmer = 0.85f + 0.15f * Mathf.Sin(Time.time * 11) + 0.08f * Mathf.Sin(Time.time * 29);
+            bayFieldMat.SetColor("_BaseColor", new Color(bayColor.r, bayColor.g, bayColor.b, 0.42f * bayActive * shimmer));
+            bayFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.15f, Time.time * -0.6f));
+            var e = baySparkle.emission; e.rateOverTime = 40 * bayActive;
+
+            // charging: sparks pour in from the bay's walls and arcs jump from the contacts to Rivet
+            foreach (var lr in arcs) lr.enabled = charging;
+            if (!charging) return;
+            if (Random.value < 0.7f)
+            {
+                float wx = Random.value < 0.5f ? bay.x0 : bay.x1, wy = Random.Range(bay.top, bay.floor);
+                Burst(RivetSpace.ToWorld(wx, wy, 0), 3, bayColor, 0, 0, 0.25f, 0.45f, 0.02f, 0.045f, toward: rivetWorld);
+            }
+            Burst(rivetWorld, 2, Color.Lerp(bayColor, Color.white, 0.5f), 0.4f, 1.2f, 0.15f, 0.3f, 0.015f, 0.035f);
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                var lr = arcs[i];
+                float sx = Mathf.Lerp(bay.x0 + 12, bay.x1 - 12, (i + 0.5f) / arcs.Count);
+                var a = RivetSpace.ToWorld(sx, bay.top + 6, -0.3f); var b = rivetWorld + new Vector3(0, 0, -0.3f);
+                for (int k = 0; k < lr.positionCount; k++)
+                {
+                    float u = k / (lr.positionCount - 1f);
+                    var p = Vector3.Lerp(a, b, u);
+                    if (k > 0 && k < lr.positionCount - 1) p += (Vector3)(Random.insideUnitCircle * 0.05f);
+                    lr.SetPosition(k, p);
+                }
+            }
+        }
+
+        // ---------------- exit field ----------------
+        void BuildExit(Vector2 exit)
+        {
+            exitPos = exit;
+            var q = Quad("Exit Field", RivetSpace.ToWorld(exit.x + RivetSim.EXIT_W / 2, exit.y - RivetSim.EXIT_H / 2 - 4, 0.02f),
+                new Vector2((RivetSim.EXIT_W - 10) / 100f, (RivetSim.EXIT_H - 10) / 100f));
+            exitFieldMat = Additive(); exitFieldMat.SetTexture("_BaseMap", Streaks());
+            q.GetComponent<Renderer>().sharedMaterial = exitFieldMat;
+            exitSparkle = Particles("Exit Sparkle", transform, Additive(), 80, worldSpace: false);
+            exitSparkle.transform.localPosition = RivetSpace.ToWorld(exit.x + RivetSim.EXIT_W / 2, exit.y - RivetSim.EXIT_H / 2, -0.1f);
+            Twinkle(exitSparkle, new Vector3((RivetSim.EXIT_W - 14) / 100f, (RivetSim.EXIT_H - 8) / 100f, 0.05f), Color.white, 26);
+        }
+
+        public void UpdateExit(Color color)
+        {
+            float shimmer = 0.75f + 0.18f * Mathf.Sin(Time.time * 9) + 0.07f * Mathf.Sin(Time.time * 23);
+            exitFieldMat.SetColor("_BaseColor", new Color(color.r, color.g, color.b, 0.5f * shimmer));
+            exitFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.1f, Time.time * -0.45f));
+            var m = exitSparkle.main; m.startColor = Color.Lerp(color, Color.white, 0.35f);
+        }
+
+        // ---------------- helpers ----------------
+        static void Twinkle(ParticleSystem ps, Vector3 box, Color c, float rate)
+        {
+            var m = ps.main;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(0.3f, 0.8f); m.startSpeed = 0;
+            m.startSize = new ParticleSystem.MinMaxCurve(0.015f, 0.04f); m.startColor = c;
+            var e = ps.emission; e.rateOverTime = rate;
+            var sh = ps.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = box;
+            var vel = ps.velocityOverLifetime; vel.enabled = true;
+            vel.x = new ParticleSystem.MinMaxCurve(-0.02f, 0.02f); vel.y = new ParticleSystem.MinMaxCurve(0.02f, 0.15f); vel.z = new ParticleSystem.MinMaxCurve(0, 0);
+            var sol = ps.sizeOverLifetime; sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, 0), new Keyframe(0.3f, 1), new Keyframe(1, 0)));
+            ps.Play();
+        }
+
+        static ParticleSystem Particles(string name, Transform parent, Material mat, int max, bool worldSpace)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var m = ps.main;
+            m.loop = true; m.playOnAwake = true; m.maxParticles = Mathf.Max(8, max);
+            m.simulationSpace = worldSpace ? ParticleSystemSimulationSpace.World : ParticleSystemSimulationSpace.Local;
+            m.startSpeed = 0; m.startLifetime = 1;
+            var e = ps.emission; e.rateOverTime = 0;
+            var sh = ps.shape; sh.enabled = false;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = mat; r.renderMode = ParticleSystemRenderMode.Billboard;
+            r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
+            ps.Play();
+            return ps;
+        }
+
+        GameObject Quad(string name, Vector3 pos, Vector2 size)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(go.GetComponent<Collider>());
+            go.name = name; go.transform.SetParent(transform, false);
+            go.transform.localPosition = pos; go.transform.localScale = new Vector3(size.x, size.y, 1);
+            return go;
+        }
+
+        static Gradient Fade()
+        {
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                      new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(1, 0.2f), new GradientAlphaKey(0.6f, 0.6f), new GradientAlphaKey(0, 1) });
+            return g;
+        }
+
+        static Material Additive()
+        {
+            var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            LevelLighting.SetAdditive(m);
+            m.SetTexture("_BaseMap", SoftDot());
+            return m;
+        }
+
+        static Material AlphaBlend()
+        {
+            var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha); m.SetFloat("_ZWrite", 0);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.renderQueue = (int)RenderQueue.Transparent;
+            m.SetTexture("_BaseMap", SoftDot());
+            return m;
+        }
+
+        static Texture2D softDot, streaks;
+        static Texture2D SoftDot()
+        {
+            if (softDot) return softDot;
+            const int n = 64;
+            softDot = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "SoftDot" };
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2 - 1, v = (y + 0.5f) / n * 2 - 1;
+                    float d = Mathf.Clamp01(1 - Mathf.Sqrt(u * u + v * v));
+                    softDot.SetPixel(x, y, new Color(1, 1, 1, d * d));
+                }
+            softDot.Apply();
+            return softDot;
+        }
+
+        // Tileable vertical energy streaks for the bay and exit fields (alpha only), feathered at the sides.
+        static Texture2D Streaks()
+        {
+            if (streaks) return streaks;
+            const int w = 64, h = 128;
+            streaks = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, name = "Streaks" };
+            var rng = new System.Random(4);
+            var cols = new float[w]; for (int x = 0; x < w; x++) cols[x] = (float)rng.NextDouble();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float v = y / (float)h;
+                    float band = 0.35f + 0.65f * Mathf.Pow(0.5f + 0.5f * Mathf.Sin((v * 3 + cols[x]) * Mathf.PI * 2), 3);
+                    float col = 0.5f + 0.5f * Mathf.Sin(x / (float)w * Mathf.PI * 6 + cols[(x * 7) % w] * 2);
+                    streaks.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(band * (0.4f + 0.6f * col))));
+                }
+            streaks.Apply();
+            return streaks;
+        }
+    }
+}
