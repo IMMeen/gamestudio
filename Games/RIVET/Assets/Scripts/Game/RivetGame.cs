@@ -49,22 +49,68 @@ namespace Rivet.Game
             ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f),
         };
 
+        enum State { Title, Playing, Cleared, End }
+        State state;
+        RivetUI ui;
+        const string WalletKey = "rivet-orbs-v1";
+
         void Start()
         {
             kit = new PropKit(propsModel);
             MakeMaterials();
-            LoadLevel(levelIndex, startingWallet);
+            ui = RivetUI.Create(transform, Levels.Count, i => Levels.Get(i).name);
+            ui.StartGame += NewGame;
+            ui.SelectLevel += i => { SelectLevel(i); Play(); };
+            ui.Next += AdvanceFromCleared;
+            ui.Title += GoTitle;
+            GoTitle();
+        }
+
+        // Title screen: Level 1 sits behind the menu as a backdrop, not simulated.
+        void GoTitle()
+        {
+            if (sim != null) SaveWallet(sim.wallet);
+            LoadLevel(0, SavedWallet());
+            state = State.Title;
+            ui.ShowTitle();
+        }
+
+        // "Start the game" resets the wallet to 0 and begins at Level 1 (the intro cutscene will go first).
+        void NewGame()
+        {
+            LoadLevel(0, 0);
+            Play();
+        }
+
+        void Play()
+        {
+            state = State.Playing;
+            fade = 1;
+            ui.ShowGame();
+            ui.Banner(sim.level.name.ToUpper(), $"LEVEL {levelIndex + 1}", 3f);
         }
 
         // Picking a level directly tops the wallet up to that level's bay cost, as the prototype does,
         // so no level can start unwinnable.
         void SelectLevel(int i)
         {
-            int wallet = sim != null ? sim.wallet : startingWallet;
+            int wallet = sim != null ? sim.wallet : SavedWallet();
             var c = Levels.Get(i).cubby;
-            if (c != null && wallet < c.cost) wallet = c.cost;
+            bool topped = c != null && wallet < c.cost;
+            if (topped) wallet = c.cost;
             LoadLevel(i, wallet);
+            if (topped) ui.WalletNote($"Wallet topped up to {wallet} for this level's charging bay", 4f);
         }
+
+        void AdvanceFromCleared()
+        {
+            SaveWallet(sim.wallet);
+            if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
+            else { state = State.End; ui.ShowToBeContinued(); }
+        }
+
+        static int SavedWallet() => PlayerPrefs.GetInt(WalletKey, 0);
+        static void SaveWallet(int w) { PlayerPrefs.SetInt(WalletKey, w); PlayerPrefs.Save(); }
 
         void LoadLevel(int i, int wallet)
         {
@@ -87,7 +133,14 @@ namespace Rivet.Game
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
             camY = def.vertical ? Mathf.Clamp(sim.y - H * 0.58f, def.roof - 60, 40) : Mathf.Clamp(sim.y - 420, def.camMin, 300);
+
+            var ticks = new List<float>();
+            foreach (var c in sim.checkpoints) ticks.Add(HeightFraction(c.pos.y));
+            ui?.SetLevel($"Level {i + 1}: {def.name}", def.vertical, ticks);
         }
+
+        // Shaft progress from the floor (y 460) to the exit.
+        float HeightFraction(float y) => Mathf.Clamp01((460 - y) / (460 - sim.level.exit.y));
 
         // ---------------- materials ----------------
         static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit");
@@ -488,21 +541,22 @@ namespace Rivet.Game
             bool magDown = (kb != null && (kb.xKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame)) || (pad != null && pad.buttonWest.wasPressedThisFrame);
             bool jumpDown = jumpKeyDown || upKeyDown || padADown;
 
-            // temporary level select until the title screen exists (1-9, 0 = Level 10)
-            if (kb != null)
-                for (int n = 0; n < Levels.Count; n++)
-                    if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); return; }
-
             fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
-            if (levelDone)
+            ui.Fade = fade;
+
+            if (state != State.Playing)
             {
-                if (jumpDown || (kb != null && kb.enterKey.wasPressedThisFrame))
-                {
-                    if (levelIndex + 1 < Levels.Count) LoadLevel(levelIndex + 1, sim.wallet);
-                    else LoadLevel(0, 0);
-                }
+                // menus own the input; the level behind just animates
+                UpdateCamera(Time.deltaTime);
+                UpdateVisuals();
                 return;
             }
+
+            // quick level pick while playing (1-9, 0 = Level 10)
+            if (kb != null)
+                for (int n = 0; n < Levels.Count; n++)
+                    if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }
+            if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame)) { GoTitle(); return; }
             if ((kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.selectButton.wasPressedThisFrame)) { sim.Restart(); fade = 1; }
             if (jumpKeyDown) sim.PressJump(JumpSource.Key);
             if (upKeyDown) sim.PressJump(JumpSource.Up);
@@ -525,6 +579,10 @@ namespace Rivet.Game
             HandleEvents();
             UpdateCamera(Time.deltaTime);
             UpdateVisuals();
+
+            var active = new List<bool>(sim.checkpoints.Count);
+            foreach (var c in sim.checkpoints) active.Add(c.active);
+            ui.UpdateHud(sim.wallet, !sim.canJump, HeightFraction(sim.y), active);
         }
 
         void HandleEvents()
@@ -536,9 +594,26 @@ namespace Rivet.Game
                     case SimEvent.HardLand: shake = 6; break;
                     case SimEvent.CatwalkCollapse: shake = 5; break;
                     case SimEvent.ExitStart: shake = 5; break;
-                    case SimEvent.SkillUnlocked: shake = 4; RevealAfterChargingSigns(); break;
+                    case SimEvent.SkillUnlocked:
+                        shake = 4; RevealAfterChargingSigns();
+                        var (title, how) = sim.skillName switch
+                        {
+                            "jump" => ("JUMP ONLINE", "Space / Up / W / (A)  -  hold for higher"),
+                            "magnet" => ("MAGNETISM ONLINE", "X / Shift / (X) in mid-air near a chain"),
+                            "double" => ("DOUBLE JUMP ONLINE", "Jump again in mid-air"),
+                            _ => (sim.skillName.ToUpper() + " ONLINE", ""),
+                        };
+                        ui.Banner(title, how, 4.5f);
+                        break;
+                    case SimEvent.InfuseStart: ui.Banner("CHARGING", "", 2.3f); break;
+                    case SimEvent.NotEnoughOrbs: ui.Banner("NOT ENOUGH ORBS", $"{sim.wallet} / {sim.level.cubby.cost}", 2.5f, new Color(1f, 0.38f, 0.32f)); break;
+                    case SimEvent.Orb: ui.PulseWallet(); break;
                     case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
-                    case SimEvent.LevelDone: levelDone = true; break;
+                    case SimEvent.LevelDone:
+                        levelDone = true; state = State.Cleared; SaveWallet(sim.wallet);
+                        int got = sim.orbs.FindAll(o => o.got).Count;
+                        ui.ShowCleared($"Level {levelIndex + 1}: {sim.level.name}", sim.runTime, got, sim.orbs.Count, sim.wallet, sim.deaths, levelIndex == Levels.Count - 1);
+                        break;
                 }
             }
             sim.events.Clear();
@@ -634,79 +709,5 @@ namespace Rivet.Game
             if (exitEmitMat) { exitEmitMat.color = exitCol; exitEmitMat.SetColor("_EmissionColor", exitCol * 4f); }
         }
 
-        // Height meter on the right edge for shafts: progress from the floor (y 460) to the exit, with checkpoint ticks.
-        void DrawHeightMeter()
-        {
-            float top = sim.level.exit.y;
-            float Frac(float y) => Mathf.Clamp01((460 - y) / (460 - top));
-            float s = Screen.height / H;
-            float x = Screen.width - 22 * s, y0 = Screen.height - 70 * s, y1 = 90 * s;
-            var old = GUI.color;
-            GUI.color = new Color(1, 1, 1, 0.25f);
-            GUI.DrawTexture(new Rect(x - 2 * s, y1, 4 * s, y0 - y1), Texture2D.whiteTexture);
-            foreach (var c in sim.checkpoints)
-            {
-                float ty = Mathf.Lerp(y0, y1, Frac(c.pos.y));
-                GUI.color = c.active ? new Color(1f, 0.75f, 0.43f) : new Color(1, 1, 1, 0.4f);
-                GUI.DrawTexture(new Rect(x - 7 * s, ty - 1.5f * s, 14 * s, 3 * s), Texture2D.whiteTexture);
-            }
-            GUI.color = new Color(0.43f, 1f, 0.63f);
-            GUI.DrawTexture(new Rect(x - 7 * s, y1 - 2 * s, 14 * s, 4 * s), Texture2D.whiteTexture);
-            float py = Mathf.Lerp(y0, y1, Frac(sim.y));
-            GUI.color = new Color(1f, 0.6f, 0.25f);
-            GUI.DrawTexture(new Rect(x - 5 * s, py - 5 * s, 10 * s, 10 * s), Texture2D.whiteTexture);
-            GUI.color = old;
-        }
-
-        // ---------------- temporary HUD ----------------
-        GUIStyle big, small;
-
-        void OnGUI()
-        {
-            if (sim == null) return;
-            big ??= new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            small ??= new GUIStyle(GUI.skin.label) { fontSize = 18 };
-            big.normal.textColor = new Color(1f, 0.8f, 0.4f);
-            small.normal.textColor = new Color(0.9f, 0.85f, 0.75f);
-
-            // fade from black on level start and respawn
-            if (fade > 0)
-            {
-                var old = GUI.color; GUI.color = new Color(0, 0, 0, fade);
-                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-                GUI.color = old;
-            }
-
-            GUI.Label(new Rect(16, 12, 600, 28), $"Level {levelIndex + 1}: {sim.level.name}", small);
-            GUI.Label(new Rect(16, 38, 300, 28), $"Orbs: {sim.wallet}", small);
-            if (!sim.canJump) GUI.Label(new Rect(16, 64, 300, 28), "Jump: offline", small);
-
-            if (sim.level.vertical) DrawHeightMeter();
-
-            var mid = new Rect(0, Screen.height * 0.25f, Screen.width, 50);
-            if (sim.bayMsg > 0 && sim.level.cubby != null)
-                GUI.Label(mid, $"NOT ENOUGH ORBS  ({sim.wallet} / {sim.level.cubby.cost})", big);
-            else if (sim.infuse > 0)
-                GUI.Label(mid, "CHARGING...", big);
-            else if (sim.skillMsg > 0)
-                GUI.Label(mid, sim.skillName switch
-                {
-                    "jump" => "JUMP ONLINE  —  Space / Up / W / (A)",
-                    "magnet" => "MAGNETISM ONLINE  —  X / Shift / (X) in mid-air",
-                    "double" => "DOUBLE JUMP ONLINE  —  jump again in mid-air",
-                    _ => $"{sim.skillName.ToUpper()} ONLINE",
-                }, big);
-
-            if (levelDone)
-            {
-                var r = new Rect(Screen.width / 2 - 220, Screen.height / 2 - 110, 440, 220);
-                GUI.Box(r, GUIContent.none);
-                GUI.Label(new Rect(r.x, r.y + 20, r.width, 40), "CLEARED", big);
-                GUI.Label(new Rect(r.x + 40, r.y + 80, r.width, 28), $"Time  {sim.runTime:0.00} s", small);
-                GUI.Label(new Rect(r.x + 40, r.y + 106, r.width, 28), $"Orbs carried  {sim.wallet}", small);
-                GUI.Label(new Rect(r.x + 40, r.y + 132, r.width, 28), $"Falls  {sim.deaths}", small);
-                GUI.Label(new Rect(r.x + 40, r.y + 172, r.width, 28), "Press Jump or Enter for the next level", small);
-            }
-        }
     }
 }

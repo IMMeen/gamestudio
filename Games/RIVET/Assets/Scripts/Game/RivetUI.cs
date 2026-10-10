@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+
+namespace Rivet.Game
+{
+    // All runtime UI (spec section 12), built in code: title screen with level select and controls,
+    // level-complete panel, "To be continued" screen, and the in-game HUD (level name, orb wallet,
+    // banners, height meter, fade). Menus work with mouse, keyboard (arrows/WASD, Enter/Space) and controller.
+    [DefaultExecutionOrder(-2000)]
+    public class RivetUI : MonoBehaviour
+    {
+        // reference resolution matches the prototype's 960 x 540 logical canvas
+        const float RefW = 960, RefH = 540;
+
+        static readonly Color Amber = new(1f, 0.74f, 0.38f);
+        static readonly Color Cream = new(0.92f, 0.87f, 0.76f);
+        static readonly Color Dim = new(0.62f, 0.58f, 0.52f);
+        static readonly Color PanelBg = new(0.05f, 0.05f, 0.055f, 0.88f);
+        static readonly Color ButtonBg = new(0.13f, 0.13f, 0.14f, 0.95f);
+        static readonly Color ButtonHot = new(0.5f, 0.33f, 0.1f, 1f);
+        static readonly Color Green = new(0.45f, 1f, 0.6f);
+        static readonly Color Red = new(1f, 0.38f, 0.32f);
+
+        public event Action StartGame, Next, Title;
+        public event Action<int> SelectLevel;
+
+        RectTransform root;
+        GameObject titlePanel, clearedPanel, endPanel, hud, controlsBlock;
+        TextMeshProUGUI controlsToggleLabel;
+        UnityEngine.UI.Button startButton, nextButton, endButton;
+        TextMeshProUGUI clearedName, clearedStats, nextLabel;
+        TextMeshProUGUI levelName, wallet, jumpOffline, bannerBig, bannerSmall, walletNote;
+        RectTransform walletGroup;
+        UnityEngine.UI.Image fadeImage;
+        float walletPulse, bannerTime, noteTime;
+
+        RectTransform meter, meterMarker;
+        readonly List<UnityEngine.UI.Image> meterTicks = new();
+
+        InputSystemUIInputModule module;
+        bool padAwake, reenableModule;
+
+        public bool MenuOpen => titlePanel.activeSelf || clearedPanel.activeSelf || endPanel.activeSelf;
+
+        public static RivetUI Create(Transform parent, int levelCount, Func<int, string> levelName)
+        {
+            var go = new GameObject("UI");
+            go.transform.SetParent(parent, false);
+            var ui = go.AddComponent<RivetUI>();
+            ui.Build(levelCount, levelName);
+            return ui;
+        }
+
+        // ---------------- building ----------------
+        void Build(int levelCount, Func<int, string> nameOf)
+        {
+            EnsureEventSystem();
+
+            var canvas = gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 10;
+            var scaler = gameObject.AddComponent<UnityEngine.UI.CanvasScaler>();
+            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(RefW, RefH);
+            scaler.matchWidthOrHeight = 0.5f;
+            gameObject.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+            root = (RectTransform)transform;
+
+            BuildHud();
+            BuildTitle(levelCount, nameOf);
+            BuildCleared();
+            BuildEnd();
+
+            // fade covers everything, never blocks clicks
+            fadeImage = Img("Fade", root, Color.black);
+            Stretch(fadeImage.rectTransform);
+            fadeImage.raycastTarget = false;
+        }
+
+        void EnsureEventSystem()
+        {
+            var es = FindAnyObjectByType<EventSystem>();
+            if (!es) es = new GameObject("EventSystem").AddComponent<EventSystem>();
+            module = es.GetComponent<InputSystemUIInputModule>();
+            if (!module)
+            {
+                foreach (var old in es.GetComponents<BaseInputModule>()) Destroy(old);
+                module = es.gameObject.AddComponent<InputSystemUIInputModule>();
+            }
+        }
+
+        void BuildTitle(int levelCount, Func<int, string> nameOf)
+        {
+            titlePanel = new GameObject("TitleScreen", typeof(RectTransform));
+            var tp = (RectTransform)titlePanel.transform; tp.SetParent(root, false); Stretch(tp);
+            // dark wash over the level running behind the title
+            var wash = Img("Wash", tp, new Color(0, 0, 0, 0.55f)); Stretch(wash.rectTransform);
+
+            var panel = Img("Panel", tp, PanelBg).rectTransform;
+            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(560, 500));
+            var v = Vertical(panel, 6, new RectOffset(28, 28, 18, 18));
+
+            Label(v, "RIVET", 72, Amber, FontStyles.Bold, 76).characterSpacing = 18;
+            Label(v, "ACT 1: THE ABANDONED WAREHOUSE", 15, Dim, FontStyles.Normal, 22).characterSpacing = 6;
+            Spacer(v, 6);
+            startButton = MakeButton(v, "Start the game", 18, 34, () => StartGame?.Invoke());
+            var challenge = MakeButton(v, "Challenge mode  (coming soon)", 15, 28, null);
+            challenge.interactable = false;
+            Spacer(v, 4);
+            Label(v, "PICK A LEVEL", 13, Dim, FontStyles.Normal, 18).characterSpacing = 4;
+
+            var grid = new GameObject("Levels", typeof(RectTransform)).GetComponent<RectTransform>();
+            grid.SetParent(v, false);
+            var gl = grid.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
+            gl.cellSize = new Vector2(98, 46); gl.spacing = new Vector2(4, 4);
+            gl.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = 5;
+            gl.childAlignment = TextAnchor.UpperCenter;
+            Layout(grid.gameObject, 96);
+            var levelButtons = new List<UnityEngine.UI.Button>();
+            for (int i = 0; i < levelCount; i++)
+            {
+                int idx = i;
+                var b = MakeButton(grid, $"<size=17><b>{i + 1}</b></size>\n<size=10>{nameOf(i).Replace("The ", "")}</size>", 12, 46, () => SelectLevel?.Invoke(idx));
+                b.GetComponentInChildren<TextMeshProUGUI>().lineSpacing = -18;
+                levelButtons.Add(b);
+            }
+
+            Spacer(v, 4);
+            var toggle = MakeButton(v, "Controls  ▼", 14, 26, ToggleControls);
+            WireTitleNavigation(levelButtons, toggle);
+            controlsToggleLabel = toggle.GetComponentInChildren<TextMeshProUGUI>();
+            var block = Label(v,
+                "Roll  ← → / A D / left stick        Jump  Space / ↑ / W / (A)  (hold for higher)\n" +
+                "Magnetize in mid-air  X / Shift / (X)        Climb a chain  ↑ ↓        Let go  Space / (A)\n" +
+                "Restart from checkpoint  R / Back        Title  Esc / Start        Pick a level  1-9, 0",
+                11, Cream, FontStyles.Normal, 54);
+            block.alignment = TextAlignmentOptions.Center;
+            controlsBlock = block.gameObject;
+            controlsBlock.SetActive(false);
+            Label(v, "Menus: arrows / WASD / stick, Enter / Space / (A) to choose", 10, Dim, FontStyles.Italic, 16);
+        }
+
+        // Explicit navigation so the stick/arrows move predictably: Start, then the 5-wide level grid, then Controls.
+        void WireTitleNavigation(List<UnityEngine.UI.Button> levels, UnityEngine.UI.Button controls)
+        {
+            const int cols = 5;
+            int rows = (levels.Count + cols - 1) / cols;
+            UnityEngine.UI.Selectable At(int r, int c) => levels[Mathf.Min(levels.Count - 1, r * cols + Mathf.Clamp(c, 0, cols - 1))];
+            for (int i = 0; i < levels.Count; i++)
+            {
+                int r = i / cols, c = i % cols;
+                var nav = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, wrapAround = false };
+                nav.selectOnUp = r == 0 ? startButton : At(r - 1, c);
+                nav.selectOnDown = r == rows - 1 ? controls : At(r + 1, c);
+                nav.selectOnLeft = c > 0 ? levels[i - 1] : null;
+                nav.selectOnRight = c < cols - 1 && i + 1 < levels.Count ? levels[i + 1] : null;
+                levels[i].navigation = nav;
+            }
+            startButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnDown = levels[0], selectOnUp = controls };
+            controls.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = At(rows - 1, 0), selectOnDown = startButton };
+        }
+
+        void BuildCleared()
+        {
+            clearedPanel = new GameObject("LevelComplete", typeof(RectTransform));
+            var cp = (RectTransform)clearedPanel.transform; cp.SetParent(root, false); Stretch(cp);
+            var panel = Img("Panel", cp, PanelBg).rectTransform;
+            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(380, 270));
+            var v = Vertical(panel, 6, new RectOffset(24, 24, 16, 16));
+            Label(v, "CLEARED", 40, Green, FontStyles.Bold, 46).characterSpacing = 10;
+            clearedName = Label(v, "", 15, Dim, FontStyles.Normal, 22);
+            clearedStats = Label(v, "", 15, Cream, FontStyles.Normal, 96);
+            clearedStats.alignment = TextAlignmentOptions.Center;
+            nextButton = MakeButton(v, "Next level", 17, 32, () => Next?.Invoke());
+            nextLabel = nextButton.GetComponentInChildren<TextMeshProUGUI>();
+            var title = MakeButton(v, "Title", 14, 26, () => Title?.Invoke());
+            nextButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnDown = title, selectOnUp = title };
+            title.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = nextButton, selectOnDown = nextButton };
+            clearedPanel.SetActive(false);
+        }
+
+        void BuildEnd()
+        {
+            endPanel = new GameObject("ToBeContinued", typeof(RectTransform));
+            var ep = (RectTransform)endPanel.transform; ep.SetParent(root, false); Stretch(ep);
+            Stretch(Img("Black", ep, new Color(0, 0, 0, 0.94f)).rectTransform);
+            var v = Vertical(ep, 10, new RectOffset(0, 0, 170, 0));
+            Label(v, "TO BE CONTINUED", 46, Amber, FontStyles.Bold, 56).characterSpacing = 14;
+            Label(v, "End of Act 1", 16, Dim, FontStyles.Normal, 24);
+            var holder = new GameObject("ButtonRow", typeof(RectTransform)).GetComponent<RectTransform>();
+            holder.SetParent(v, false); Layout(holder.gameObject, 40);
+            var hl = holder.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            hl.childAlignment = TextAnchor.MiddleCenter; hl.childControlWidth = false; hl.childForceExpandWidth = false;
+            endButton = MakeButton(holder, "Back to title", 16, 34, () => Title?.Invoke());
+            ((RectTransform)endButton.transform).sizeDelta = new Vector2(220, 34);
+            endPanel.SetActive(false);
+        }
+
+        void BuildHud()
+        {
+            hud = new GameObject("HUD", typeof(RectTransform));
+            var h = (RectTransform)hud.transform; h.SetParent(root, false); Stretch(h);
+
+            levelName = Label(h, "", 15, Cream, FontStyles.Normal, 22);
+            Corner(levelName.rectTransform, new Vector2(0, 1), new Vector2(16, -10), new Vector2(520, 22));
+            levelName.alignment = TextAlignmentOptions.TopLeft;
+
+            walletGroup = new GameObject("Wallet", typeof(RectTransform)).GetComponent<RectTransform>();
+            walletGroup.SetParent(h, false);
+            Corner(walletGroup, new Vector2(0, 1), new Vector2(16, -34), new Vector2(160, 24));
+            var icon = Img("OrbIcon", walletGroup, new Color(0.5f, 0.9f, 1f));
+            icon.sprite = HexSprite();
+            Corner(icon.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0), new Vector2(18, 16));
+            icon.rectTransform.pivot = new Vector2(0, 0.5f);
+            wallet = Label(walletGroup, "0", 18, Cream, FontStyles.Bold, 24);
+            Corner(wallet.rectTransform, new Vector2(0, 0.5f), new Vector2(26, 0), new Vector2(120, 24));
+            wallet.rectTransform.pivot = new Vector2(0, 0.5f);
+            wallet.alignment = TextAlignmentOptions.Left;
+
+            jumpOffline = Label(h, "Jump: offline", 13, Red, FontStyles.Normal, 20);
+            Corner(jumpOffline.rectTransform, new Vector2(0, 1), new Vector2(16, -60), new Vector2(200, 20));
+            jumpOffline.alignment = TextAlignmentOptions.TopLeft;
+
+            walletNote = Label(h, "", 12, Amber, FontStyles.Italic, 18);
+            Corner(walletNote.rectTransform, new Vector2(0, 1), new Vector2(16, -80), new Vector2(360, 18));
+            walletNote.alignment = TextAlignmentOptions.TopLeft;
+
+            bannerBig = Label(h, "", 30, Amber, FontStyles.Bold, 40);
+            Corner(bannerBig.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -120), new Vector2(900, 40));
+            bannerBig.characterSpacing = 6;
+            bannerSmall = Label(h, "", 14, Cream, FontStyles.Normal, 22);
+            Corner(bannerSmall.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -160), new Vector2(900, 22));
+
+            // height meter for shafts (right edge)
+            meter = Img("HeightMeter", h, new Color(1, 1, 1, 0.22f)).rectTransform;
+            meter.anchorMin = new Vector2(1, 0); meter.anchorMax = new Vector2(1, 1);
+            meter.pivot = new Vector2(0.5f, 0.5f);
+            meter.offsetMin = new Vector2(-24, 70); meter.offsetMax = new Vector2(-20, -90);
+            meterMarker = Img("You", meter, new Color(1f, 0.6f, 0.25f)).rectTransform;
+            meterMarker.sizeDelta = new Vector2(11, 11);
+            meterMarker.anchorMin = meterMarker.anchorMax = new Vector2(0.5f, 0);
+            var goal = Img("Exit", meter, Green).rectTransform;
+            goal.anchorMin = goal.anchorMax = new Vector2(0.5f, 1); goal.sizeDelta = new Vector2(15, 4);
+            meter.gameObject.SetActive(false);
+        }
+
+        // ---------------- public API ----------------
+        public void ShowTitle()
+        {
+            titlePanel.SetActive(true); clearedPanel.SetActive(false); endPanel.SetActive(false);
+            hud.SetActive(false);
+            Select(startButton);
+        }
+
+        public void ShowGame()
+        {
+            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false);
+            hud.SetActive(true);
+            EventSystem.current?.SetSelectedGameObject(null);
+        }
+
+        public void ShowCleared(string levelTitle, float time, int collected, int total, int carried, int falls, bool last)
+        {
+            clearedName.text = levelTitle;
+            clearedStats.text = $"Time  <b>{time:0.00} s</b>\nOrbs collected  <b>{collected} / {total}</b>\nOrbs carried  <b>{carried}</b>\nFalls  <b>{falls}</b>";
+            nextLabel.text = last ? "Continue" : "Next level";
+            clearedPanel.SetActive(true);
+            Select(nextButton);
+        }
+
+        public void ShowToBeContinued()
+        {
+            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(true);
+            hud.SetActive(false);
+            Select(endButton);
+        }
+
+        public void SetLevel(string title, bool vertical, IReadOnlyList<float> checkpointFractions)
+        {
+            levelName.text = title;
+            meter.gameObject.SetActive(vertical);
+            foreach (var t in meterTicks) Destroy(t.gameObject);
+            meterTicks.Clear();
+            if (!vertical) return;
+            foreach (var f in checkpointFractions)
+            {
+                var tick = Img("Checkpoint", meter, new Color(1, 1, 1, 0.4f));
+                tick.rectTransform.anchorMin = tick.rectTransform.anchorMax = new Vector2(0.5f, f);
+                tick.rectTransform.sizeDelta = new Vector2(14, 3);
+                meterTicks.Add(tick);
+            }
+        }
+
+        public void UpdateHud(int orbs, bool jumpOff, float heightFraction, IReadOnlyList<bool> checkpointsActive)
+        {
+            wallet.text = orbs.ToString();
+            jumpOffline.gameObject.SetActive(jumpOff);
+            if (meter.gameObject.activeSelf)
+            {
+                meterMarker.anchorMin = meterMarker.anchorMax = new Vector2(0.5f, Mathf.Clamp01(heightFraction));
+                for (int i = 0; i < meterTicks.Count && i < checkpointsActive.Count; i++)
+                    meterTicks[i].color = checkpointsActive[i] ? Amber : new Color(1, 1, 1, 0.4f);
+            }
+        }
+
+        public void PulseWallet() => walletPulse = 0.35f;
+
+        public void Banner(string big, string small, float seconds, Color? color = null)
+        {
+            bannerBig.text = big; bannerSmall.text = small ?? "";
+            bannerBig.color = color ?? Amber;
+            bannerTime = seconds;
+        }
+
+        public void WalletNote(string text, float seconds) { walletNote.text = text; noteTime = seconds; }
+
+        public float Fade { set => fadeImage.color = new Color(0, 0, 0, Mathf.Clamp01(value)); }
+
+        // ---------------- per frame ----------------
+        void Update()
+        {
+            if (reenableModule) { module.enabled = true; reenableModule = false; }
+
+            // The first press that wakes a controller is ignored so it can't pick a menu item (spec section 3).
+            var pad = Gamepad.current;
+            if (pad != null && !padAwake && MenuOpen && AnyPadButton(pad))
+            {
+                padAwake = true;
+                module.enabled = false; reenableModule = true;
+                if (!EventSystem.current.currentSelectedGameObject) SelectFirstVisible();
+                return;
+            }
+            if (pad != null && AnyPadButton(pad)) padAwake = true;
+
+            // keep something highlighted while a menu is up (a background click or focus change can clear it)
+            if (MenuOpen && EventSystem.current && !EventSystem.current.currentSelectedGameObject) SelectFirstVisible();
+
+            // Space also activates the highlighted button (Enter and pad A come from the input module).
+            bool space = false;
+            foreach (var d in InputSystem.devices) // any keyboard, not just the last used
+                if (d is Keyboard k) space |= k.spaceKey.wasPressedThisFrame;
+            if (MenuOpen)
+            {
+                if (space && EventSystem.current.currentSelectedGameObject)
+                    ExecuteEvents.Execute(EventSystem.current.currentSelectedGameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
+            }
+
+            float dt = Time.deltaTime; // capped by Unity, so a stalled frame can't skip a whole banner
+            walletPulse = Mathf.Max(0, walletPulse - dt);
+            walletGroup.localScale = Vector3.one * (1 + walletPulse * 0.8f);
+            bannerTime = Mathf.Max(0, bannerTime - dt);
+            float a = Mathf.Clamp01(bannerTime / 0.4f);
+            bannerBig.alpha = a; bannerSmall.alpha = a;
+            noteTime = Mathf.Max(0, noteTime - dt);
+            walletNote.alpha = Mathf.Clamp01(noteTime / 0.4f);
+        }
+
+        static bool AnyPadButton(Gamepad pad) =>
+            pad.buttonSouth.wasPressedThisFrame || pad.buttonEast.wasPressedThisFrame || pad.buttonWest.wasPressedThisFrame ||
+            pad.buttonNorth.wasPressedThisFrame || pad.startButton.wasPressedThisFrame || pad.dpad.up.wasPressedThisFrame ||
+            pad.dpad.down.wasPressedThisFrame || pad.dpad.left.wasPressedThisFrame || pad.dpad.right.wasPressedThisFrame;
+
+        void ToggleControls()
+        {
+            bool open = !controlsBlock.activeSelf;
+            controlsBlock.SetActive(open);
+            controlsToggleLabel.text = open ? "Controls  ▲" : "Controls  ▼";
+        }
+
+        void Select(UnityEngine.UI.Selectable s)
+        {
+            if (!s) return;
+            EventSystem.current?.SetSelectedGameObject(null);
+            EventSystem.current?.SetSelectedGameObject(s.gameObject);
+        }
+
+        void SelectFirstVisible()
+        {
+            if (titlePanel.activeSelf) Select(startButton);
+            else if (clearedPanel.activeSelf) Select(nextButton);
+            else if (endPanel.activeSelf) Select(endButton);
+        }
+
+        // ---------------- helpers ----------------
+        static UnityEngine.UI.Image Img(string name, Transform parent, Color c)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(UnityEngine.UI.Image));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<UnityEngine.UI.Image>();
+            img.color = c; img.raycastTarget = false;
+            return img;
+        }
+
+        static void Stretch(RectTransform rt) { rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero; }
+
+        static void Anchor(RectTransform rt, Vector2 at, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = rt.pivot = at; rt.anchoredPosition = Vector2.zero; rt.sizeDelta = size;
+        }
+
+        static void Corner(RectTransform rt, Vector2 at, Vector2 offset, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = rt.pivot = at; rt.anchoredPosition = offset; rt.sizeDelta = size;
+        }
+
+        static RectTransform Vertical(RectTransform parent, float spacing, RectOffset padding)
+        {
+            var go = new GameObject("Content", typeof(RectTransform));
+            var rt = (RectTransform)go.transform; rt.SetParent(parent, false); Stretch(rt);
+            var vl = go.AddComponent<UnityEngine.UI.VerticalLayoutGroup>();
+            vl.spacing = spacing; vl.padding = padding; vl.childAlignment = TextAnchor.UpperCenter;
+            vl.childControlWidth = true; vl.childControlHeight = true; vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
+            return rt;
+        }
+
+        static void Layout(GameObject go, float height)
+        {
+            var le = go.GetComponent<UnityEngine.UI.LayoutElement>() ?? go.AddComponent<UnityEngine.UI.LayoutElement>();
+            le.preferredHeight = height; le.minHeight = height;
+        }
+
+        static void Spacer(Transform parent, float h)
+        {
+            var go = new GameObject("Spacer", typeof(RectTransform)); go.transform.SetParent(parent, false); Layout(go, h);
+        }
+
+        static TextMeshProUGUI Label(Transform parent, string text, float size, Color color, FontStyles style, float height)
+        {
+            var go = new GameObject("Label", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            t.text = text; t.fontSize = size; t.color = color; t.fontStyle = style;
+            t.alignment = TextAlignmentOptions.Center; t.raycastTarget = false;
+            t.textWrappingMode = TextWrappingModes.Normal;
+            Layout(go, height);
+            return t;
+        }
+
+        static UnityEngine.UI.Button MakeButton(Transform parent, string text, float size, float height, Action onClick)
+        {
+            var bg = Img("Button", parent, Color.white);
+            bg.raycastTarget = true;
+            var b = bg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            var colors = b.colors;
+            colors.normalColor = ButtonBg; colors.highlightedColor = ButtonHot; colors.selectedColor = ButtonHot;
+            colors.pressedColor = new Color(0.75f, 0.5f, 0.18f); colors.disabledColor = new Color(0.1f, 0.1f, 0.1f, 0.6f);
+            colors.fadeDuration = 0.06f;
+            b.colors = colors;
+            if (onClick != null) b.onClick.AddListener(() => onClick());
+            Layout(bg.gameObject, height);
+            var label = Label(bg.transform, text, size, Cream, FontStyles.Normal, height);
+            Stretch(label.rectTransform);
+            return b;
+        }
+
+        static Sprite hexSprite;
+        static Sprite HexSprite()
+        {
+            if (hexSprite) return hexSprite;
+            const int n = 64;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    // flat-top hexagon with a soft edge
+                    float u = (x + 0.5f) / n * 2 - 1, v = (y + 0.5f) / n * 2 - 1;
+                    float ax = Mathf.Abs(u), ay = Mathf.Abs(v) * 1.1547f;
+                    float d = Mathf.Max(ay, (ax + ay * 0.5f));
+                    float a = Mathf.Clamp01((0.95f - d) * 20);
+                    float core = d < 0.55f ? 1 : 0.75f;
+                    px[y * n + x] = new Color(core, core, core, a);
+                }
+            tex.SetPixels(px); tex.Apply();
+            return hexSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+        }
+    }
+}
