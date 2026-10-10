@@ -251,8 +251,10 @@ objects.append(b.done())
 # ---------------- charging bay alcove ----------------
 b = Builder("BayFrame")
 b.box((0.4, 0.45, 0.34), (0.8, 0.04, 0.68), DARK)          # back wall of the alcove
-b.box((-0.03, 0, 0.36), (0.06, 1.0, 0.72), STEEL)          # side pillars
-b.box((0.83, 0, 0.36), (0.06, 1.0, 0.72), STEEL)
+# slim posts at the front corners only: full-depth side walls showed their outer face as a big grey slab
+for x in (-0.03, 0.83):
+    b.box((x, -0.43, 0.36), (0.06, 0.1, 0.72), STEEL)
+    b.box((x, 0.43, 0.36), (0.06, 0.1, 0.72), STEEL)
 b.box((0.4, 0, 0.71), (0.92, 1.0, 0.06), STEEL)            # lintel
 b.box((0.4, -0.45, 0.67), (0.7, 0.03, 0.02), BAY_GLOW)     # light strip under the lintel
 for x in (0.15, 0.4, 0.65):                                 # charging contacts in the back wall

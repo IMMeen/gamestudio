@@ -43,7 +43,7 @@ namespace Rivet.Game
         RectTransform root;
         GameObject titlePanel, clearedPanel, endPanel, hud, controlsBlock;
         TextMeshProUGUI controlsToggleLabel;
-        UnityEngine.UI.Button startButton, nextButton, endButton;
+        UnityEngine.UI.Button startButton, nextButton, endButton, quitButton;
         TextMeshProUGUI clearedName, clearedStats, nextLabel;
         TextMeshProUGUI levelName, wallet, jumpOffline, bannerBig, bannerSmall, walletNote;
         RectTransform walletGroup;
@@ -156,10 +156,12 @@ namespace Rivet.Game
             // Custom levels (once any exist) and the hidden Edit button (Shift + I + O)
             var extras = new GameObject("Extras", typeof(RectTransform)).GetComponent<RectTransform>();
             extras.SetParent(v, false); Layout(extras.gameObject, 26);
+            extras.GetComponent<UnityEngine.UI.LayoutElement>().flexibleHeight = 0; // keep the row button-high
             var eh = extras.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             eh.spacing = 6; eh.childControlWidth = true; eh.childControlHeight = true; eh.childForceExpandWidth = true;
             customButton = MakeButton(extras, "Custom levels", 14, 26, () => CustomLevels?.Invoke());
             editButton = MakeButton(extras, "Edit", 14, 26, () => EditMode?.Invoke());
+            quitButton = MakeButton(extras, "Quit", 14, 26, QuitGame);
             customButton.gameObject.SetActive(false); editButton.gameObject.SetActive(false);
             WireTitleNavigation(levelButtons, toggle);
             controlsToggleLabel = toggle.GetComponentInChildren<TextMeshProUGUI>();
@@ -199,13 +201,28 @@ namespace Rivet.Game
             }
             UnityEngine.UI.Navigation Nav(UnityEngine.UI.Selectable up, UnityEngine.UI.Selectable down) =>
                 new() { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
-            startButton.navigation = Nav(controls, challengeButton);
+            startButton.navigation = Nav(quitButton, challengeButton);
             challengeButton.navigation = Nav(startButton, roof ? rooftopButton : levels[0]);
             rooftopButton.navigation = Nav(challengeButton, levels[0]);
-            var below = customButton && customButton.gameObject.activeSelf ? customButton : editButton && editButton.gameObject.activeSelf ? editButton : null;
-            controls.navigation = Nav(At(rows - 1, 0), below ? below : startButton);
-            if (customButton) customButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = controls, selectOnDown = startButton, selectOnRight = editButton.gameObject.activeSelf ? editButton : null };
-            if (editButton) editButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = controls, selectOnDown = startButton, selectOnLeft = customButton.gameObject.activeSelf ? customButton : null };
+            // the bottom row: Custom levels and Edit (once unlocked), then Quit; down from any of them wraps to Start
+            var row = new List<UnityEngine.UI.Selectable>();
+            foreach (var b in new[] { customButton, editButton, quitButton }) if (b && b.gameObject.activeSelf) row.Add(b);
+            controls.navigation = Nav(At(rows - 1, 0), row[0]);
+            for (int i = 0; i < row.Count; i++)
+                row[i].navigation = new UnityEngine.UI.Navigation
+                {
+                    mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = controls, selectOnDown = startButton,
+                    selectOnLeft = i > 0 ? row[i - 1] : null, selectOnRight = i < row.Count - 1 ? row[i + 1] : null,
+                };
+        }
+
+        static void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         public void SetEditUnlocked(bool on)

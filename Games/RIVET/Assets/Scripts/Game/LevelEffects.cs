@@ -18,6 +18,7 @@ namespace Rivet.Game
         Cubby bay; Color bayColor;
         float bayActive;                  // eases the bay field up and down
         Vector2 exitPos;
+        GameObject beam; Material beamMat; // teleport-out beam
 
         public static LevelEffects Build(LevelDef def, Transform parent, Color bayColor)
         {
@@ -113,7 +114,7 @@ namespace Rivet.Game
         public void UpdateBay(bool inside, bool charging, bool used, Vector3 rivetWorld)
         {
             if (bay == null) return;
-            float target = charging ? 1f : inside ? 0.7f : used ? 0.05f : 0.15f;
+            float target = charging ? 1f : inside ? 0.7f : 0f; // the field only switches on once Rivet is in the bay
             bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * 3);
             float shimmer = 0.85f + 0.15f * Mathf.Sin(Time.time * 11) + 0.08f * Mathf.Sin(Time.time * 29);
             bayFieldMat.SetColor("_BaseColor", new Color(bayColor.r, bayColor.g, bayColor.b, 0.42f * bayActive * shimmer));
@@ -163,6 +164,57 @@ namespace Rivet.Game
             exitFieldMat.SetColor("_BaseColor", new Color(color.r, color.g, color.b, 0.5f * shimmer));
             exitFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.1f, Time.time * -0.45f));
             var m = exitSparkle.main; m.startColor = Color.Lerp(color, Color.white, 0.35f);
+        }
+
+        // ---------------- teleport out ----------------
+        // k runs 0..1 over the exit sequence; Rivet blinks out at 0.5. Before that, energy spirals in and a beam of light
+        // gathers over it; at the pop a flash and a ring of sparks burst out and motes stream up the beam as it fades.
+        public void UpdateTeleport(bool active, float k, Vector3 rivetWorld)
+        {
+            if (!active) { if (beam) beam.SetActive(false); return; }
+            var green = new Color(0.45f, 1f, 0.6f);
+            if (!beam)
+            {
+                beam = Quad("Teleport Beam", Vector3.zero, new Vector2(0.5f, 3f));
+                beamMat = Additive(); beamMat.SetTexture("_BaseMap", Streaks());
+                beam.GetComponent<Renderer>().sharedMaterial = beamMat;
+            }
+            beam.SetActive(true);
+            beam.transform.position = rivetWorld + new Vector3(0, 0.9f, -0.35f);
+            float width = k < 0.5f ? Mathf.Lerp(0.05f, 0.45f, k * 2) : Mathf.Lerp(0.45f, 0f, (k - 0.5f) * 2);
+            beam.transform.localScale = new Vector3(width, 3f, 1);
+            float a = k < 0.5f ? k * 2 : 1 - (k - 0.5f) * 2;
+            beamMat.SetColor("_BaseColor", new Color(green.r, green.g, green.b, 0.7f * a));
+            beamMat.SetTextureOffset("_BaseMap", new Vector2(0, Time.time * -2.5f));
+
+            if (k < 0.5f)
+            {
+                // sparks drawn in from a ring around Rivet
+                for (int i = 0; i < 3; i++)
+                {
+                    var off = (Vector3)(Random.insideUnitCircle.normalized * Random.Range(0.45f, 0.8f));
+                    Burst(rivetWorld + off, 1, Color.Lerp(green, Color.white, 0.3f), 0, 0, 0.25f, 0.4f, 0.02f, 0.045f, toward: rivetWorld);
+                }
+            }
+            else if (Random.value < 0.6f)
+            {
+                // motes rising up the fading beam
+                var p = new ParticleSystem.EmitParams
+                {
+                    position = rivetWorld + new Vector3(Random.Range(-0.15f, 0.15f), Random.Range(0f, 0.4f), -0.3f),
+                    velocity = new Vector3(0, Random.Range(1.5f, 3f), 0), startColor = Color.Lerp(green, Color.white, Random.value * 0.5f),
+                    startSize = Random.Range(0.02f, 0.05f), startLifetime = Random.Range(0.4f, 0.8f),
+                };
+                sparks.Emit(p, 1);
+            }
+        }
+
+        public void TeleportPop(Vector3 world)
+        {
+            var green = new Color(0.45f, 1f, 0.6f);
+            Burst(world, 60, green, 1.2f, 3.2f, 0.3f, 0.7f, 0.025f, 0.06f);
+            sparks.Emit(new ParticleSystem.EmitParams { position = world + new Vector3(0, 0, -0.3f), startColor = Color.white, startSize = 1.6f, startLifetime = 0.2f, velocity = Vector3.zero }, 1);
+            sparks.Emit(new ParticleSystem.EmitParams { position = world + new Vector3(0, 0, -0.25f), startColor = green, startSize = 0.9f, startLifetime = 0.45f, velocity = Vector3.zero }, 1);
         }
 
         // ---------------- helpers ----------------

@@ -818,6 +818,7 @@ namespace Rivet.Game
                     case SimEvent.HardLand: shake = 6; break;
                     case SimEvent.CatwalkCollapse: shake = 5; break;
                     case SimEvent.ExitStart: shake = 5; break;
+                    case SimEvent.ExitPop: shake = 4; if (fx) fx.TeleportPop(RivetSpace.ToWorld(sim.x, sim.y)); break;
                     case SimEvent.SkillUnlocked:
                         shake = 4; RevealAfterChargingSigns();
                         var (title, how) = sim.skillName switch
@@ -915,6 +916,10 @@ namespace Rivet.Game
             float x = Mathf.Lerp(prevX, sim.x, t), y = Mathf.Lerp(prevY, sim.y, t);
             rivetRoot.gameObject.SetActive(!sim.gone);
             rivetRoot.localPosition = RivetSpace.ToWorld(x, y);
+            // teleporting out: Rivet shrinks into the beam, then blinks out at the halfway pop
+            float tk = sim.exiting > 0 ? 1 - sim.exiting / RivetSim.EXIT_T : 0;
+            rivetRoot.localScale = Vector3.one * (tk <= 0 ? 1 : tk < 0.5f ? Mathf.Lerp(1f, 0.6f, tk * 2) : 0.0001f);
+            if (fx) fx.UpdateTeleport(sim.exiting > 0, tk, RivetSpace.ToWorld(x, y));
             float sq = sim.squash * 0.18f;
             rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);
             rivetBody.localRotation = Quaternion.Euler(0, 0, -sim.angle * Mathf.Rad2Deg);
