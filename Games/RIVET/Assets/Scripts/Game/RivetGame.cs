@@ -67,7 +67,18 @@ namespace Rivet.Game
             MakeMaterials();
             RivetUI.SetFonts(displayFont, bodyFont);
             ui = RivetUI.Create(transform, Levels.Count, i => Levels.Get(i).name);
+            records = new ChallengeRecords();
+            cui = ChallengeScreens.Create(transform);
+            cui.Audio = audioFx;
+            cui.Pick += StartChallenge;
+            cui.Back += GoTitle;
+            cui.Retry += () => StartChallenge(challengeIndex);
+            cui.ToList += ShowChallengeList;
+            cui.ToTitle += GoTitle;
+            cui.InitialsSaved += s => { records.AddToBoard(sim.level.id, s, pendingTime); cui.ShowBoard(records.Board(sim.level.id), s, pendingTime); };
+            cui.InitialsSkipped += () => cui.ShowBoard(records.Board(sim.level.id), null, 0);
             ui.StartGame += NewGame;
+            ui.ChallengeMode += ShowChallengeList;
             ui.MuteClicked += ToggleMute;
             ui.SetMuted(audioFx.Muted);
             ui.Rooftop += () => PlayCutscene(Cutscenes.Scene.Rooftop, GoTitle);
@@ -80,7 +91,8 @@ namespace Rivet.Game
         // Title screen: Level 1 sits behind the menu as a backdrop, not simulated.
         void GoTitle()
         {
-            if (sim != null) SaveWallet(sim.wallet);
+            SaveWalletIfPlaying();
+            cui?.HideAll();
             LoadLevel(0, SavedWallet());
             state = State.Title;
             ui.SetRooftopAvailable(PlayerPrefs.GetInt(RooftopKey, 0) == 1);
@@ -145,15 +157,28 @@ namespace Rivet.Game
 
         void LoadLevel(int i, int wallet)
         {
+            var def = Levels.Get(i);
+            var (magnet, dbl) = Levels.PowersBefore(i);
+            levelIndex = i; challengeIndex = -1;
+            BuildWorld(def, new RivetSim(def, wallet, magnet, dbl), $"Level {i + 1}: {def.name}");
+        }
+
+        void LoadChallenge(int c)
+        {
+            var def = Challenges.Get(c);
+            challengeIndex = c;
+            BuildWorld(def, Challenges.NewSim(def), $"Time Trial: {def.name}");
+        }
+
+        void BuildWorld(LevelDef def, RivetSim newSim, string title)
+        {
             if (levelRoot) Destroy(levelRoot);
             orbObjs.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear(); chainObjs.Clear();
             levelDone = false;
-            levelIndex = i;
             fade = 1;
+            ghost = null; ghostSamples = null;
 
-            var def = Levels.Get(i);
-            var (magnet, dbl) = Levels.PowersBefore(i);
-            sim = new RivetSim(def, wallet, magnet, dbl);
+            sim = newSim;
             prevX = sim.x; prevY = sim.y;
 
             levelRoot = new GameObject("Level");
@@ -167,8 +192,59 @@ namespace Rivet.Game
 
             var ticks = new List<float>();
             foreach (var c in sim.checkpoints) ticks.Add(HeightFraction(c.pos.y));
-            ui?.SetLevel($"Level {i + 1}: {def.name}", def.vertical, ticks);
+            ui?.SetLevel(title, def.vertical, ticks);
+            ui?.ShowWallet(!def.challenge);
         }
+
+        // ---------------- challenge mode ----------------
+        int challengeIndex = -1;
+        ChallengeRecords records;
+        ChallengeScreens cui;
+        GhostRunner ghost;
+        List<float> ghostSamples;
+        float ghostNext;
+        bool IsChallenge => challengeIndex >= 0;
+
+        void ShowChallengeList()
+        {
+            SaveWalletIfPlaying();
+            if (!IsChallenge && sim == null) LoadLevel(0, SavedWallet());
+            state = State.Title;
+            ui.HideAll();
+            var list = new List<ChallengeScreens.ListEntry>();
+            for (int c = 0; c < Challenges.Count; c++)
+            {
+                var d = Challenges.Get(c);
+                list.Add(new ChallengeScreens.ListEntry { name = d.name, blurb = d.blurb, best = records.Best(d.id), ghostReady = records.GhostFor(d.id) != null });
+            }
+            cui.ShowList(list);
+        }
+
+        void SaveWalletIfPlaying() { if (sim != null && !IsChallenge) SaveWallet(sim.wallet); }
+
+        // Every attempt starts with a 3-2-1 countdown; Rivet is frozen and the clock reads 00:00.00 until "Go!".
+        void StartChallenge(int c)
+        {
+            LoadChallenge(c);
+            state = State.Playing;
+            ui.ShowGame();
+            var id = sim.level.id;
+            cui.StartRun(records.Best(id));
+            var g = records.GhostFor(id);
+            if (g != null) ghost = GhostRunner.Create(levelRoot.transform, g, sim.chains, rivetModel);
+            ghostSamples = new List<float>(); ghostNext = 0;
+        }
+
+        void ChallengeDone()
+        {
+            state = State.Cleared;
+            var id = sim.level.id; float t = sim.runTime;
+            var (best, prev) = records.Finish(id, t, ghostSamples);
+            cui.ShowResults(sim.level.name, t, best, prev, sim.deaths, records.Board(id), records.Qualifies(id, t), records.LastInitials);
+            pendingTime = t;
+        }
+
+        float pendingTime;
 
         // Shaft progress from the floor (y 460) to the exit.
         float HeightFraction(float y) => Mathf.Clamp01((460 - y) / (460 - sim.level.exit.y));
@@ -593,6 +669,17 @@ namespace Rivet.Game
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }
             if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame)) { GoTitle(); return; }
             if ((kb != null && kb.rKey.wasPressedThisFrame) || (pad != null && pad.selectButton.wasPressedThisFrame)) { sim.Restart(); fade = 1; }
+            // challenge countdown: Rivet stays frozen until "Go!"; holding a direction is fine, early jumps are discarded
+            if (IsChallenge && !cui.TickCountdown(Time.deltaTime))
+            {
+                acc = 0;
+                ui.UpdateHud(sim.wallet, !sim.canJump, HeightFraction(sim.y), new List<bool>());
+                UpdateCamera(Time.deltaTime);
+                UpdateVisuals();
+                ghost?.Show(0);
+                return;
+            }
+
             if (jumpKeyDown) sim.PressJump(JumpSource.Key);
             if (upKeyDown) sim.PressJump(JumpSource.Up);
             if (padADown) sim.PressJump(JumpSource.PadA);
@@ -610,7 +697,14 @@ namespace Rivet.Game
                 prevX = sim.x; prevY = sim.y;
                 sim.Step(RivetSim.STEP, inp);
                 acc -= RivetSim.STEP;
+                // ghost recording, 30 times a second of run time, until Rivet touches the portal
+                if (IsChallenge && ghostSamples != null && sim.exiting <= 0 && sim.runTime >= ghostNext)
+                {
+                    GhostRunner.Record(ghostSamples, sim);
+                    ghostNext += 1f / ChallengeRecords.GhostHz;
+                }
             }
+            if (IsChallenge) { cui.SetClock(sim.runTime); ghost?.Show(sim.runTime); }
             HandleEvents();
             UpdateCamera(Time.deltaTime);
             UpdateVisuals();
@@ -648,6 +742,9 @@ namespace Rivet.Game
                     case SimEvent.NotEnoughOrbs: ui.Banner("NOT ENOUGH ORBS", $"{sim.wallet} / {sim.level.cubby.cost}", 2.5f, new Color(1f, 0.38f, 0.32f)); break;
                     case SimEvent.Orb: ui.PulseWallet(); break;
                     case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
+                    case SimEvent.LevelDone when IsChallenge:
+                        levelDone = true; ChallengeDone();
+                        break;
                     case SimEvent.LevelDone:
                         levelDone = true; state = State.Cleared; SaveWallet(sim.wallet);
                         int got = sim.orbs.FindAll(o => o.got).Count;

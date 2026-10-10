@@ -26,7 +26,7 @@ namespace Rivet.Game
         static readonly Color Green = new(0.45f, 1f, 0.6f);
         static readonly Color Red = new(1f, 0.38f, 0.32f);
 
-        public event Action StartGame, Next, Title, Rooftop, MuteClicked;
+        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode;
         TextMeshProUGUI soundLabel;
 
         internal static TMP_FontAsset DisplayFont, BodyFont;
@@ -126,8 +126,7 @@ namespace Rivet.Game
             Label(v, "ACT 1: THE ABANDONED WAREHOUSE", 15, Dim, FontStyles.Normal, 22).characterSpacing = 6;
             Spacer(v, 6);
             startButton = MakeButton(v, "Start the game", 18, 34, () => StartGame?.Invoke());
-            var challenge = MakeButton(v, "Challenge mode  (coming soon)", 15, 28, null);
-            challenge.interactable = false;
+            challengeButton = MakeButton(v, "Challenge mode", 15, 28, () => ChallengeMode?.Invoke());
             // appears once the rooftop scene has been seen (spec section 8)
             rooftopButton = MakeButton(v, "Rooftop scene", 15, 28, () => Rooftop?.Invoke());
             rooftopButton.gameObject.SetActive(false);
@@ -182,18 +181,24 @@ namespace Rivet.Game
                 nav.selectOnRight = c < cols - 1 && i + 1 < levels.Count ? levels[i + 1] : null;
                 levels[i].navigation = nav;
             }
+            // vertical chain above the grid: Start, Challenge mode, then Rooftop scene when it's unlocked
             bool roof = rooftopButton.gameObject.activeSelf;
-            UnityEngine.UI.Selectable aboveGrid = roof ? rooftopButton : startButton;
+            UnityEngine.UI.Selectable aboveGrid = roof ? rooftopButton : challengeButton;
             for (int c = 0; c < cols && c < levels.Count; c++)
             {
                 var nav = levels[c].navigation; nav.selectOnUp = aboveGrid; levels[c].navigation = nav;
             }
-            startButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnDown = aboveGrid == startButton ? levels[0] : rooftopButton, selectOnUp = controls };
-            rooftopButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = startButton, selectOnDown = levels[0] };
+            UnityEngine.UI.Navigation Nav(UnityEngine.UI.Selectable up, UnityEngine.UI.Selectable down) =>
+                new() { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
+            startButton.navigation = Nav(controls, challengeButton);
+            challengeButton.navigation = Nav(startButton, roof ? rooftopButton : levels[0]);
+            rooftopButton.navigation = Nav(challengeButton, levels[0]);
             controls.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = At(rows - 1, 0), selectOnDown = startButton };
         }
 
-        List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton;
+        List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton, challengeButton;
+
+        public void ShowWallet(bool show) => walletGroup.gameObject.SetActive(show);
 
         public void SetRooftopAvailable(bool available)
         {

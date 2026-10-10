@@ -31,6 +31,12 @@ namespace Rivet.Sim
         public List<ChainDef> chains = new();
         public float camMin = -40;                // camera ceiling; acid levels raise it to keep the acid in view
         public bool vertical;                     // shaft levels: climbed from the floor (y 460) up to the roof
+
+        // Challenge courses (spec section 9): fixed starting powers, no orbs, their own records keyed by id.
+        public string id;                         // record key; changes whenever a course layout changes
+        public string blurb;
+        public bool challenge;
+        public bool powerJump = true, powerMagnet, powerDouble;
     }
 
     // Chain hanging from an anchor at (x, ay), length len, ending in a weighted hook.
