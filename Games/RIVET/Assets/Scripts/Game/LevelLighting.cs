@@ -7,8 +7,9 @@ using UnityEngine.Rendering.Universal;
 namespace Rivet.Game
 {
     // The warehouse is dark (spec section 10): near-black ambient, and every light comes from a source in the
-    // level - skylight beams, hanging lamps, acid, Rivet's own core. Bloom stands in for the prototype's
-    // additive glow pass, plus a vignette. Built per level under the level root.
+    // level - skylight beams, hanging lamps, acid, Rivet's own core. Skylights and lamps cast soft shadows (at most
+    // MaxShadowed per level, skylights first). The colour grade (ACES, split toning, bloom with lens dirt, grain) is the
+    // tunable asset Resources/RivetLevelVolume (menu RIVET/Reset Level Grade Profile). Built per level under the level root.
     public class LevelLighting : MonoBehaviour
     {
         static readonly Color Skylight = new(0.82f, 0.95f, 0.86f);
@@ -16,6 +17,9 @@ namespace Rivet.Game
 
         class Beam { public Light spot; public Material mat; public float baseIntensity, baseAlpha, seed; }
         class Lamp { public Light light; public Transform shade; public float baseIntensity, seed; }
+
+        const int MaxShadowed = 8;   // shadow-casting lights per level (performance budget)
+        int shadowed;
 
         readonly List<Beam> beams = new();
         readonly List<Lamp> lamps = new();
@@ -55,6 +59,9 @@ namespace Rivet.Game
         {
             var vol = gameObject.AddComponent<Volume>();
             vol.isGlobal = true; vol.priority = 10;
+            var graded = Resources.Load<VolumeProfile>("RivetLevelVolume");
+            if (graded) { vol.sharedProfile = graded; return; }
+            // fallback when the asset is missing: the original bloom + vignette look
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
             var bloom = profile.Add<Bloom>(true);
             bloom.threshold.Override(0.9f); bloom.intensity.Override(1.1f); bloom.scatter.Override(0.7f);
@@ -97,13 +104,16 @@ namespace Rivet.Game
                 // the light itself: a spot from the window down along the shaft
                 var spot = new GameObject("Skylight").AddComponent<Light>();
                 spot.transform.SetParent(transform, false);
-                spot.transform.localPosition = RivetSpace.ToWorld(x, top, -1.4f);
+                // just under the roof slab, or the (now shadow-casting) roof would block its own window
+                spot.transform.localPosition = RivetSpace.ToWorld(x + skew * 0.1f, top + 45, -1.4f);
                 var target = RivetSpace.ToWorld(x + skew, bottom, 0.2f);
                 spot.transform.rotation = Quaternion.LookRotation(target - spot.transform.localPosition);
                 spot.type = LightType.Spot; spot.spotAngle = 22; spot.innerSpotAngle = 8;
                 spot.range = (bottom - top) / 100f + 3; spot.color = Skylight;
                 float intensity = broken ? 14 : 8;
                 spot.intensity = intensity;
+                // the window's light is cut by girders, catwalks and Rivet
+                Shadows(spot, 0.85f, UnityEngine.Rendering.LightShadowResolution.High);
 
                 beams.Add(new Beam { spot = spot, mat = mat, baseIntensity = intensity, baseAlpha = alpha, seed = k * 1.7f });
                 BuildMotes(beamGo.transform, x, top, bottom, skew, w);
@@ -182,8 +192,21 @@ namespace Rivet.Game
                 var l = new GameObject("Lamp Light").AddComponent<Light>();
                 l.transform.SetParent(pivot, false); l.transform.localPosition = new Vector3(0, -cord - 0.12f, -1.4f);
                 l.type = LightType.Point; l.range = 6; l.intensity = 5; l.color = LampColor;
+                Shadows(l, 0.7f, UnityEngine.Rendering.LightShadowResolution.Medium); // swaying shadows: free motion
                 lamps.Add(new Lamp { light = l, shade = pivot, baseIntensity = 5, seed = k * 3.1f + 0.7f });
             }
+        }
+
+        // Soft shadows on a light, while the level's shadow budget lasts.
+        void Shadows(Light l, float strength, UnityEngine.Rendering.LightShadowResolution res)
+        {
+            if (shadowed >= MaxShadowed) return;
+            shadowed++;
+            l.shadows = LightShadows.Soft; l.shadowStrength = strength;
+            l.shadowBias = 0.05f; l.shadowNormalBias = 0.4f;
+            var data = l.GetComponent<UniversalAdditionalLightData>() ?? l.gameObject.AddComponent<UniversalAdditionalLightData>();
+            data.usePipelineSettings = false;
+            data.additionalLightsShadowResolutionTier = res == UnityEngine.Rendering.LightShadowResolution.High ? UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierHigh : UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierMedium;
         }
 
         void BuildAcidGlow(LevelDef def)

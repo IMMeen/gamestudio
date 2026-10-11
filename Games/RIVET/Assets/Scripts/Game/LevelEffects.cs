@@ -331,7 +331,7 @@ namespace Rivet.Game
             return g;
         }
 
-        static Material Additive()
+        internal static Material Additive()
         {
             var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
             LevelLighting.SetAdditive(m);
@@ -339,7 +339,7 @@ namespace Rivet.Game
             return m;
         }
 
-        static Material AlphaBlend()
+        internal static Material AlphaBlend()
         {
             var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
             m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0);
@@ -351,7 +351,7 @@ namespace Rivet.Game
         }
 
         static Texture2D softDot, streaks;
-        static Texture2D SoftDot()
+        internal static Texture2D SoftDot()
         {
             if (softDot) return softDot;
             const int n = 64;

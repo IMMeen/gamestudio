@@ -613,7 +613,7 @@ namespace Rivet.Game
         void BuildRivet()
         {
             rivetRoot = new GameObject("Rivet").transform; rivetRoot.SetParent(levelRoot.transform, false);
-            if (rivetModel && BuildRivetFromModel()) { AddCoreLight(); return; }
+            if (rivetModel && BuildRivetFromModel()) { AddCoreLight(); RivetDressing.Apply(rivetRoot, sim.level, () => sim); return; }
             rivetBody = Prim(PrimitiveType.Sphere, "Body", rivetRoot, Vector3.zero, Vector3.one * 0.36f, steelMat).transform;
             // eight rivets around the rim so the roll reads
             for (int k = 0; k < 8; k++)
@@ -624,6 +624,7 @@ namespace Rivet.Game
             // core stays facing the camera like an eye
             rivetCore = Prim(PrimitiveType.Sphere, "Core", rivetRoot, new Vector3(0, 0, -0.16f), Vector3.one * 0.12f, coreMat).transform;
             AddCoreLight();
+            RivetDressing.Apply(rivetRoot, sim.level, () => sim);
         }
 
         // The model's body rolls with the sim; its core is re-parented to the root so the eye never turns.
