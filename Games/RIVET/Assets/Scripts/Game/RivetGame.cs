@@ -358,6 +358,7 @@ namespace Rivet.Game
         {
             concreteMat = Mat(new Color(0.75f, 0.75f, 0.74f), 0, 0.12f);
             if (concreteTexture) concreteMat.SetTexture("_BaseMap", concreteTexture);
+            ConcreteAlbedo = concreteTexture;
             DetailConcrete(concreteMat);
             rubbleMat = Mat(new Color(0.16f, 0.15f, 0.14f), 0, 0.05f);
             paintMat = Mat(new Color(0.62f, 0.5f, 0.14f), 0, 0.2f);
@@ -388,6 +389,8 @@ namespace Rivet.Game
 
         // Concrete surface detail (art review item 9): a normal map so pits and seams catch grazing light, and a
         // smoothness map so worn patches shine a little (Resources/RivetTextures, menu RIVET/Build Surface Textures).
+        public static Texture2D ConcreteAlbedo { get; private set; }
+
         public static void DetailConcrete(Material m)
         {
             var n = Resources.Load<Texture2D>("RivetTextures/ConcreteNormal");

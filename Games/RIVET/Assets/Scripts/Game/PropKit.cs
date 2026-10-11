@@ -41,7 +41,7 @@ namespace Rivet.Game
             foreach (var mf in go.GetComponentsInChildren<MeshFilter>())
             {
                 var m = mf.sharedMesh; if (!m || !m.isReadable) continue; // Props.fbx imports with Read/Write on
-                if (!uvMeshes.TryGetValue(m, out var uv)) uvMeshes[m] = uv = BoxUV(m);
+                if (!uvMeshes.TryGetValue(m, out var uv) || !uv) uvMeshes[m] = uv = BoxUV(m); // cached objects can be destroyed between play sessions
                 mf.sharedMesh = uv;
             }
             foreach (var r in go.GetComponentsInChildren<Renderer>())
@@ -54,7 +54,7 @@ namespace Rivet.Game
 
         static Material DressedMaterial(Material m)
         {
-            if (dressed.TryGetValue(m, out var d)) return d;
+            if (dressed.TryGetValue(m, out var d) && d) return d;
             string n = m.name;
             Texture2D tex = null; float scale = 1;
             if (n.StartsWith("Kit_Rust") || n.StartsWith("Kit_Steel")) { tex = Resources.Load<Texture2D>("RivetTextures/RustMask"); scale = n.StartsWith("Kit_Steel") ? 0.8f : 1.6f; }

@@ -119,7 +119,7 @@ namespace Rivet.Game
             // dark wash over the level running behind the title
             var wash = Img("Wash", tp, new Color(0, 0, 0, 0.55f)); Stretch(wash.rectTransform);
 
-            var panel = Img("Panel", tp, PanelBg).rectTransform;
+            var panel = SteelPanel("Panel", tp);
             Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(560, 520));
             var v = Vertical(panel, 6, new RectOffset(28, 28, 18, 18));
 
@@ -254,8 +254,9 @@ namespace Rivet.Game
         {
             clearedPanel = new GameObject("LevelComplete", typeof(RectTransform));
             var cp = (RectTransform)clearedPanel.transform; cp.SetParent(root, false); Stretch(cp);
-            var panel = Img("Panel", cp, PanelBg).rectTransform;
+            var panel = SteelPanel("Panel", cp);
             Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(380, 270));
+            clearedBox = panel;
             var v = Vertical(panel, 6, new RectOffset(24, 24, 16, 16));
             Label(v, "CLEARED", 40, Green, FontStyles.Bold, 46).characterSpacing = 10;
             clearedName = Label(v, "", 15, Dim, FontStyles.Normal, 22);
@@ -298,6 +299,12 @@ namespace Rivet.Game
             walletGroup = new GameObject("Wallet", typeof(RectTransform)).GetComponent<RectTransform>();
             walletGroup.SetParent(h, false);
             Corner(walletGroup, new Vector2(0, 1), new Vector2(16, -34), new Vector2(160, 24));
+            // the wallet sits on a small steel plate (art review item 14)
+            var plate = Img("Plate", walletGroup, new Color(0.11f, 0.115f, 0.125f, 0.82f));
+            plate.sprite = PlateSprite(); plate.type = UnityEngine.UI.Image.Type.Simple;
+            Corner(plate.rectTransform, new Vector2(0, 0.5f), new Vector2(-6, 0), new Vector2(86, 28));
+            plate.rectTransform.pivot = new Vector2(0, 0.5f);
+            var edge = HazardStrip(plate.rectTransform, 3); edge.rectTransform.anchoredPosition = Vector2.zero;
             var icon = Img("OrbIcon", walletGroup, new Color(0.5f, 0.9f, 1f));
             icon.sprite = HexSprite();
             Corner(icon.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0), new Vector2(18, 16));
@@ -308,8 +315,12 @@ namespace Rivet.Game
             wallet.alignment = TextAlignmentOptions.Left;
 
             jumpOffline = Label(h, "Jump: offline", 13, Red, FontStyles.Normal, 20);
-            Corner(jumpOffline.rectTransform, new Vector2(0, 1), new Vector2(16, -60), new Vector2(200, 20));
+            Corner(jumpOffline.rectTransform, new Vector2(0, 1), new Vector2(36, -64), new Vector2(200, 20));
             jumpOffline.alignment = TextAlignmentOptions.TopLeft;
+            // a warning triangle in front of it
+            var warn = Img("Warning", jumpOffline.rectTransform, Red);
+            warn.sprite = TriangleSprite();
+            Corner(warn.rectTransform, new Vector2(0, 1), new Vector2(-20, 1), new Vector2(15, 13));
 
             walletNote = Label(h, "", 12, Amber, FontStyles.Italic, 18);
             Corner(walletNote.rectTransform, new Vector2(0, 1), new Vector2(16, -80), new Vector2(360, 18));
@@ -362,6 +373,7 @@ namespace Rivet.Game
             clearedStats.text = $"Time  <b>{time:0.00} s</b>\nOrbs collected  <b>{collected} / {total}</b>\nOrbs carried  <b>{carried}</b>\nFalls  <b>{falls}</b>";
             nextLabel.text = last ? "Continue" : "Next level";
             clearedPanel.SetActive(true);
+            popT = 0; // lands with a quick overshoot
             Select(nextButton);
         }
 
@@ -443,6 +455,7 @@ namespace Rivet.Game
             bannerBig.text = big; bannerSmall.text = small ?? "";
             bannerBig.color = color ?? Amber;
             bannerTime = seconds;
+            bannerPopT = string.IsNullOrEmpty(big) ? 1 : 0;
         }
 
         public void WalletNote(string text, float seconds) { walletNote.text = text; noteTime = seconds; }
@@ -479,6 +492,10 @@ namespace Rivet.Game
             }
 
             float dt = Time.deltaTime; // capped by Unity, so a stalled frame can't skip a whole banner
+            // scale-in with overshoot (0.15 s) for the CLEARED panel and banners, so they land with their sound
+            popT = Mathf.Min(1, popT + dt / 0.15f); bannerPopT = Mathf.Min(1, bannerPopT + dt / 0.15f);
+            if (clearedBox) clearedBox.localScale = Vector3.one * Overshoot(popT);
+            bannerBig.rectTransform.localScale = Vector3.one * Overshoot(bannerPopT);
             UpdateFlights(dt);
             walletPulse = Mathf.Max(0, walletPulse - dt);
             walletGroup.localScale = Vector3.one * (1 + walletPulse * 0.8f);
@@ -487,6 +504,83 @@ namespace Rivet.Game
             bannerBig.alpha = a; bannerSmall.alpha = a;
             noteTime = Mathf.Max(0, noteTime - dt);
             walletNote.alpha = Mathf.Clamp01(noteTime / 0.4f);
+        }
+
+        RectTransform clearedBox;
+        float popT = 1, bannerPopT = 1;
+
+        // 0 -> 1 with a small overshoot past 1 near the end
+        static float Overshoot(float t)
+        {
+            if (t >= 1) return 1;
+            const float s = 2.2f; t -= 1;
+            return 1 + t * t * ((s + 1) * t + s);
+        }
+
+        // A dark brushed-steel panel with a hazard-stripe header bar (menus, level select, CLEARED).
+        static RectTransform SteelPanel(string name, Transform parent)
+        {
+            var img = Img(name, parent, new Color(0.13f, 0.135f, 0.145f, 0.94f));
+            img.sprite = PlateSprite();
+            var header = HazardStrip(img.rectTransform, 6);
+            header.rectTransform.anchoredPosition = Vector2.zero;
+            return img.rectTransform;
+        }
+
+        // A hazard-stripe bar along the top edge of a rect.
+        static UnityEngine.UI.RawImage HazardStrip(RectTransform parent, float height)
+        {
+            var go = new GameObject("Hazard Stripe", typeof(RectTransform), typeof(UnityEngine.UI.RawImage));
+            go.transform.SetParent(parent, false);
+            var ri = go.GetComponent<UnityEngine.UI.RawImage>();
+            ri.texture = SignPlates.HazardTexture(); ri.raycastTarget = false;
+            var rt = ri.rectTransform;
+            rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(1, 1); rt.pivot = new Vector2(0.5f, 1); rt.sizeDelta = new Vector2(0, height);
+            ri.uvRect = new Rect(0, 0, 40, 1); // stripes repeat along the bar
+            ri.color = new Color(1, 1, 1, 0.9f);
+            return ri;
+        }
+
+        // brushed steel: fine horizontal streaks and a faint vignette, multiplied by the panel colour
+        static Sprite plateSprite;
+        static Sprite PlateSprite()
+        {
+            if (plateSprite) return plateSprite;
+            const int n = 128;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var rng = new System.Random(3);
+            var rows = new float[n]; for (int y = 0; y < n; y++) rows[y] = (float)rng.NextDouble();
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = x / (n - 1f) * 2 - 1, v = y / (n - 1f) * 2 - 1;
+                    float streak = 0.9f + 0.1f * rows[y] + 0.04f * Mathf.Sin(x * 0.7f + rows[(y + 7) % n] * 9);
+                    float vig = 1 - 0.18f * (u * u + v * v) * 0.5f;
+                    float c = Mathf.Clamp01(streak * vig);
+                    px[y * n + x] = new Color(c, c, c, 1);
+                }
+            tex.SetPixels(px); tex.Apply();
+            return plateSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+        }
+
+        static Sprite triSprite;
+        static Sprite TriangleSprite()
+        {
+            if (triSprite) return triSprite;
+            const int n = 64;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n, v = (y + 0.5f) / n;           // apex at the top
+                    bool inside = v > 0.06f && Mathf.Abs(u - 0.5f) < (0.94f - v) * 0.55f;
+                    bool bang = Mathf.Abs(u - 0.5f) < 0.05f && ((v > 0.32f && v < 0.68f) || (v > 0.16f && v < 0.25f));
+                    px[y * n + x] = inside && !bang ? Color.white : new Color(1, 1, 1, 0);
+                }
+            tex.SetPixels(px); tex.Apply();
+            return triSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
         }
 
         static bool AnyPadButton(Gamepad pad) =>
