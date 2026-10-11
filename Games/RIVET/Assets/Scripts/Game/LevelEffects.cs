@@ -9,7 +9,7 @@ namespace Rivet.Game
     // and its charging sparks and arcs, and the exit field's shimmer and sparkle. Built with the level, removed with it.
     public class LevelEffects : MonoBehaviour
     {
-        static readonly Color OrbCyan = new(0.55f, 0.92f, 1f), AcidGreen = new(0.45f, 1f, 0.3f);
+        static readonly Color OrbCyan = new(0.55f, 0.92f, 1f), AcidGreen = new(0.45f, 1f, 0.3f), BayYellow = new(1f, 0.83f, 0.25f);
 
         ParticleSystem sparks;            // shared world-space burst emitter (orbs, charging)
         Material bayFieldMat, exitFieldMat;
@@ -153,13 +153,13 @@ namespace Rivet.Game
         void BuildBay(Cubby cb, Color color)
         {
             bay = cb; bayColor = color;
-            // a shimmering field across the bay's opening, faint until Rivet rolls in
-            var q = Quad("Bay Field", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.42f), new Vector2((cb.x1 - cb.x0 - 6) / 100f, (cb.floor - cb.top - 4) / 100f));
+            // a shimmering yellow energy field closes the bay's opening (it has no frame); Rivet rolls straight through it
+            var q = Quad("Bay Field", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.42f), new Vector2((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f));
             bayFieldMat = Additive(); bayFieldMat.SetTexture("_BaseMap", Streaks());
             q.GetComponent<Renderer>().sharedMaterial = bayFieldMat;
             baySparkle = Particles("Bay Sparkle", transform, Additive(), 60, worldSpace: false);
             baySparkle.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.45f);
-            Twinkle(baySparkle, new Vector3((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f, 0.05f), color, 0);
+            Twinkle(baySparkle, new Vector3((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f, 0.05f), BayYellow, 0);
             for (int i = 0; i < 3; i++)
             {
                 var lr = new GameObject("Charge Arc").AddComponent<LineRenderer>();
@@ -175,10 +175,10 @@ namespace Rivet.Game
         public void UpdateBay(bool inside, bool charging, bool used, Vector3 rivetWorld)
         {
             if (bay == null) return;
-            float target = charging ? 1f : inside ? 0.7f : 0f; // the field only switches on once Rivet is in the bay
+            float target = charging ? 1f : inside ? 0.8f : 0.5f; // always shimmering; brighter with Rivet inside
             bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * 3);
             float shimmer = 0.85f + 0.15f * Mathf.Sin(Time.time * 11) + 0.08f * Mathf.Sin(Time.time * 29);
-            bayFieldMat.SetColor("_BaseColor", new Color(bayColor.r, bayColor.g, bayColor.b, 0.42f * bayActive * shimmer));
+            bayFieldMat.SetColor("_BaseColor", new Color(BayYellow.r, BayYellow.g, BayYellow.b, 0.5f * bayActive * shimmer));
             bayFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.15f, Time.time * -0.6f));
             var e = baySparkle.emission; e.rateOverTime = 40 * bayActive;
 
@@ -241,7 +241,9 @@ namespace Rivet.Game
                 beam.GetComponent<Renderer>().sharedMaterial = beamMat;
             }
             beam.SetActive(true);
-            beam.transform.position = rivetWorld + new Vector3(0, 0.9f, -0.35f);
+            // centred in the transporter (Rivet is still being drawn in to its centre as the beam starts)
+            var centre = RivetSpace.ToWorld(exitPos.x + RivetSim.EXIT_W / 2, exitPos.y - RivetSim.EXIT_H * 0.45f, 0);
+            beam.transform.position = centre + new Vector3(0, 0.9f, -0.02f); // in the pylons' plane, so perspective can't shift it off-centre
             float width = k < 0.5f ? Mathf.Lerp(0.05f, 0.45f, k * 2) : Mathf.Lerp(0.45f, 0f, (k - 0.5f) * 2);
             beam.transform.localScale = new Vector3(width, 3f, 1);
             float a = k < 0.5f ? k * 2 : 1 - (k - 0.5f) * 2;

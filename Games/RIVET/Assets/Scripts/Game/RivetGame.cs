@@ -525,7 +525,7 @@ namespace Rivet.Game
             plateGo.transform.SetParent(props, false);
             plateGo.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, cb.top - 22, -0.55f);
             bayPlate = plateGo.AddComponent<TextMesh>();
-            bayPlate.text = $"{cb.cost} ORBS"; bayPlate.anchor = TextAnchor.MiddleCenter; bayPlate.characterSize = 0.04f; bayPlate.fontSize = 48;
+            bayPlate.text = $"{cb.cost}"; bayPlate.anchor = TextAnchor.MiddleCenter; bayPlate.characterSize = 0.04f; bayPlate.fontSize = 48;
             PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 4.5f);
         }
 
@@ -552,14 +552,8 @@ namespace Rivet.Game
                     Prim(PrimitiveType.Cube, "Deck", pivot, new Vector3(0, -0.04f, 0), new Vector3(cw.w / 100f, 0.08f, 1.0f), cw.rotting ? rustMat : catwalkMat);
                     Prim(PrimitiveType.Cube, "Rail", pivot, new Vector3(0, 0.22f, 0.45f), new Vector3(cw.w / 100f, 0.03f, 0.03f), cw.rotting ? rustMat : catwalkMat);
                 }
-                // end post closing the railing, and hanger rods up to the roof (or 150 px up in shafts)
+                // end post closing the railing (no hanger rods: only lifts hang from cables)
                 if (built) Prim(PrimitiveType.Cube, "End Post", pivot, new Vector3(cw.w / 200f, 0.13f, 0.46f), new Vector3(0.03f, 0.26f, 0.03f), cw.rotting ? rustMat : darkSteelMat);
-                float top = def.vertical ? -150 : roofY - cw.y;
-                foreach (float ex in new[] { -cw.w / 2 + 6, cw.w / 2 - 6 })
-                {
-                    if (cw.rotting && ex > 0 && k % 2 == 0) continue; // a broken rod
-                    Prim(PrimitiveType.Cylinder, "Hanger Rod", pivot, new Vector3(ex / 100f, -top / 200f, 0.4f), new Vector3(0.012f, -top / 200f, 0.012f), cw.rotting ? rustMat : darkSteelMat);
-                }
                 catwalkObjs.Add((pivot, cw));
             }
         }

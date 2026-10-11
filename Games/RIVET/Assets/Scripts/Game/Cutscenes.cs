@@ -99,9 +99,9 @@ namespace Rivet.Game
         void ShowImage(int i)
         {
             index = i; shotTime = 0; fade = 1;
-            caption.text = captions[i];
-            bool last = i == captions.Length - 1;
-            nextLabel.text = last ? (scene == Scene.Intro ? "Start  <size=150%>›</size>" : "Continue  <size=150%>›</size>") : "<size=200%>›</size>";
+            // no captions: the images tell the story (the caption strings are kept as the shot list and for reference)
+            caption.text = "";
+            nextLabel.text = "<size=200%>›</size>";
             for (int d = 0; d < dots.Count; d++) dots[d].color = d == i ? Amber : new Color(0.78f, 0.83f, 0.74f, 0.3f);
             foreach (var o in shotObjects) if (o) Destroy(o);
             shotObjects.Clear();
