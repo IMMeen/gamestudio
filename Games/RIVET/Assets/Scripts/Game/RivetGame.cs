@@ -356,6 +356,7 @@ namespace Rivet.Game
         {
             concreteMat = Mat(new Color(0.75f, 0.75f, 0.74f), 0, 0.12f);
             if (concreteTexture) concreteMat.SetTexture("_BaseMap", concreteTexture);
+            DetailConcrete(concreteMat);
             rubbleMat = Mat(new Color(0.16f, 0.15f, 0.14f), 0, 0.05f);
             paintMat = Mat(new Color(0.62f, 0.5f, 0.14f), 0, 0.2f);
             crateMat = Mat(new Color(0.45f, 0.32f, 0.2f), 0, 0.2f);
@@ -381,6 +382,16 @@ namespace Rivet.Game
             exitFieldMat.SetTexture("_BaseMap", LevelLighting.BeamTexture()); // feathered sides
             exitFieldMat.SetTextureScale("_BaseMap", new Vector2(1, 0.3f));
             exitFieldMat.SetTextureOffset("_BaseMap", new Vector2(0, 0.7f));
+        }
+
+        // Concrete surface detail (art review item 9): a normal map so pits and seams catch grazing light, and a
+        // smoothness map so worn patches shine a little (Resources/RivetTextures, menu RIVET/Build Surface Textures).
+        public static void DetailConcrete(Material m)
+        {
+            var n = Resources.Load<Texture2D>("RivetTextures/ConcreteNormal");
+            if (n) { m.SetTexture("_BumpMap", n); m.EnableKeyword("_NORMALMAP"); m.SetFloat("_BumpScale", 1f); }
+            var g = Resources.Load<Texture2D>("RivetTextures/ConcreteMask");
+            if (g) { m.SetTexture("_MetallicGlossMap", g); m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetFloat("_Smoothness", 1f); m.SetFloat("_Metallic", 0); }
         }
 
         static GameObject Prim(PrimitiveType t, string name, Transform parent, Vector3 pos, Vector3 scale, Material m)
@@ -450,8 +461,19 @@ namespace Rivet.Game
 
             // crates
             if (kit.Has("Crate"))
-                foreach (var c in def.crates)
+                for (int i = 0; i < def.crates.Count; i++)
+                {
+                    var c = def.crates[i];
                     kit.Spawn("Crate", props, RivetSpace.ToWorld(c.x + c.width / 2, c.y + c.height / 2), new Vector3(c.width / 100f, c.height / 100f, 0.8f));
+                    // stencilled shipping marks on most crates (the intro's "DANGER / DO NOT OPEN" crate is their kin)
+                    string[] marks = { "FRAGILE", "DO NOT OPEN", "THIS SIDE UP", null, "HANDLE WITH CARE", "DANGER" };
+                    var mark = marks[(int)(c.x * 7 + c.y * 3) % marks.Length];
+                    if (mark == null) continue;
+                    var col = mark == "DANGER" ? new Color(0.75f, 0.22f, 0.14f, 0.55f) : new Color(0.72f, 0.66f, 0.5f, 0.4f);
+                    var tm = SignPlates.Text(props, mark, RivetSpace.ToWorld(c.x + c.width / 2, c.y + c.height * 0.45f, -0.415f), Mathf.Min(0.06f, c.height / 100f * 0.14f), col);
+                    tm.name = "Crate Stencil";
+                    if (tm.preferredWidth > c.width / 100f * 0.85f) tm.transform.localScale = new Vector3(c.width / 100f * 0.85f / tm.preferredWidth, 1, 1);
+                }
 
             // fallen-panel ramps: a steel panel laid along the slope of each rubble wedge
             foreach (var r in def.ramps)

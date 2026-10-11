@@ -169,8 +169,8 @@ namespace Rivet.Game
             if (wallMat) return wallMat;
             wallMat = new Material(Lit) { name = "Back Wall", color = new Color(0.42f, 0.42f, 0.41f) };
             if (concrete) wallMat.SetTexture("_BaseMap", concrete);
-            if (normal) { wallMat.SetTexture("_BumpMap", normal); wallMat.EnableKeyword("_NORMALMAP"); wallMat.SetFloat("_BumpScale", 1f); }
             wallMat.SetFloat("_Smoothness", 0.1f);
+            RivetGame.DetailConcrete(wallMat);
             return wallMat;
         }
 
