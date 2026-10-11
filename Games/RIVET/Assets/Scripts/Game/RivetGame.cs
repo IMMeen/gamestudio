@@ -743,6 +743,8 @@ namespace Rivet.Game
             camData.renderPostProcessing = true;
 
             LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"));
+            // lit back wall for the lights to land on, and atmospheric haze (art review items 2 and 6)
+            LevelDressing.Build(sim.level, levelRoot.transform, concreteTexture, Resources.Load<Texture2D>("RivetTextures/ConcreteNormal"));
 
             // parallax backdrop for the level's Background setting (warehouse, vats or tower)
             Backdrop.Build(sim.level, Mathf.Max(0, levelIndex), levelRoot.transform, cam);

@@ -49,7 +49,7 @@ namespace Rivet.EditorTools
             smh.shadows.Override(new Vector4(0.96f, 1.02f, 1.02f, 0.015f));
 
             var adjust = Add<ColorAdjustments>(profile);
-            adjust.saturation.Override(-10f); adjust.contrast.Override(8f); adjust.postExposure.Override(0.6f); // ACES darkens: lift back to the old mid-greys
+            adjust.saturation.Override(-10f); adjust.contrast.Override(8f); adjust.postExposure.Override(0.9f); // ACES darkens: lift back to the old mid-greys
 
             var grain = Add<FilmGrain>(profile);
             grain.type.Override(FilmGrainLookup.Thin1); grain.intensity.Override(0.18f); grain.response.Override(0.8f);

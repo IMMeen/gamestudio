@@ -15,8 +15,8 @@ namespace Rivet.Game
         static readonly Color Skylight = new(0.82f, 0.95f, 0.86f);
         static readonly Color LampColor = new(1f, 0.8f, 0.52f);
 
-        class Beam { public Light spot; public Material mat; public float baseIntensity, baseAlpha, seed; }
-        class Lamp { public Light light; public Transform shade; public float baseIntensity, seed; }
+        class Beam { public Light spot; public Material mat, pool; public float baseIntensity, baseAlpha, poolAlpha, seed; }
+        class Lamp { public Light light, cone; public Transform shade; public float baseIntensity, coneIntensity, seed; }
 
         const int MaxShadowed = 8;   // shadow-casting lights per level (performance budget)
         int shadowed;
@@ -91,12 +91,15 @@ namespace Rivet.Game
                 var mesh = new Mesh { name = "Beam" };
                 Vector3 V(float px, float py) => RivetSpace.ToWorld(px, py);
                 mesh.vertices = new[] { V(x - w / 2, top), V(x + w / 2, top), V(x + skew + w * 0.8f, bottom), V(x + skew - w * 0.8f, bottom) };
+                // the fade toward the floor is in the vertex colours; the texture carries the shaft's structure
+                // (feathered sides, mullion streaks, slow drifting grime) and scrolls along it
                 mesh.colors = new[] { Color.white, Color.white, new Color(1, 1, 1, 0), new Color(1, 1, 1, 0) };
-                mesh.uv = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
+                float len = (bottom - top) / 100f;
+                mesh.uv = new[] { new Vector2(0, len / 3), new Vector2(1, len / 3), new Vector2(1, 0), new Vector2(0, 0) };
                 mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
                 mesh.RecalculateBounds();
                 beamGo.AddComponent<MeshFilter>().sharedMesh = mesh;
-                var mat = new Material(BeamTemplate());
+                var mat = new Material(ShaftTemplate());
                 float alpha = broken ? 0.16f : 0.09f;
                 mat.SetColor("_BaseColor", new Color(Skylight.r, Skylight.g, Skylight.b, alpha));
                 beamGo.AddComponent<MeshRenderer>().sharedMaterial = mat;
@@ -108,14 +111,33 @@ namespace Rivet.Game
                 spot.transform.localPosition = RivetSpace.ToWorld(x + skew * 0.1f, top + 45, -1.4f);
                 var target = RivetSpace.ToWorld(x + skew, bottom, 0.2f);
                 spot.transform.rotation = Quaternion.LookRotation(target - spot.transform.localPosition);
-                spot.type = LightType.Spot; spot.spotAngle = 22; spot.innerSpotAngle = 8;
+                spot.type = LightType.Spot; spot.spotAngle = 26; spot.innerSpotAngle = 10;
                 spot.range = (bottom - top) / 100f + 3; spot.color = Skylight;
-                float intensity = broken ? 14 : 8;
+                // the window's panes projected onto the floor and back wall (two panes out in a broken window)
+                spot.cookie = WindowCookie(broken);
+                // strong enough to still pool on the floor and wall 6-8 units below the window
+                float intensity = broken ? 60 : 38;
                 spot.intensity = intensity;
                 // the window's light is cut by girders, catwalks and Rivet
                 Shadows(spot, 0.85f, UnityEngine.Rendering.LightShadowResolution.High);
 
-                beams.Add(new Beam { spot = spot, mat = mat, baseIntensity = intensity, baseAlpha = alpha, seed = k * 1.7f });
+                // where the shaft lands: a soft pool of light on the floor
+                float floorY = LevelDressing.TopBelow(def, x + skew * 0.8f, top + 60);
+                Material pool = null; float poolAlpha = broken ? 0.22f : 0.14f;
+                if (floorY < bottom)
+                {
+                    float fx = x + skew * (floorY - top) / (bottom - top);
+                    var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
+                    q.name = "Floor Pool"; q.transform.SetParent(transform, false);
+                    q.transform.localPosition = RivetSpace.ToWorld(fx, floorY, 0.1f) + new Vector3(0, 0.008f, 0);
+                    q.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                    q.transform.localScale = new Vector3(w * 2.2f / 100f, 1.5f, 1);
+                    pool = LevelEffects.Additive();
+                    q.GetComponent<Renderer>().sharedMaterial = pool;
+                    q.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+
+                beams.Add(new Beam { spot = spot, mat = mat, pool = pool, baseIntensity = intensity, baseAlpha = alpha, poolAlpha = poolAlpha, seed = k * 1.7f });
                 BuildMotes(beamGo.transform, x, top, bottom, skew, w);
             }
         }
@@ -159,6 +181,18 @@ namespace Rivet.Game
             r.sharedMaterial = MoteTemplate();
             r.renderMode = ParticleSystemRenderMode.Billboard;
             ps.Play();
+
+            // one in ten motes catches the light: bigger, brighter, twinkling
+            var glints = Instantiate(go, parent, true); glints.name = "Glints";
+            var gp = glints.GetComponent<ParticleSystem>();
+            gp.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var gm = gp.main; gm.maxParticles = Mathf.Max(2, main.maxParticles / 10);
+            gm.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.035f); gm.startColor = new Color(1f, 1f, 0.95f, 0.8f);
+            gm.startLifetime = new ParticleSystem.MinMaxCurve(3, 6);
+            var ge = gp.emission; ge.rateOverTime = gm.maxParticles / 4.5f;
+            var sol = gp.sizeOverLifetime; sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, 0.2f), new Keyframe(0.3f, 1), new Keyframe(0.4f, 0.3f), new Keyframe(0.7f, 1), new Keyframe(1, 0)));
+            gp.Play();
         }
 
         // ---------- hanging lamps: sway and flicker ----------
@@ -191,9 +225,15 @@ namespace Rivet.Game
 
                 var l = new GameObject("Lamp Light").AddComponent<Light>();
                 l.transform.SetParent(pivot, false); l.transform.localPosition = new Vector3(0, -cord - 0.12f, -1.4f);
-                l.type = LightType.Point; l.range = 6; l.intensity = 5; l.color = LampColor;
-                Shadows(l, 0.7f, UnityEngine.Rendering.LightShadowResolution.Medium); // swaying shadows: free motion
-                lamps.Add(new Lamp { light = l, shade = pivot, baseIntensity = 5, seed = k * 3.1f + 0.7f });
+                l.type = LightType.Point; l.range = 6; l.intensity = 4; l.color = LampColor;
+                // the shade throws a cone down onto the floor and the back wall; it carries the lamp's shadow
+                // (a spot shadow is one atlas slice, a point light's is six) and sways with it: free motion
+                var cone = new GameObject("Lamp Cone").AddComponent<Light>();
+                cone.transform.SetParent(pivot, false); cone.transform.localPosition = new Vector3(0, -cord - 0.1f, -1.4f);
+                cone.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -1, 0.55f));
+                cone.type = LightType.Spot; cone.spotAngle = 80; cone.innerSpotAngle = 35; cone.range = 9; cone.intensity = 26; cone.color = LampColor;
+                Shadows(cone, 0.7f, UnityEngine.Rendering.LightShadowResolution.Medium);
+                lamps.Add(new Lamp { light = l, cone = cone, shade = pivot, baseIntensity = 4, coneIntensity = 26, seed = k * 3.1f + 0.7f });
             }
         }
 
@@ -234,6 +274,8 @@ namespace Rivet.Game
                 float cloud = 0.65f + 0.35f * Mathf.PerlinNoise(t * 0.07f, b.seed);
                 b.spot.intensity = b.baseIntensity * cloud;
                 var c = b.mat.GetColor("_BaseColor"); c.a = b.baseAlpha * cloud; b.mat.SetColor("_BaseColor", c);
+                b.mat.SetTextureOffset("_BaseMap", new Vector2(0, t * 0.018f + b.seed));
+                if (b.pool) b.pool.SetColor("_BaseColor", new Color(Skylight.r, Skylight.g, Skylight.b, b.poolAlpha * cloud));
             }
             foreach (var l in lamps)
             {
@@ -242,10 +284,78 @@ namespace Rivet.Game
                 float n = Mathf.PerlinNoise(t * 9f, l.seed);
                 float flicker = n < 0.18f ? 0.25f : 0.9f + 0.1f * n;
                 l.light.intensity = l.baseIntensity * flicker;
+                if (l.cone) l.cone.intensity = l.coneIntensity * flicker;
             }
         }
 
         // ---------- materials ----------
+        static Material shaftTemplate;
+        static Material ShaftTemplate()
+        {
+            if (shaftTemplate) return shaftTemplate;
+            var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            SetAdditive(m);
+            m.SetTexture("_BaseMap", ShaftTexture());
+            return shaftTemplate = m;
+        }
+
+        // Skylight shaft structure: feathered sides (u, clamped), three faint mullion streaks from the window frame,
+        // and soft grime blotches that tile along the shaft (v, repeating) so scrolling v drifts them slowly.
+        static Texture2D shaftTexture;
+        static Texture2D ShaftTexture()
+        {
+            if (shaftTexture) return shaftTexture;
+            const int w = 64, h = 128;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true) { wrapModeU = TextureWrapMode.Clamp, wrapModeV = TextureWrapMode.Repeat, name = "Shaft" };
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float u = x / (w - 1f), v = y / (float)h;
+                    float across = Mathf.Sin(u * Mathf.PI); across *= across;
+                    float mull = 1;
+                    foreach (float m in new[] { 0.25f, 0.5f, 0.75f }) mull -= 0.35f * Mathf.Exp(-Mathf.Pow((u - m) / 0.025f, 2));
+                    // tileable blotches along v (sin sums with whole periods), a little variation across u
+                    float g = 0.5f + 0.18f * Mathf.Sin(v * Mathf.PI * 2 * 2 + u * 3) + 0.14f * Mathf.Sin(v * Mathf.PI * 2 * 5 + u * 7 + 1.3f)
+                              + 0.1f * Mathf.Sin(v * Mathf.PI * 2 * 9 - u * 11 + 0.4f);
+                    float grime = Mathf.Lerp(0.55f, 1.15f, Mathf.Clamp01(g));
+                    px[y * w + x] = new Color(1, 1, 1, Mathf.Clamp01(across * mull * grime));
+                }
+            tex.SetPixels(px); tex.Apply();
+            return shaftTexture = tex;
+        }
+
+        // Spot cookie: a 4 x 5 grid of panes with black mullions; grimy panes pass 65%, missing panes (broken) 100%.
+        static Texture2D cookieWhole, cookieBroken;
+        static Texture2D WindowCookie(bool broken)
+        {
+            if (broken ? cookieBroken : cookieWhole) return broken ? cookieBroken : cookieWhole;
+            const int n = 128;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = broken ? "Window Broken" : "Window" };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n, v = (y + 0.5f) / n;
+                    // window occupies the middle 80%, the cone's edge fades the rest
+                    float wu = (u - 0.1f) / 0.8f, wv = (v - 0.1f) / 0.8f;
+                    float c = 0;
+                    if (wu > 0 && wu < 1 && wv > 0 && wv < 1)
+                    {
+                        float pu = wu * 4, pv = wv * 5;
+                        int cu = (int)pu, cv = (int)pv;
+                        float fu = pu - cu, fv = pv - cv;
+                        bool mullion = fu < 0.08f || fu > 0.92f || fv < 0.08f || fv > 0.92f;
+                        bool missing = broken && ((cu == 1 && cv == 2) || (cu == 2 && cv == 3));
+                        c = mullion ? 0.04f : missing ? 1f : 0.62f + 0.06f * ((cu * 7 + cv * 3) % 3);
+                    }
+                    px[y * n + x] = new Color(c, c, c, c);
+                }
+            tex.SetPixels(px); tex.Apply();
+            if (broken) cookieBroken = tex; else cookieWhole = tex;
+            return tex;
+        }
+
         static Material BeamTemplate()
         {
             if (beamTemplate) return beamTemplate;
