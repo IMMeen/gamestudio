@@ -13,7 +13,6 @@ namespace Rivet.Game
         const float W = 960, H = 540;
 
         [SerializeField] int levelIndex = 0;
-        [SerializeField] int startingWallet = 0;
         [Tooltip("Assets/Art/Models/Rivet.fbx: needs child meshes Rivet_Body (rolls) and Rivet_Core (stays facing the camera). Falls back to primitives if empty.")]
         [SerializeField] GameObject rivetModel;
         [Tooltip("Assets/Art/Models/Props.fbx from Tools/Blender/build_props.py. Missing props fall back to primitives.")]
@@ -29,7 +28,6 @@ namespace Rivet.Game
         PropKit kit;
         float acc, prevX, prevY;
         float camX = -100, camY, shake, fade;
-        bool levelDone;
 
         Camera cam;
         Transform rivetRoot, rivetBody, rivetCore;
@@ -262,7 +260,6 @@ namespace Rivet.Game
         {
             if (levelRoot) Destroy(levelRoot);
             orbObjs.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear(); chainObjs.Clear();
-            levelDone = false;
             fade = 1;
             ghost = null; ghostSamples = null;
 
@@ -890,13 +887,13 @@ namespace Rivet.Game
                     case SimEvent.Orb: ui.PulseWallet(); break;
                     case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
                     case SimEvent.LevelDone when IsChallenge:
-                        levelDone = true; ChallengeDone();
+                        ChallengeDone();
                         break;
                     case SimEvent.LevelDone when mode == Mode.Playtest:
                         BackToEditor();
                         break;
                     case SimEvent.LevelDone:
-                        levelDone = true; state = State.Cleared;
+                        state = State.Cleared;
                         if (mode == Mode.Story) SaveWallet(sim.wallet);
                         int got = sim.orbs.FindAll(o => o.got).Count;
                         string clearedTitle = mode == Mode.Custom ? $"Custom: {sim.level.name}" : $"Level {levelIndex + 1}: {sim.level.name}";
