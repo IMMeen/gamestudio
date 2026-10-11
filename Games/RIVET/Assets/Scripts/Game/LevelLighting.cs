@@ -26,11 +26,14 @@ namespace Rivet.Game
 
         static Material beamTemplate, moteTemplate;
 
-        public static LevelLighting Build(LevelDef def, Transform parent, GameObject lampModel)
+        LevelLook look;
+
+        public static LevelLighting Build(LevelDef def, Transform parent, GameObject lampModel, LevelLook look = null)
         {
             var go = new GameObject("Lighting");
             go.transform.SetParent(parent, false);
             var lighting = go.AddComponent<LevelLighting>();
+            lighting.look = look ?? new LevelLook();
 
             RenderSettings.ambientMode = AmbientMode.Flat;
             LevelLighting.SetAmbient(new Color(0.03f, 0.032f, 0.036f));
@@ -42,6 +45,8 @@ namespace Rivet.Game
             lighting.BuildSkylights(def);
             lighting.BuildLamps(def, lampModel);
             lighting.BuildAcidGlow(def);
+            lighting.look.AddGradeVolume(go);
+            lighting.look.AddSignatureLights(def, go.transform);
             return lighting;
         }
 
@@ -116,7 +121,7 @@ namespace Rivet.Game
                 // the window's panes projected onto the floor and back wall (two panes out in a broken window)
                 spot.cookie = WindowCookie(broken);
                 // strong enough to still pool on the floor and wall 6-8 units below the window
-                float intensity = broken ? 60 : 38;
+                float intensity = (broken ? 60 : 38) * look.skyScale;
                 spot.intensity = intensity;
                 // the window's light is cut by girders, catwalks and Rivet
                 Shadows(spot, 0.85f, UnityEngine.Rendering.LightShadowResolution.High);
@@ -160,7 +165,7 @@ namespace Rivet.Game
             main.startSpeed = 0;
             main.startSize = new ParticleSystem.MinMaxCurve(0.008f, 0.018f);
             main.startColor = new Color(1f, 1f, 0.92f, 0.35f);
-            main.maxParticles = Mathf.RoundToInt(len / 11f);
+            main.maxParticles = Mathf.RoundToInt(len / 11f * look.moteScale);
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
             var emission = ps.emission; emission.rateOverTime = main.maxParticles / 9f;
             var shape = ps.shape;
@@ -225,15 +230,15 @@ namespace Rivet.Game
 
                 var l = new GameObject("Lamp Light").AddComponent<Light>();
                 l.transform.SetParent(pivot, false); l.transform.localPosition = new Vector3(0, -cord - 0.12f, -1.4f);
-                l.type = LightType.Point; l.range = 6; l.intensity = 4; l.color = LampColor;
+                l.type = LightType.Point; l.range = 6; l.intensity = 4 * look.lampScale; l.color = look.lamp;
                 // the shade throws a cone down onto the floor and the back wall; it carries the lamp's shadow
                 // (a spot shadow is one atlas slice, a point light's is six) and sways with it: free motion
                 var cone = new GameObject("Lamp Cone").AddComponent<Light>();
                 cone.transform.SetParent(pivot, false); cone.transform.localPosition = new Vector3(0, -cord - 0.1f, -1.4f);
                 cone.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -1, 0.55f));
-                cone.type = LightType.Spot; cone.spotAngle = 80; cone.innerSpotAngle = 35; cone.range = 9; cone.intensity = 26; cone.color = LampColor;
+                cone.type = LightType.Spot; cone.spotAngle = 80; cone.innerSpotAngle = 35; cone.range = 9; cone.intensity = 26 * look.lampScale; cone.color = look.lamp;
                 Shadows(cone, 0.7f, UnityEngine.Rendering.LightShadowResolution.Medium);
-                lamps.Add(new Lamp { light = l, cone = cone, shade = pivot, baseIntensity = 4, coneIntensity = 26, seed = k * 3.1f + 0.7f });
+                lamps.Add(new Lamp { light = l, cone = cone, shade = pivot, baseIntensity = 4 * look.lampScale, coneIntensity = 26 * look.lampScale, seed = k * 3.1f + 0.7f });
             }
         }
 
@@ -260,7 +265,7 @@ namespace Rivet.Game
                     float x = Mathf.Lerp(x0, x1, (i + 0.5f) / n);
                     var l = new GameObject("Acid Glow").AddComponent<Light>();
                     l.transform.SetParent(transform, false); l.transform.localPosition = RivetSpace.ToWorld(x, surf - 50, -1.3f);
-                    l.type = LightType.Point; l.range = 4f; l.intensity = 3.4f; l.color = new Color(0.45f, 1f, 0.3f);
+                    l.type = LightType.Point; l.range = 4f * Mathf.Sqrt(look.acidScale); l.intensity = 3.4f * look.acidScale; l.color = new Color(0.45f, 1f, 0.3f);
                 }
             }
         }

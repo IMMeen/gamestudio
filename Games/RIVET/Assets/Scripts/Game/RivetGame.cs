@@ -274,6 +274,8 @@ namespace Rivet.Game
 
             levelRoot = new GameObject("Level");
             LevelBuilder.Build(def, levelRoot.transform, concreteMat, rubbleMat, crateMat, paintMat, buildCrates: !kit.Has("Crate"));
+            // each built-in level has its own light signature (LevelLook); custom levels and challenges use the plain recipe
+            look = LevelLook.For(mode == Mode.Story && !IsChallenge && state != State.Editor ? levelIndex : -1);
             BuildProps(def);
             fx = LevelEffects.Build(def, levelRoot.transform, def.cubby != null && PowerColors.TryGetValue(def.cubby.grants, out var bc) ? bc : Color.white);
             BuildRivet();
@@ -583,7 +585,7 @@ namespace Rivet.Game
                     Prim(PrimitiveType.Cube, "Deck", t, new Vector3(0, -0.06f, 0), new Vector3(lift.w / 100f, 0.12f, 1.1f), darkSteelMat);
                 // warning beacon on the deck's front corner
                 var beacon = Prim(PrimitiveType.Sphere, "Beacon", t, new Vector3(lift.w / 200f - 0.06f, 0.04f, -0.5f), new Vector3(0.07f, 0.05f, 0.07f), beaconMat).GetComponent<Renderer>();
-                var bl = PointLight("Beacon Light", t, new Vector3(lift.w / 200f - 0.06f, 0.1f, -1.2f), new Color(1f, 0.6f, 0.2f), 2.4f, 2.5f);
+                var bl = PointLight("Beacon Light", t, new Vector3(lift.w / 200f - 0.06f, 0.1f, -1.2f), new Color(1f, 0.6f, 0.2f), 2.4f * Mathf.Sqrt(look.beaconScale), 2.5f * look.beaconScale);
                 var cl = Prim(PrimitiveType.Cylinder, "Cable", props, Vector3.zero, Vector3.one, darkSteelMat).transform;
                 var cr = Prim(PrimitiveType.Cylinder, "Cable", props, Vector3.zero, Vector3.one, darkSteelMat).transform;
                 liftObjs.Add((t, lift, beacon, bl, cl, cr));
@@ -757,6 +759,8 @@ namespace Rivet.Game
             return m;
         }
 
+        LevelLook look = new();
+
         void SetupCameraAndLights()
         {
             cam = Camera.main;
@@ -768,7 +772,7 @@ namespace Rivet.Game
             if (!camData) camData = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             camData.renderPostProcessing = true;
 
-            LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"));
+            LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"), look);
             // lit back wall for the lights to land on, and atmospheric haze (art review items 2 and 6)
             LevelDressing.Build(sim.level, levelRoot.transform, concreteTexture, Resources.Load<Texture2D>("RivetTextures/ConcreteNormal"));
 
