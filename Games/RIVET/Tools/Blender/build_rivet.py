@@ -288,7 +288,7 @@ b.ball(n * (R + 0.002), 0.0075, PORT, scale=(1, 1, 1))
 body = b.done()
 
 # ================= core: face plate, lens, iris, antenna (stays upright) =================
-c = Builder("Rivet_Core", [PLATE, BEZEL, CORE, SEAM, STATUS])
+c = Builder("Rivet_Core", [SHELL, BEZEL, CORE, SEAM, STATUS, PLATE, YEL, BLK])
 
 
 def plate_edge(psi):
@@ -296,12 +296,42 @@ def plate_edge(psi):
     return 1 / math.sqrt((math.cos(psi) / 42) ** 2 + (math.sin(psi) / lim_e) ** 2)
 
 
-plate = c.grid_patch(RF, HOLE, plate_edge, PLATE, n_psi=96, n_t=12)
+# the face plate is the same brushed steel as the shell (a gunmetal plate read as menacing)
+plate = c.grid_patch(RF, HOLE, plate_edge, SHELL, n_psi=96, n_t=12)
 
 
 def plate_pt(a, e, lift=0.0005):
     ar, er = math.radians(a), math.radians(e)
     return Vector((math.sin(ar) * math.cos(er), -math.cos(ar) * math.cos(er), math.sin(er))) * (RF + lift)
+
+
+# the hazard band carries on across the plate from both sides, right up to the lens ring
+BAND_E = math.degrees(BAND)
+SWD = 7.5                                    # stripe width in degrees, as on the shell
+for side in (-1, 1):
+    for k in range(7):
+        vs = []
+        for j in range(7):
+            e = -BAND_E + 2 * BAND_E * j / 6
+            lo = math.sqrt(max(0.0, 15.5 ** 2 - e * e))                              # tucked under the bezel
+            hi = 42 * math.sqrt(max(0.0, 1 - (e / (40 if e > 0 else 46)) ** 2)) - 0.6  # just inside the plate edge
+            row = []
+            for i in range(4):
+                a = 12 + (k - 1 + i / 3) * SWD + (e / BAND_E) * SWD * 0.9
+                row.append(c.bm.verts.new(plate_pt(side * min(max(a, lo), hi), e, 0.0009)))
+            vs.append(row)
+        faces = []
+        for j in range(6):
+            for i in range(3):
+                quad = (vs[j][i], vs[j][i + 1], vs[j + 1][i + 1], vs[j + 1][i])
+                if (quad[1].co - quad[0].co).length < 1e-6 and (quad[2].co - quad[3].co).length < 1e-6:
+                    continue                 # fully clamped at an end: nothing to draw
+                f = c.bm.faces.new(quad)
+                f.normal_update()
+                if f.normal.dot(f.calc_center_median()) < 0:
+                    f.normal_flip()
+                faces.append(f)
+        c.tag(faces, YEL if k % 2 == 0 else BLK)
 
 
 # the lower lip reads as a separate piece: a groove across the plate under the eye
