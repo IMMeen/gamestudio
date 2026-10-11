@@ -42,7 +42,7 @@ namespace Rivet.Game
         Color EyeColor() => sim.exiting > 0 ? EyeBeacon : EyeBlue;
         readonly List<GameObject> orbObjs = new();
         readonly List<(Material glass, Light light)> checkpointObjs = new();
-        TextMesh bayPlate;
+        TMPro.TextMeshPro bayPlate;
         GameObject levelRoot;
 
         Material concreteMat, rubbleMat, paintMat, crateMat, steelMat, darkSteelMat, orbMat, amberMat, amberOffMat;
@@ -441,19 +441,8 @@ namespace Rivet.Game
             if (def.cubby != null) BuildBay(def.cubby, props);
 
             // the signs are grouped so the menus can hide them (they'd read through the title panel)
-            signsRoot = new GameObject("Signs");
-            signsRoot.transform.SetParent(props, false);
-            foreach (var s in def.signs)
-            {
-                var go = new GameObject(s.afterCharging ? "Sign (after charging)" : "Sign");
-                go.transform.SetParent(signsRoot.transform, false);
-                go.transform.localPosition = RivetSpace.ToWorld(s.x, s.y, 0.75f);
-                var tm = go.AddComponent<TextMesh>();
-                tm.text = s.text; tm.anchor = TextAnchor.MiddleCenter; tm.characterSize = 0.045f; tm.fontSize = 48;
-                tm.color = new Color(0.78f, 0.68f, 0.32f);
-                if (displayFont) { tm.font = displayFont; tm.GetComponent<MeshRenderer>().sharedMaterial = displayFont.material; }
-                if (s.afterCharging) go.SetActive(false);
-            }
+            // stencilled steel sign plates (SignPlates)
+            signsRoot = SignPlates.Build(def.signs, props);
 
             // crates
             if (kit.Has("Crate"))
@@ -521,11 +510,8 @@ namespace Rivet.Game
             var glow = PropKit.InstanceMaterial(frame, "Bay_Glow");
             if (glow) { glow.color = color; glow.SetColor("_EmissionColor", color * 3f); }
 
-            var plateGo = new GameObject("Bay Plate");
-            plateGo.transform.SetParent(props, false);
-            plateGo.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, cb.top - 22, -0.55f);
-            bayPlate = plateGo.AddComponent<TextMesh>();
-            bayPlate.text = $"{cb.cost}"; bayPlate.anchor = TextAnchor.MiddleCenter; bayPlate.characterSize = 0.04f; bayPlate.fontSize = 48;
+            bayPlate = SignPlates.Text(props, $"{cb.cost}", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, cb.top - 22, -0.55f), 0.2f, Color.white);
+            bayPlate.name = "Bay Plate";
             PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 4.5f);
         }
 
