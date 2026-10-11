@@ -42,3 +42,6 @@ crashlytics-buildid.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# source music as delivered (the game uses the copy in Assets/Resources/Audio)
+/Music/

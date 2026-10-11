@@ -5,14 +5,15 @@ using UnityEngine.InputSystem;
 
 namespace Rivet.Game
 {
-    // All sound is synthesized, as in the prototype (spec section 11): no audio files ship. Each effect is the
-    // prototype's Web Audio recipe (oscillator tones with exponential pitch slides and decays, band-passed
-    // noise hits) rendered once into an AudioClip at startup. The wind ambience and the magnetic hum are
-    // generated live. M mutes. Controllers rumble on chain latches, hard landings, falls and power unlocks.
+    // Sound effects are synthesized, as in the prototype (spec section 11): each is the prototype's Web Audio recipe
+    // (oscillator tones with exponential pitch slides and decays, band-passed noise hits) rendered once into an
+    // AudioClip at startup, and the magnetic hum is generated live. The ambience is the one recorded track
+    // (Atmosphere001), looping. M mutes. Controllers rumble on chain latches, hard landings, falls and power unlocks.
     public class RivetAudio : MonoBehaviour
     {
         const int Rate = 44100;
         const string MuteKey = "rivet-muted";
+        const float AmbienceVolume = 0.5f; // about as loud as the old wind (RMS ~0.03), under the effects
 
         public enum Wave { Square, Triangle, Sawtooth, Sine }
 
@@ -39,12 +40,20 @@ namespace Rivet.Game
             oneShots = gameObject.AddComponent<AudioSource>();
             oneShots.playOnAwake = false; oneShots.spatialBlend = 0;
 
-            // ambient wind: soft brown noise through a low-pass whose cutoff sweeps slowly (380 Hz +/- 180)
-            var windGo = new GameObject("Wind"); windGo.transform.SetParent(transform, false);
+            // warehouse ambience: the "Atmosphere001" track (Assets/Resources/Audio, copied from the project's Music folder),
+            // streamed and looped. If it's missing, fall back to the synthesized wind: soft brown noise through a low-pass
+            // whose cutoff sweeps slowly (380 Hz +/- 180).
+            var ambience = Resources.Load<AudioClip>("Audio/Atmosphere001");
+            var windGo = new GameObject(ambience ? "Ambience" : "Wind"); windGo.transform.SetParent(transform, false);
             wind = windGo.AddComponent<AudioSource>();
-            wind.clip = WindClip(); wind.loop = true; wind.volume = 0.168f; wind.spatialBlend = 0;
-            windFilter = windGo.AddComponent<AudioLowPassFilter>();
-            windFilter.cutoffFrequency = 380; windFilter.lowpassResonanceQ = 1;
+            wind.loop = true; wind.spatialBlend = 0;
+            if (ambience) { wind.clip = ambience; wind.volume = AmbienceVolume; }
+            else
+            {
+                wind.clip = WindClip(); wind.volume = 0.168f;
+                windFilter = windGo.AddComponent<AudioLowPassFilter>();
+                windFilter.cutoffFrequency = 380; windFilter.lowpassResonanceQ = 1;
+            }
             wind.Play();
 
             // magnetic hum: generated live so its pitch and filter can follow the swing
@@ -62,7 +71,7 @@ namespace Rivet.Game
 
         void Update()
         {
-            windFilter.cutoffFrequency = 380 + 180 * Mathf.Sin(2 * Mathf.PI * 0.07f * Time.time);
+            if (windFilter) windFilter.cutoffFrequency = 380 + 180 * Mathf.Sin(2 * Mathf.PI * 0.07f * Time.time);
             if (rumbleUntil > 0 && Time.unscaledTime > rumbleUntil) { Gamepad.current?.SetMotorSpeeds(0, 0); rumbleUntil = 0; }
         }
 
