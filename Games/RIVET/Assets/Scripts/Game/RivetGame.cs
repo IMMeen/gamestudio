@@ -39,7 +39,10 @@ namespace Rivet.Game
         // understanding of the mission (he turns green as he beams out through an exit); red is aggression, for the
         // physical enemies of the later Devastation street levels (not used in Act 1 yet). Add new states here.
         public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
-        Color EyeColor() => sim.exiting > 0 ? EyeBeacon : EyeBlue;
+        Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : EyeBlue;
+        float flareT;                     // eye flares purpose-green for a moment when a power comes online
+        int deathsSeen; Vector2 deathAt;  // where Rivet was lost (the sim respawns him in the same step)
+        readonly HashSet<RivetSim.Catwalk> collapsedFx = new();
         readonly List<GameObject> orbObjs = new();
         readonly List<(Material glass, Light light)> checkpointObjs = new();
         TMPro.TextMeshPro bayPlate;
@@ -267,6 +270,7 @@ namespace Rivet.Game
 
             sim = newSim;
             prevX = sim.x; prevY = sim.y;
+            deathsSeen = sim.deaths; flareT = 0; collapsedFx.Clear();
 
             levelRoot = new GameObject("Level");
             LevelBuilder.Build(def, levelRoot.transform, concreteMat, rubbleMat, crateMat, paintMat, buildCrates: !kit.Has("Crate"));
@@ -825,6 +829,7 @@ namespace Rivet.Game
                 prevX = sim.x; prevY = sim.y;
                 sim.Step(RivetSim.STEP, inp);
                 acc -= RivetSim.STEP;
+                if (sim.deaths != deathsSeen) { deathsSeen = sim.deaths; deathAt = new Vector2(prevX, prevY); }
                 // ghost recording, 30 times a second of run time, until Rivet touches the portal
                 if (IsChallenge && ghostSamples != null && sim.exiting <= 0 && sim.runTime >= ghostNext)
                 {
@@ -834,6 +839,8 @@ namespace Rivet.Game
             }
             if (IsChallenge) { cui.SetClock(sim.runTime); ghost?.Show(sim.runTime); }
             HandleEvents();
+            // rolling fast throws sparks off steel decks and dust off concrete
+            if (fx && sim.grounded && !sim.gone) fx.Roll(RivetSpace.ToWorld(sim.x, sim.y + RivetSim.R), Mathf.Abs(sim.vx), sim.onElev != null || OnCatwalk());
             UpdateCamera(Time.deltaTime);
             UpdateVisuals();
             // magnetic hum while the field is on or Rivet hangs on a chain; it rises with swing speed
@@ -845,11 +852,40 @@ namespace Rivet.Game
             ui.UpdateHud(sim.wallet, !sim.canJump, HeightFraction(sim.y), active);
         }
 
+        bool OnCatwalk() => sim.catwalks.Exists(c => c.state != RivetSim.CatwalkState.Gone && sim.x > c.x && sim.x < c.x + c.w && Mathf.Abs(sim.y + RivetSim.R - (c.y + c.dy)) < 6);
+
+        // Visual effects for gameplay moments (art review item 7); positions are taken before the sim's state moves on.
+        void EventEffects(SimEvent e)
+        {
+            if (!fx) return;
+            var bottom = RivetSpace.ToWorld(sim.x, sim.y + RivetSim.R);
+            switch (e)
+            {
+                case SimEvent.Land: fx.Land(bottom, false); break;
+                case SimEvent.HardLand: fx.Land(bottom, true); break;
+                case SimEvent.DoubleJump: fx.DoubleJump(bottom); break;
+                case SimEvent.Bonk: case SimEvent.ChainBonk: fx.Bonk(RivetSpace.ToWorld(sim.x, sim.y - RivetSim.R, -0.1f)); break;
+                case SimEvent.Die: case SimEvent.AcidDeath: fx.Death(RivetSpace.ToWorld(deathAt), EyeColor(), e == SimEvent.AcidDeath); break;
+                case SimEvent.Checkpoint: if (sim.cp != null) fx.Ignite(RivetSpace.ToWorld(sim.cp.pos.x, sim.cp.pos.y - 62)); break;
+                case SimEvent.SkillUnlocked:
+                    fx.PowerOnline(RivetSpace.ToWorld(sim.x, sim.y), PowerColors.TryGetValue(sim.skillName, out var pc) ? pc : Color.white);
+                    flareT = 1f;
+                    break;
+                case SimEvent.CatwalkCollapse:
+                    foreach (var c in sim.catwalks)
+                        if (c.state == RivetSim.CatwalkState.Falling && collapsedFx.Add(c))
+                            fx.Collapse(RivetSpace.ToWorld(c.x, c.y + c.dy), RivetSpace.ToWorld(c.x + c.w, c.y + c.dy));
+                    break;
+            }
+        }
+
         void HandleEvents()
         {
+            collapsedFx.RemoveWhere(c => c.state == RivetSim.CatwalkState.Ok); // catwalks reset on respawn
             foreach (var e in sim.events)
             {
                 PlaySound(e);
+                EventEffects(e);
                 switch (e)
                 {
                     case SimEvent.HardLand: shake = 6; break;
@@ -869,7 +905,7 @@ namespace Rivet.Game
                         break;
                     case SimEvent.InfuseStart: ui.Banner("CHARGING", "", 2.3f); break;
                     case SimEvent.NotEnoughOrbs: ui.Banner("NOT ENOUGH ORBS", $"{sim.wallet} / {sim.level.cubby.cost}", 2.5f, new Color(1f, 0.38f, 0.32f)); break;
-                    case SimEvent.Orb: ui.PulseWallet(); break;
+                    case SimEvent.Orb: break; // the wallet pulses when the orb's spark reaches it (UpdateVisuals)
                     case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
                     case SimEvent.LevelDone when IsChallenge:
                         ChallengeDone();
@@ -965,6 +1001,7 @@ namespace Rivet.Game
             float pw = sim.power;
             float glow = Mathf.InverseLerp(0.3f, 1.1f, pw);
             UpdateFace(Time.deltaTime, glow);
+            flareT = Mathf.Max(0, flareT - Time.deltaTime);
             var coreCol = EyeColor();
             coreMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(0.12f, 7f, glow * glow + Mathf.Max(0, pw - 1.1f)));
             if (antennaMat) antennaMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(1.2f, 3.5f, glow));
@@ -975,16 +1012,31 @@ namespace Rivet.Game
             for (int i = 0; i < orbObjs.Count; i++)
             {
                 bool got = sim.orbs[i].got;
-                if (got && orbObjs[i].activeSelf && fx) { fx.OrbCollected(orbObjs[i].transform.position); happyT = 0.6f; } // sparkle as it's picked up, and Rivet squints happily
+                if (got && orbObjs[i].activeSelf)
+                {
+                    // sparkle as it's picked up, Rivet squints happily, and a spark flies to the wallet on the HUD
+                    if (fx) fx.OrbCollected(orbObjs[i].transform.position);
+                    happyT = 0.6f;
+                    ui.FlyToWallet(cam.WorldToScreenPoint(orbObjs[i].transform.position));
+                }
                 if (orbObjs[i].activeSelf == got) orbObjs[i].SetActive(!got);
-                if (!got) orbObjs[i].transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 1.6f + i) * 35, Time.time * 25 + i * 30);
+                if (!got)
+                {
+                    // slow bob (+/-4 px over 2 s) and spin, phases staggered so a row of orbs doesn't move in lockstep
+                    var p = sim.orbs[i].pos;
+                    orbObjs[i].transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 4 * Mathf.Sin(Time.time * Mathf.PI + i * 1.3f));
+                    orbObjs[i].transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 1.6f + i) * 35, Time.time * 25 + i * 30);
+                }
             }
             for (int i = 0; i < checkpointObjs.Count; i++)
             {
                 bool on = sim.checkpoints[i].active;
                 var glass = checkpointObjs[i].glass;
-                if (glass) { glass.EnableKeyword("_EMISSION"); glass.SetColor("_EmissionColor", on ? new Color(1f, 0.6f, 0.25f) * 4f : new Color(0.1f, 0.06f, 0.02f)); }
-                checkpointObjs[i].light.intensity = on ? 3f : 0f;
+                // the lantern ramps up over about 0.3 s when it catches, rather than snapping on
+                var lantern = checkpointObjs[i].light;
+                lantern.intensity = Mathf.MoveTowards(lantern.intensity, on ? 3f : 0f, Time.deltaTime * 10f);
+                float lit = lantern.intensity / 3f;
+                if (glass) { glass.EnableKeyword("_EMISSION"); glass.SetColor("_EmissionColor", Color.Lerp(new Color(0.1f, 0.06f, 0.02f), new Color(1f, 0.6f, 0.25f) * 4f, lit)); }
             }
             foreach (var (pivot, ch) in chainObjs)
                 pivot.localRotation = Quaternion.Euler(0, 0, ch.theta * Mathf.Rad2Deg);

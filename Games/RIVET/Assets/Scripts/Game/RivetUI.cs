@@ -402,6 +402,40 @@ namespace Rivet.Game
 
         public void PulseWallet() => walletPulse = 0.35f;
 
+        // A collected orb's spark flies from where it was (screen pixels) to the wallet icon, easing in over 0.35 s,
+        // and the wallet pulses when it lands.
+        readonly List<(RectTransform rt, Vector2 from, float t)> flights = new();
+        public void FlyToWallet(Vector3 screen)
+        {
+            if (!hud.activeSelf || !walletGroup.gameObject.activeInHierarchy) { PulseWallet(); return; }
+            var img = Img("Orb Spark", hud.transform, new Color(0.6f, 0.95f, 1f));
+            img.sprite = HexSprite();
+            img.rectTransform.sizeDelta = new Vector2(14, 12);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)hud.transform, screen, null, out var local);
+            img.rectTransform.anchorMin = img.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            img.rectTransform.anchoredPosition = local;
+            flights.Add((img.rectTransform, local, 0));
+        }
+
+        void UpdateFlights(float dt)
+        {
+            if (flights.Count == 0) return;
+            var icon = walletGroup.Find("OrbIcon") as RectTransform;
+            var corners = new Vector3[4]; icon.GetWorldCorners(corners);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)hud.transform, (corners[0] + corners[2]) / 2, null, out var target);
+            for (int i = flights.Count - 1; i >= 0; i--)
+            {
+                var (rt, from, t) = flights[i];
+                t += dt / 0.35f;
+                if (t >= 1 || !rt) { if (rt) Destroy(rt.gameObject); flights.RemoveAt(i); PulseWallet(); continue; }
+                float k = t * t * t; // ease in: lifts off gently, then snaps into the wallet
+                var arc = new Vector2(0, Mathf.Sin(t * Mathf.PI) * 40);
+                rt.anchoredPosition = Vector2.Lerp(from, target, k) + arc;
+                rt.localScale = Vector3.one * Mathf.Lerp(1.3f, 0.7f, k);
+                flights[i] = (rt, from, t);
+            }
+        }
+
         public void SetMuted(bool muted) => soundLabel.text = muted ? "Sound: off (M)" : "Sound: on (M)";
 
         public void Banner(string big, string small, float seconds, Color? color = null)
@@ -445,6 +479,7 @@ namespace Rivet.Game
             }
 
             float dt = Time.deltaTime; // capped by Unity, so a stalled frame can't skip a whole banner
+            UpdateFlights(dt);
             walletPulse = Mathf.Max(0, walletPulse - dt);
             walletGroup.localScale = Vector3.one * (1 + walletPulse * 0.8f);
             bannerTime = Mathf.Max(0, bannerTime - dt);

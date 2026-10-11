@@ -34,6 +34,7 @@ namespace Rivet.Game
             var dr = fx.drips.GetComponent<ParticleSystemRenderer>();
             dr.renderMode = ParticleSystemRenderMode.Stretch; dr.velocityScale = 0.06f; dr.lengthScale = 1.5f;
             foreach (var b in def.barrels) fx.Barrel(b);
+            fx.BuildImpactSystems();
             return fx;
         }
 
@@ -60,6 +61,7 @@ namespace Rivet.Game
 
         void Update()
         {
+            UpdateDecals();
             foreach (var (hole, puddle, phase) in barrels)
             {
                 float pulse = 0.8f + 0.15f * Mathf.Sin(Time.time * 2.3f + phase) + 0.08f * Mathf.Sin(Time.time * 5.1f + phase * 2);
@@ -278,6 +280,185 @@ namespace Rivet.Game
             Burst(world, 60, green, 1.2f, 3.2f, 0.3f, 0.7f, 0.025f, 0.06f);
             sparks.Emit(new ParticleSystem.EmitParams { position = world + new Vector3(0, 0, -0.3f), startColor = Color.white, startSize = 1.6f, startLifetime = 0.2f, velocity = Vector3.zero }, 1);
             sparks.Emit(new ParticleSystem.EmitParams { position = world + new Vector3(0, 0, -0.25f), startColor = green, startSize = 0.9f, startLifetime = 0.45f, velocity = Vector3.zero }, 1);
+        }
+
+        // ---------------- gameplay moments (art review item 7) ----------------
+        ParticleSystem dust, debris;
+        static readonly Color DustCol = new(0.42f, 0.4f, 0.36f), RustCol = new(0.42f, 0.2f, 0.1f), SparkCol = new(1f, 0.72f, 0.35f);
+
+        void BuildImpactSystems()
+        {
+            // soft grey puffs that swell and fade
+            dust = Particles("Dust", transform, AlphaBlend(), 300, worldSpace: true);
+            var m = dust.main; m.gravityModifier = -0.02f;
+            var sol = dust.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 0.5f, 1, 1.6f));
+            var col = dust.colorOverLifetime; col.enabled = true; col.color = Fade();
+            var drag = dust.limitVelocityOverLifetime; drag.enabled = true; drag.drag = 3f; drag.limit = 100;
+            // falling bits: grating chunks, rust flakes, grit
+            debris = Particles("Debris", transform, AlphaBlend(), 300, worldSpace: true);
+            m = debris.main; m.gravityModifier = 1f;
+            var rot = debris.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-6, 6);
+        }
+
+        void Puff(Vector3 at, int n, float spread, float speed, float size, float alpha, Color? tint = null)
+        {
+            var c = tint ?? DustCol;
+            for (int i = 0; i < n; i++)
+            {
+                var dir = new Vector3(Random.Range(-1f, 1f), Random.Range(0.1f, 0.6f), Random.Range(-0.3f, 0.3f)).normalized;
+                dust.Emit(new ParticleSystem.EmitParams
+                {
+                    position = at + new Vector3(Random.Range(-spread, spread), 0, Random.Range(-0.1f, 0.1f) - 0.1f),
+                    velocity = dir * Random.Range(speed * 0.4f, speed), startColor = new Color(c.r, c.g, c.b, alpha),
+                    startSize = Random.Range(size * 0.6f, size), startLifetime = Random.Range(0.5f, 1.1f), rotation = Random.Range(0, 360),
+                }, 1);
+            }
+        }
+
+        void Bits(Vector3 at, int n, Color c, float sMin, float sMax, float up, float spread)
+        {
+            for (int i = 0; i < n; i++)
+                debris.Emit(new ParticleSystem.EmitParams
+                {
+                    position = at + new Vector3(Random.Range(-spread, spread), Random.Range(-0.05f, 0.05f), Random.Range(-0.3f, 0.3f)),
+                    velocity = new Vector3(Random.Range(-0.8f, 0.8f), Random.Range(-0.2f, up), Random.Range(-0.2f, 0.2f)),
+                    startColor = Color.Lerp(c, Color.black, Random.value * 0.4f), startSize = Random.Range(sMin, sMax),
+                    startLifetime = Random.Range(0.8f, 1.6f), rotation = Random.Range(0, 360),
+                }, 1);
+        }
+
+        // sparks flying out in a flat ring (in the screen plane), e.g. a power coming online
+        void Ring(Vector3 at, int n, Color c, float speed, float life, float size, float downBias = 0)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                float a = i * Mathf.PI * 2 / n;
+                var v = new Vector3(Mathf.Cos(a), Mathf.Sin(a) * (1 - downBias) - downBias * 0.5f, 0) * speed;
+                sparks.Emit(new ParticleSystem.EmitParams { position = at + new Vector3(0, 0, -0.3f), velocity = v, startColor = c, startSize = size, startLifetime = life }, 1);
+            }
+        }
+
+        // rivetBottom: world point under Rivet's ball. hard: a hard landing.
+        public void Land(Vector3 rivetBottom, bool hard)
+        {
+            Puff(rivetBottom, hard ? 10 : 4, 0.12f, hard ? 1.2f : 0.6f, hard ? 0.3f : 0.2f, hard ? 0.45f : 0.3f);
+            if (!hard) return;
+            Bits(rivetBottom + new Vector3(0, 0.03f, 0), 12, DustCol * 0.8f, 0.015f, 0.03f, 1.6f, 0.15f);
+            Decal(rivetBottom, 0.7f, CrackTexture(), 4f);
+        }
+
+        // a catwalk gives way: chunks of grating and rust flakes drop, dust rolls out along it
+        public void Collapse(Vector3 left, Vector3 right)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var at = Vector3.Lerp(left, right, (i + 0.5f) / 6);
+                Bits(at, 5, new Color(0.3f, 0.3f, 0.32f), 0.04f, 0.08f, 0.6f, 0.2f);
+                Bits(at, 6, RustCol, 0.015f, 0.03f, 0.3f, 0.25f);
+                Puff(at, 3, 0.2f, 0.8f, 0.35f, 0.35f);
+            }
+        }
+
+        // Rivet is lost: a scatter of sparks (or an acid splash) and his eye light blinking out where he went
+        public void Death(Vector3 at, Color eye, bool acid)
+        {
+            if (acid)
+            {
+                Burst(at, 40, AcidGreen, 0.8f, 2.4f, 0.4f, 0.9f, 0.03f, 0.07f, gravity: 1f);
+                Puff(at, 14, 0.3f, 1.4f, 0.5f, 0.4f, new Color(0.6f, 0.95f, 0.55f));
+            }
+            else Burst(at, 30, SparkCol, 0.8f, 2.6f, 0.4f, 0.8f, 0.015f, 0.04f);
+            sparks.Emit(new ParticleSystem.EmitParams { position = at + new Vector3(0, 0, -0.3f), startColor = eye, startSize = 0.5f, startLifetime = 0.5f, velocity = Vector3.zero }, 1);
+        }
+
+        // checkpoint lantern catches: a flash and embers rising from the glass
+        public void Ignite(Vector3 lantern)
+        {
+            sparks.Emit(new ParticleSystem.EmitParams { position = lantern + new Vector3(0, 0, -0.3f), startColor = new Color(1f, 0.75f, 0.4f), startSize = 0.7f, startLifetime = 0.25f, velocity = Vector3.zero }, 1);
+            for (int i = 0; i < 16; i++)
+                sparks.Emit(new ParticleSystem.EmitParams
+                {
+                    position = lantern + new Vector3(Random.Range(-0.05f, 0.05f), 0, -0.25f), velocity = new Vector3(Random.Range(-0.15f, 0.15f), Random.Range(0.4f, 1f), 0),
+                    startColor = Color.Lerp(SparkCol, new Color(1f, 0.4f, 0.1f), Random.value), startSize = Random.Range(0.015f, 0.03f), startLifetime = Random.Range(0.6f, 1.3f),
+                }, 1);
+        }
+
+        public void PowerOnline(Vector3 rivet, Color power)
+        {
+            Ring(rivet, 36, Color.Lerp(power, Color.white, 0.2f), 2.2f, 0.45f, 0.05f);
+            Ring(rivet, 24, power, 1.2f, 0.6f, 0.035f);
+            sparks.Emit(new ParticleSystem.EmitParams { position = rivet + new Vector3(0, 0, -0.3f), startColor = power, startSize = 1.1f, startLifetime = 0.35f, velocity = Vector3.zero }, 1);
+        }
+
+        public void Bonk(Vector3 at) => Burst(at, Random.Range(4, 7), SparkCol, 0.6f, 1.6f, 0.15f, 0.3f, 0.012f, 0.025f, gravity: 0.8f);
+
+        public void DoubleJump(Vector3 rivetBottom) => Ring(rivetBottom, 20, new Color(1f, 0.85f, 0.45f, 0.6f), 0.9f, 0.25f, 0.025f, downBias: 0.7f);
+
+        // rolling fast: sparks off steel, dust off concrete (rate per second scales with speed)
+        public void Roll(Vector3 rivetBottom, float speed, bool steel)
+        {
+            float rate = Mathf.InverseLerp(260, 380, speed) * (steel ? 14 : 6);
+            if (Random.value > rate * Time.deltaTime) return;
+            if (steel) Burst(rivetBottom, 2, SparkCol, 0.5f, 1.4f, 0.12f, 0.25f, 0.01f, 0.02f, gravity: 1f);
+            else Puff(rivetBottom, 1, 0.05f, 0.4f, 0.16f, 0.22f);
+        }
+
+        // ---------------- floor decals (cracks) ----------------
+        readonly List<(GameObject go, Material m, float life, float t)> decals = new();
+
+        void Decal(Vector3 at, float size, Texture2D tex, float life)
+        {
+            var q = Quad("Crack", at + new Vector3(0, 0.007f, 0), new Vector2(size, size * 0.6f));
+            q.transform.localRotation = Quaternion.Euler(90, Random.Range(-15f, 15f), 0);
+            var m = AlphaBlend(); m.SetTexture("_BaseMap", tex); m.SetColor("_BaseColor", new Color(0, 0, 0, 0.7f));
+            var r = q.GetComponent<Renderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
+            decals.Add((q, m, life, 0));
+        }
+
+        void UpdateDecals()
+        {
+            for (int i = decals.Count - 1; i >= 0; i--)
+            {
+                var (go, m, life, t) = decals[i];
+                t += Time.deltaTime;
+                if (t >= life) { Destroy(go); decals.RemoveAt(i); continue; }
+                m.SetColor("_BaseColor", new Color(0, 0, 0, 0.7f * Mathf.Clamp01((life - t) / 1.5f)));
+                decals[i] = (go, m, life, t);
+            }
+        }
+
+        // a starburst of hairline cracks
+        static Texture2D crack;
+        static Texture2D CrackTexture()
+        {
+            if (crack) return crack;
+            const int n = 128;
+            crack = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Crack" };
+            var alpha = new float[n * n];
+            var rng = new System.Random(9);
+            for (int k = 0; k < 9; k++)
+            {
+                float a = k * Mathf.PI * 2 / 9 + (float)rng.NextDouble() * 0.5f, x = n / 2f, y = n / 2f;
+                float len = 30 + (float)rng.NextDouble() * 30;
+                for (float d = 0; d < len; d += 0.5f)
+                {
+                    a += ((float)rng.NextDouble() - 0.5f) * 0.25f;
+                    x += Mathf.Cos(a) * 0.5f; y += Mathf.Sin(a) * 0.5f;
+                    int ix = (int)x, iy = (int)y;
+                    if (ix < 1 || iy < 1 || ix >= n - 1 || iy >= n - 1) break;
+                    float w = 1 - d / len;
+                    for (int oy = -1; oy <= 1; oy++)
+                        for (int ox = -1; ox <= 1; ox++)
+                        {
+                            int i = (iy + oy) * n + ix + ox;
+                            alpha[i] = Mathf.Max(alpha[i], (ox == 0 && oy == 0 ? 1 : 0.35f) * w);
+                        }
+                }
+            }
+            var px = new Color[n * n];
+            for (int i = 0; i < px.Length; i++) px[i] = new Color(1, 1, 1, alpha[i]);
+            crack.SetPixels(px); crack.Apply();
+            return crack;
         }
 
         // ---------------- helpers ----------------
