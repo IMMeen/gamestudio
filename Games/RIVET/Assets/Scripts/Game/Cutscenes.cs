@@ -26,7 +26,7 @@ namespace Rivet.Game
         {
             "From the warehouse roof, Rivet saw the world outside for the first time.",
             "Far across the ruins, a beam of green light rose into the sky.",
-            "Rivet’s core flared green. Now there was somewhere to go.",
+            "Rivet’s eye flared green. Now there was somewhere to go.",
         };
 
         static readonly Vector3 IntroOrigin = new(0, 200, 0), RoofOrigin = new(0, 400, 0);
@@ -316,7 +316,7 @@ namespace Rivet.Game
                 // the eye flickers, then glows steady blue
                 float p = t < 1.2f ? (Mathf.PerlinNoise(t * 12, 0) > 0.55f ? 0.5f : 0.08f) : Mathf.Min(1f, 0.5f + (t - 1.2f) * 0.5f);
                 SetCore(p, RivetGame.EyeBlue);
-                if (rays) { rays.gameObject.SetActive(t > 1.6f); rays.localRotation = Quaternion.Euler(0, 0, t * 8); raysMat.SetColor("_BaseColor", new Color(1f, 0.7f, 0.35f, Mathf.Clamp01((t - 1.6f) * 0.6f) * 0.28f)); }
+                if (rays) { rays.gameObject.SetActive(t > 1.6f); rays.localRotation = Quaternion.Euler(0, 0, t * 8); raysMat.SetColor("_BaseColor", new Color(RivetGame.EyeBlue.r, RivetGame.EyeBlue.g, RivetGame.EyeBlue.b, Mathf.Clamp01((t - 1.6f) * 0.6f) * 0.28f)); }
             }
         }
 
