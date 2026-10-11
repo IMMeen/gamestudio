@@ -27,7 +27,9 @@ namespace Rivet.Game
 
         // Builds every sign of the level under a "Signs" root. Signs flagged "after charging" are grouped under objects
         // named "Sign (after charging)" and start hidden (RivetGame reveals them when the bay's power comes online).
-        public static GameObject Build(IReadOnlyList<Sign> signs, Transform parent)
+        // maxRight (game px): plates that would run past it slide left to end there (the shafts' start view ends at x 820,
+        // and a sign that runs under the height meter can't be read)
+        public static GameObject Build(IReadOnlyList<Sign> signs, Transform parent, float maxRight = float.MaxValue)
         {
             var root = new GameObject("Signs");
             root.transform.SetParent(parent, false);
@@ -36,7 +38,7 @@ namespace Rivet.Game
                 bool after = group[0].afterCharging;
                 var go = new GameObject(after ? "Sign (after charging)" : "Sign");
                 go.transform.SetParent(root.transform, false);
-                BuildPlate(go.transform, group);
+                BuildPlate(go.transform, group, maxRight);
                 if (after) go.SetActive(false);
             }
             return root;
@@ -55,7 +57,7 @@ namespace Rivet.Game
             return groups;
         }
 
-        static void BuildPlate(Transform holder, List<Sign> lines)
+        static void BuildPlate(Transform holder, List<Sign> lines, float maxRight)
         {
             // text first, so the plate can be fitted round it
             var min = new Vector2(float.MaxValue, float.MaxValue); var max = new Vector2(float.MinValue, float.MinValue);
@@ -69,6 +71,12 @@ namespace Rivet.Game
                 min = Vector2.Min(min, c - e); max = Vector2.Max(max, c + e);
             }
             min -= new Vector2(Pad, Pad); max += new Vector2(Pad, Pad + Stripe);
+            float over = max.x - maxRight / RivetSpace.PxPerUnit;
+            if (over > 0)
+            {
+                foreach (Transform t in holder) t.localPosition -= new Vector3(over, 0, 0);
+                min.x -= over; max.x -= over;
+            }
             var size = max - min; var mid = (min + max) / 2;
 
             // the plate: a thin steel slab just behind the text

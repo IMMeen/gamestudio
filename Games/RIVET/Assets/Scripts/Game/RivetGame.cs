@@ -462,7 +462,7 @@ namespace Rivet.Game
 
             // the signs are grouped so the menus can hide them (they'd read through the title panel)
             // stencilled steel sign plates (SignPlates)
-            signsRoot = SignPlates.Build(def.signs, props);
+            signsRoot = SignPlates.Build(def.signs, props, def.vertical ? 770 : float.MaxValue);
 
             // crates
             if (kit.Has("Crate"))
