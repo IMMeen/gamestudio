@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -26,7 +26,7 @@ namespace Rivet.Game
         {
             "From the warehouse roof, Rivet saw the world outside for the first time.",
             "Far across the ruins, a beam of green light rose into the sky.",
-            "Rivetâ€™s eye flared green. Now there was somewhere to go.",
+            "Rivet’s eye flared green. Now there was somewhere to go.",
         };
 
         static readonly Vector3 IntroOrigin = new(0, 200, 0), RoofOrigin = new(0, 400, 0);
@@ -101,7 +101,7 @@ namespace Rivet.Game
             index = i; shotTime = 0; fade = 1;
             // no captions: the images tell the story (the caption strings are kept as the shot list and for reference)
             caption.text = "";
-            nextLabel.text = "<size=200%>â€º</size>";
+            nextLabel.text = "<size=200%>›</size>";
             for (int d = 0; d < dots.Count; d++) dots[d].color = d == i ? Amber : new Color(0.78f, 0.83f, 0.74f, 0.3f);
             foreach (var o in shotObjects) if (o) Destroy(o);
             shotObjects.Clear();
@@ -581,7 +581,7 @@ namespace Rivet.Game
                     rays = Shot(RaysQuad(rivet, new Color(0.45f, 1f, 0.5f))).transform;
                     var ringGo = Shot(new GameObject("Pulse Ring")); ringGo.transform.SetParent(rivet, false); ringGo.transform.localPosition = new Vector3(0, 0, -0.22f);
                     // a thin additive ring with soft edges that expands and fades (it no longer covers Rivet)
-                    ringGo.AddComponent<MeshFilter>().sharedMesh = Ring(0.22f, 0.24f, 64);
+                    ringGo.AddComponent<MeshFilter>().sharedMesh = Ring(0.225f, 0.235f, 64);
                     ringMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
                     LevelLighting.SetAdditive(ringMat);
                     ringGo.AddComponent<MeshRenderer>().sharedMaterial = ringMat;
@@ -769,11 +769,11 @@ namespace Rivet.Game
             RivetUI.Stretch(caption.rectTransform);
             caption.rectTransform.offsetMin = new Vector2(100, 0); caption.rectTransform.offsetMax = new Vector2(-205, 0);
 
-            var next = RivetUI.MakeButton(bottom, "â€º", 26, 40, Next);
+            var next = RivetUI.MakeButton(bottom, "›", 26, 40, Next);
             var nrt = (RectTransform)next.transform;
             // small and semi-transparent, so it doesn't compete with images that have no captions (art review item 14)
             nrt.anchorMin = nrt.anchorMax = nrt.pivot = new Vector2(1, 0.5f); nrt.anchoredPosition = new Vector2(-20, 0); nrt.sizeDelta = new Vector2(64, 30);
-            var colors = next.colors; colors.normalColor = new Color(0.6f, 0.38f, 0.1f, 0.45f); colors.highlightedColor = colors.selectedColor = new Color(Amber.r, Amber.g, Amber.b, 0.75f); next.colors = colors;
+            var colors = next.colors; colors.normalColor = new Color(0.6f, 0.38f, 0.1f, 0.45f); colors.highlightedColor = new Color(Amber.r, Amber.g, Amber.b, 0.75f); colors.selectedColor = new Color(Amber.r, Amber.g, Amber.b, 0.5f); next.colors = colors;
             nextLabel = next.GetComponentInChildren<TextMeshProUGUI>();
 
             var skip = RivetUI.MakeButton(top, "Skip", 13, 26, Finish);
