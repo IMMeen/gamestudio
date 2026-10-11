@@ -15,6 +15,7 @@ Version numbers: builds use `major.minor.patch` (minor for new features, patch f
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.2.6 | 2026-10-11 | Rolled back to the synthesized wind ambience (same as v0.2.4); the Atmosphere001 track is removed from the project. |
 | 0.2.5 | 2026-10-11 | Warehouse ambience is the Atmosphere001 track from the Music folder (streamed, looping, volume 0.5) instead of the synthesized wind. |
 | 0.2.4 | 2026-10-11 | Cutscenes have no captions; catwalks lose their unanchored hanger rods (only lifts hang from cables); teleport beam centred in the transporter; charging bays show just the cost number and have no entrance frame, with a shimmering yellow energy field across the opening that Rivet rolls through. |
 | 0.2.3 | 2026-10-11 | Version number on the title menu; red aggression eye colour defined for later levels. |
@@ -32,6 +33,7 @@ Version numbers: builds use `major.minor.patch` (minor for new features, patch f
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.5 | 2026-10-11 | Audio section rolled back to the synthesized wind ambience (text identical to v1.3). |
 | 1.4 | 2026-10-11 | Section 11 (Audio): ambience is the recorded Atmosphere001 track; effects stay synthesized. |
 | 1.3 | 2026-10-11 | Cutscenes described without captions and stills re-captured; charging bay (yellow energy field, number-only cost) and freight lifts (plain platforms on two cables) updated in sections 5 and 6, with new thumbnails. |
 | 1.2 | 2026-10-11 | New table in section 2, "Eye color as an emotional state indicator" (blue default, green purpose, red aggression). "3. Controls" moves to page 7; later pages, contents and bookmarks renumbered. Version line on the cover. |
