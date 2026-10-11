@@ -9,8 +9,9 @@ Writes:
 
 Design: a 36 cm steel ball-bearing droid. Brushed steel shell in four panels with a chipped yellow/black chevron band
 round the equator, a magnet emitter with copper coils on the back and a charging-port hatch on the right side. On the
-front, a gunmetal face plate with eight hex rivets frames a convex amber lens behind a six-blade iris, with two
-articulated eyelid shutters; a bent antenna with a red status light sits on top.
+front, a steel face plate flush with the shell, carrying the band across to the lens ring, with eight hex rivets,
+frames a blue-glowing lens behind a six-blade iris and two articulated eyelid shutters; a bent antenna sits on top
+with a status light that always matches the eye (the eye colour shows Rivet's state).
 
 The model faces the camera along Blender -Y, up is +Z. Exported objects:
   Rivet_Body       the shell: rolls (spins about the view axis)
@@ -71,8 +72,8 @@ BLK = material("Rivet_HazardBlack", "0F0E0D", 0.1, 0.55)
 PLATE = material("Rivet_FacePlate", "5C6168", 0.9, 0.4)
 BEZEL = material("Rivet_Bezel", "121314", 0.8, 0.3)
 COPPER = material("Rivet_Copper", "C76B38", 1.0, 0.35)
-CORE = material("Rivet_Core", "FFB03C", 0.0, 0.1, emit="FFB03C", strength=3.0)
-STATUS = material("Rivet_Status", "FF3C28", 0.0, 0.3, emit="FF3C28", strength=4.0)
+CORE = material("Rivet_Core", "4CB8FF", 0.0, 0.1, emit="4CB8FF", strength=3.0)       # the eye glows blue
+STATUS = material("Rivet_Status", "4CB8FF", 0.0, 0.3, emit="4CB8FF", strength=4.0)   # antenna light matches the eye
 PORT = material("Rivet_Port", "6FE3FF", 0.0, 0.3, emit="6FE3FF", strength=3.0)
 
 
@@ -277,7 +278,7 @@ for side in (-1, 1):
         b.surface_box(n, (1, 0, 0), (0.028, 0.0045, 0.004), R * 1.024, SEAM)
 
 # charging-port hatch on the right side, below the band, with its cyan light
-n = Vector((-1, 0.05, -0.32)).normalized()
+n = Vector((1, 0.05, -0.32)).normalized()    # +X: the side the turnaround calls "right side"
 up = Vector((0, 0, 1))
 u = (up - n * up.dot(n)).normalized()
 w = n.cross(u)
@@ -306,19 +307,28 @@ def plate_pt(a, e, lift=0.0005):
 
 
 # the hazard band carries on across the plate from both sides, right up to the lens ring
-BAND_E = math.degrees(BAND)
-SWD = 7.5                                    # stripe width in degrees, as on the shell
+# Each plate stripe is the body's stripe k (same longitudes, rows and lean), so at rest the two line up exactly;
+# they're clipped to the plate between the lens ring and the plate edge, on each side.
+def wrap(a):
+    return (a + 180) % 360 - 180
+
+
 for side in (-1, 1):
-    for k in range(7):
+    for k in range(NSTRIPE):
+        if abs(wrap(math.degrees(k * SW) + 90)) > 60:
+            continue                         # stripes nowhere near the front
         vs = []
         for j in range(7):
-            e = -BAND_E + 2 * BAND_E * j / 6
+            z = -ZB + 2 * ZB * j / 6
+            e = math.degrees(math.asin(z / RB))
+            shear = (z / ZB) * SW * 0.9
             lo = math.sqrt(max(0.0, 15.5 ** 2 - e * e))                              # tucked under the bezel
             hi = 42 * math.sqrt(max(0.0, 1 - (e / (40 if e > 0 else 46)) ** 2)) - 0.6  # just inside the plate edge
             row = []
             for i in range(4):
-                a = 12 + (k - 1 + i / 3) * SWD + (e / BAND_E) * SWD * 0.9
-                row.append(c.bm.verts.new(plate_pt(side * min(max(a, lo), hi), e, 0.0009)))
+                a = wrap(math.degrees(k * SW + SW * i / 3 + shear) + 90)              # longitude from the front
+                a = min(max(a, lo), hi) if side > 0 else max(min(a, -lo), -hi)
+                row.append(c.bm.verts.new(plate_pt(a, e, 0.0009)))
             vs.append(row)
         faces = []
         for j in range(6):

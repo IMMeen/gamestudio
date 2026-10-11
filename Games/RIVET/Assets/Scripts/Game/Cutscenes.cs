@@ -44,7 +44,7 @@ namespace Rivet.Game
 
         GameObject setRoot;
         readonly List<GameObject> shotObjects = new();   // per-shot extras, rebuilt on each image
-        Transform rivet; Material rivetCore; Light rivetLight; Transform rays; Material raysMat; Transform ring; Material ringMat;
+        Transform rivet; Material rivetCore, rivetAntenna; Light rivetLight; Transform rays; Material raysMat; Transform ring; Material ringMat;
         Transform fallingBeam; Light beaconLight; Transform beaconBeam;
 
         // chrome
@@ -195,19 +195,21 @@ namespace Rivet.Game
                         if (!mats[i]) continue;
                         var copy = new Material(mats[i]);
                         if (copy.name.StartsWith("Rivet_Core") && !copy.name.Contains("Rim")) { copy.EnableKeyword("_EMISSION"); rivetCore = copy; }
+                        else if (copy.name.StartsWith("Rivet_Status")) { copy.EnableKeyword("_EMISSION"); rivetAntenna = copy; } // matches the eye
                         else if (dusty) { copy.color *= 0.55f; copy.SetFloat("_Smoothness", 0.15f); }
                         mats[i] = copy;
                     }
                     r.sharedMaterials = mats;
                 }
             }
-            rivetLight = AddLight(holder, "Core Light", LightType.Point, new Vector3(0, 0, -0.5f), new Color(1f, 0.65f, 0.3f), 0, 2.5f);
+            rivetLight = AddLight(holder, "Core Light", LightType.Point, new Vector3(0, 0, -0.5f), RivetGame.EyeBlue, 0, 2.5f);
             return holder;
         }
 
         void SetCore(float power, Color color)
         {
             if (rivetCore) rivetCore.SetColor("_EmissionColor", color * Mathf.Lerp(0.05f, 3.5f, Mathf.Clamp01(power)));
+            if (rivetAntenna) rivetAntenna.SetColor("_EmissionColor", color * Mathf.Lerp(0.3f, 3f, Mathf.Clamp01(power)));
             if (rivetLight) { rivetLight.color = color; rivetLight.intensity = power * 3f; rivetLight.range = 1.2f + power * 2.5f; }
         }
 
@@ -291,7 +293,7 @@ namespace Rivet.Game
                 }
                 Box("Beam", wreck, new Vector3(0.9f, 0.1f, 0.6f), new Vector3(1.9f, 0.16f, 0.16f), rust, new Vector3(0, 25, 8));
                 rivet = SpawnRivet(wreck, new Vector3(0, 0.18f, 0.1f), dusty: true);
-                SetCore(0, new Color(1f, 0.55f, 0.2f));
+                SetCore(0, RivetGame.EyeBlue);
             }
             if (i == 3)
             {
@@ -311,9 +313,9 @@ namespace Rivet.Game
             if (fallingBeam) fallingBeam.localPosition = new Vector3(0.1f, Mathf.Max(1.35f, 2.3f - t * 0.12f), 0.2f);
             if (index == 3 && rivet)
             {
-                // the core flickers, then glows steady amber
+                // the eye flickers, then glows steady blue
                 float p = t < 1.2f ? (Mathf.PerlinNoise(t * 12, 0) > 0.55f ? 0.5f : 0.08f) : Mathf.Min(1f, 0.5f + (t - 1.2f) * 0.5f);
-                SetCore(p, new Color(1f, 0.55f, 0.2f));
+                SetCore(p, RivetGame.EyeBlue);
                 if (rays) { rays.gameObject.SetActive(t > 1.6f); rays.localRotation = Quaternion.Euler(0, 0, t * 8); raysMat.SetColor("_BaseColor", new Color(1f, 0.7f, 0.35f, Mathf.Clamp01((t - 1.6f) * 0.6f) * 0.28f)); }
             }
         }
@@ -474,7 +476,7 @@ namespace Rivet.Game
             rivet = SpawnRivet(Shot(new GameObject("Rivet Mark")).transform, Vector3.zero, dusty: false);
             rivet.parent.SetParent(t, false); rivet.parent.localPosition = new Vector3(0.4f, 0.18f, 3.2f);
             beaconBeam = null; beaconLight = null; ring = null; rays = null;
-            SetCore(0.75f, new Color(1f, 0.55f, 0.2f));
+            SetCore(0.75f, RivetGame.EyeBlue);
 
             if (i >= 1)
             {
@@ -533,7 +535,7 @@ namespace Rivet.Game
                 // flicker, then flare green with rays and a pulsing ring
                 bool flare = t > 1.0f;
                 float p = flare ? 1.2f : (Mathf.PerlinNoise(t * 14, 3) > 0.5f ? 0.9f : 0.2f);
-                SetCore(p, flare ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.55f, 0.2f));
+                SetCore(p, flare ? RivetGame.EyeBeacon : RivetGame.EyeBlue);
                 if (rays) { rays.gameObject.SetActive(flare); rays.localRotation = Quaternion.Euler(0, 0, t * 10); raysMat.SetColor("_BaseColor", new Color(0.45f, 1f, 0.5f, Mathf.Clamp01((t - 1f) * 0.8f) * 0.3f)); }
                 if (ring) { ring.gameObject.SetActive(flare); ring.localScale = Vector3.one * (1 + ((t * 0.8f) % 1f) * 1.4f); ringMat.color = new Color(0.45f, 1f, 0.5f, 1); }
             }

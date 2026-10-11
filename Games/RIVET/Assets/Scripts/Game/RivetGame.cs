@@ -34,7 +34,12 @@ namespace Rivet.Game
         Camera cam;
         Transform rivetRoot, rivetBody, rivetCore;
         Light rivetLight, exitLight;
-        Material coreMat, exitFieldMat, exitEmitMat;
+        Material coreMat, exitFieldMat, exitEmitMat, antennaMat;
+
+        // Rivet's eye and antenna light share one colour that shows his state: blue is his normal state, and he
+        // turns beacon green as he beams out through an exit. Add new states here.
+        public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f);
+        Color EyeColor() => sim.exiting > 0 ? EyeBeacon : EyeBlue;
         readonly List<GameObject> orbObjs = new();
         readonly List<(Material glass, Light light)> checkpointObjs = new();
         TextMesh bayPlate;
@@ -356,7 +361,7 @@ namespace Rivet.Game
             orbMat = Mat(new Color(0.5f, 0.9f, 1f), 0, 0.8f, new Color(0.5f, 0.9f, 1f) * 3f);
             amberMat = Mat(new Color(1f, 0.75f, 0.43f), 0, 0.5f, new Color(1f, 0.6f, 0.25f) * 4f);
             amberOffMat = Mat(new Color(0.3f, 0.22f, 0.15f), 0, 0.5f);
-            coreMat = Mat(new Color(1f, 0.65f, 0.3f), 0, 0.9f, new Color(1f, 0.55f, 0.2f));
+            coreMat = Mat(EyeBlue, 0, 0.9f, EyeBlue);
             catwalkMat = Mat(new Color(0.4f, 0.42f, 0.45f), 0.8f, 0.4f);
             rustMat = Mat(new Color(0.45f, 0.2f, 0.1f), 0.5f, 0.2f);
             acidMat = Mat(new Color(0.3f, 0.85f, 0.15f), 0, 0.95f, new Color(0.3f, 1f, 0.15f) * 1.4f);
@@ -668,6 +673,13 @@ namespace Rivet.Game
                     coreMat.EnableKeyword("_EMISSION");
                     mats[i] = coreMat;
                 }
+                else if (mats[i] && mats[i].name.StartsWith("Rivet_Status"))
+                {
+                    // the antenna light matches the eye
+                    antennaMat = new Material(mats[i]);
+                    antennaMat.EnableKeyword("_EMISSION");
+                    mats[i] = antennaMat;
+                }
             mr.sharedMaterials = mats;
             bodyBaseScale = 1f;
             return true;
@@ -971,9 +983,10 @@ namespace Rivet.Game
             float pw = sim.power;
             float glow = Mathf.InverseLerp(0.3f, 1.1f, pw);
             UpdateFace(Time.deltaTime, glow);
-            var coreCol = sim.exiting > 0 ? new Color(0.4f, 1f, 0.55f) : new Color(1f, 0.62f, 0.2f);
+            var coreCol = EyeColor();
             coreMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(0.12f, 7f, glow * glow + Mathf.Max(0, pw - 1.1f)));
-            rivetLight.color = sim.exiting > 0 ? new Color(0.5f, 1f, 0.6f) : new Color(1f, 0.7f, 0.4f);
+            if (antennaMat) antennaMat.SetColor("_EmissionColor", coreCol * Mathf.Lerp(1.2f, 3.5f, glow));
+            rivetLight.color = Color.Lerp(coreCol, Color.white, 0.25f);
             rivetLight.intensity = Mathf.Lerp(0.8f, 8f, glow) + Mathf.Max(0, pw - 1.1f) * 6f;
             rivetLight.range = Mathf.Lerp(1.4f, 4.6f, glow);
 
