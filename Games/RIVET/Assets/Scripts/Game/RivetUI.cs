@@ -174,6 +174,7 @@ namespace Rivet.Game
             controlsBlock = block.gameObject;
             controlsBlock.SetActive(false);
             Label(v, "Menus: arrows / WASD / stick, Enter / Space / (A) to choose", 10, Dim, FontStyles.Italic, 16);
+            Label(v, $"Build v{Application.version}", 9, Dim, FontStyles.Normal, 12); // so testers can say which build they played
         }
 
         // Explicit navigation so the stick/arrows move predictably: Start, then the 5-wide level grid, then Controls.

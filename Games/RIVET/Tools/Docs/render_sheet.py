@@ -5,7 +5,7 @@ from mathutils import Vector
 
 out = sys.argv[sys.argv.index("--") + 1]
 os.makedirs(out, exist_ok=True)
-bpy.ops.wm.open_mainfile(filepath=r"C:\Users\RedGhost\RIVET\Art\Blender\Rivet.blend")
+bpy.ops.wm.open_mainfile(filepath=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Art", "Blender", "Rivet.blend"))
 sc = bpy.context.scene
 sc.render.engine = "CYCLES"; sc.cycles.samples = 48; sc.cycles.device = "CPU"
 sc.render.film_transparent = True
@@ -58,7 +58,7 @@ def shoot(name, az, el, size, ortho=False, scale=0.62, lens=85, dist=1.6, target
     bpy.ops.render.render(write_still=True)
 
 
-BLUE, GREEN = "2E9BFF", "3DFF7A"
+BLUE, GREEN, RED = "2E9BFF", "3DFF7A", "FF3A2E"   # eye states: default, purpose, aggression
 set_glow(BLUE, 1.0); pose()
 # turnaround: orthographic, all at the same scale so the guide lines line up
 for name, az in (("t_front", 0), ("t_q34f", 40), ("t_right", 90), ("t_q34b", 140), ("t_back", 180), ("t_left", -90)):
@@ -81,7 +81,7 @@ for name, p in EXPR.items():
     shoot(name, 0, 8, 0, lens=85, dist=1.45, target=(0, 0, 0.04), res=(700, 760))
 pose(); set_glow(BLUE, 1.0)
 # eye colour states: lens close-ups
-for name, col, s in (("c_blue", BLUE, 1.0), ("c_dim", BLUE, 0.2), ("c_green", GREEN, 1.0)):
+for name, col, s in (("c_blue", BLUE, 1.0), ("c_green", GREEN, 1.0), ("c_red", RED, 1.1)):
     set_glow(col, s)
     shoot(name, 0, 4, 0, lens=85, dist=0.62, target=(0, 0, 0.0), res=(600, 600))
 set_glow(BLUE, 1.0)

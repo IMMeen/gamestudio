@@ -34,9 +34,11 @@ namespace Rivet.Game
         Light rivetLight, exitLight;
         Material coreMat, exitFieldMat, exitEmitMat, antennaMat;
 
-        // Rivet's eye and antenna light share one colour that shows his state: blue is his normal state, and he
-        // turns beacon green as he beams out through an exit. Add new states here.
-        public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f);
+        // Rivet's eye and antenna light share one colour that shows his emotional state (design spec 2, "Eye color as
+        // an emotional state indicator"): blue is the default (innocence, new beginnings); green is purpose and an
+        // understanding of the mission (he turns green as he beams out through an exit); red is aggression, for the
+        // physical enemies of the later Devastation street levels (not used in Act 1 yet). Add new states here.
+        public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
         Color EyeColor() => sim.exiting > 0 ? EyeBeacon : EyeBlue;
         readonly List<GameObject> orbObjs = new();
         readonly List<(Material glass, Light light)> checkpointObjs = new();

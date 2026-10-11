@@ -1,7 +1,8 @@
-﻿param([string]$Out = "C:\Users\RedGhost\RIVET\Docs")
-# Composes Docs/Rivet_Model_Sheet.png and Docs/Rivet_Turnaround.png from the Blender renders in .\sheet
+﻿param([string]$Out = "C:\Users\RedGhost\RIVET\Docs", [string]$Src = (Join-Path $PSScriptRoot "sheet"), [string]$SheetVersion = "3.1", [string]$TurnVersion = "3.0")
+# Composes Docs/Rivet_Model_Sheet_v<ver>.png and Docs/Rivet_Turnaround_v<ver>.png from the renders made by render_sheet.py.
+# Bump -SheetVersion / -TurnVersion for a new version and move the old file to Docs/Archive (see CHANGELOG.md).
 Add-Type -AssemblyName System.Drawing
-$src = Join-Path $PSScriptRoot "sheet"
+$src = $Src
 function C($hex) { [System.Drawing.ColorTranslator]::FromHtml("#$hex") }
 $BG = C "2A2E35"; $GRID = C "30353D"; $ORANGE = C "F5A623"; $WHITE = C "E8EAED"; $GREY = C "9AA0A6"; $DIM = C "6F767E"
 function Font($name, $size, $style = "Regular") { New-Object System.Drawing.Font($name, $size, [System.Drawing.FontStyle]$style, [System.Drawing.GraphicsUnit]::Pixel) }
@@ -43,7 +44,7 @@ function Tile($g, $name, $x, $y, $size) {
 $W = 2400; $H = 1940
 $b, $g = Canvas $W $H
 Text $g "RIVET" (Font "Segoe UI" 108 "Bold") $ORANGE 54 28
-Text $g "Character model sheet  ·  3D concept v3" (Font "Segoe UI" 34) $WHITE 60 160
+Text $g "Character model sheet  ·  3D concept v3  ·  sheet v$SheetVersion" (Font "Segoe UI" 34) $WHITE 60 160
 Text $g ("A steel ball-bearing droid that woke up inside a smashed crate. Small, battered and stubbornly curious: it rolls " +
     "everywhere and speaks only through its eye, whose colour shows its state. v3 matches the game model: a steel face plate " +
     "flush with the shell, the hazard band carried across it to the lens ring, and a blue eye with a matching antenna light.") (Font "Segoe UI" 20) $GREY 60 214 820
@@ -67,7 +68,7 @@ $specs = @(
     @("", "8 hex rivets; stays upright"), @("Eye", "blue glowing lens, 6-blade iris"),
     @("Eyelids", "2 articulated shutters"), @("Antenna", "bent; light matches the eye"),
     @("Eye colour", "shows Rivet's state"), @("Back", "magnet emitter, copper coils"),
-    @("Side", "charging port hatch"), @("Wear", "chipped paint on the band"))
+    @("Side", "charging port hatch"), @("Wear", "chipped paint on the band"), @("States", "blue default, green purpose, red aggression"))
 $y = 96
 foreach ($r in $specs) {
     Text $g $r[0] (Font "Segoe UI" 18 "Bold") $WHITE 1660 $y
@@ -76,7 +77,7 @@ foreach ($r in $specs) {
 }
 Text $g "PALETTE" (Font "Segoe UI" 18 "Bold") $ORANGE 1660 ($y + 14)
 $pal = @(@("Shell steel", "9EA3A8"), @("Hazard yellow", "F29E1A"), @("Copper coil", "C76B38"), @("Eye blue", "4DB8FF"),
-    @("Eyelids", "5C6168"), @("Hazard black", "0F0E0D"), @("Lens bezel", "121314"), @("Beacon green", "66FF8C"))
+    @("Eyelids", "5C6168"), @("Hazard black", "0F0E0D"), @("Purpose green", "66FF8C"), @("Aggression red", "FF3A2E"))
 for ($k = 0; $k -lt 8; $k++) {
     $px = 1660 + [math]::Floor($k / 4) * 340; $py = $y + 50 + ($k % 4) * 46
     $g.FillRectangle((New-Object System.Drawing.SolidBrush((C $pal[$k][1]))), $px, $py, 34, 34)
@@ -96,8 +97,8 @@ for ($k = 0; $k -lt 6; $k++) {
     Text $g $ex[$k][2] (Font "Segoe UI" 16) $GREY ($x + 10) 1512 350 "Center"
 }
 
-Text $g "EYE COLOUR  ·  RIVET'S STATE" (Font "Segoe UI" 22 "Bold") $ORANGE 60 1580
-$cs = @(@("c_blue", "Normal", "blue, bright when moving", "4DB8FF"), @("c_dim", "Still", "blue, dimmed", "4DB8FF"), @("c_green", "Beaming out", "beacon green at the exit", "66FF8C"))
+Text $g "EYE COLOUR  ·  EMOTIONAL STATE" (Font "Segoe UI" 22 "Bold") $ORANGE 60 1580
+$cs = @(@("c_blue", "Blue", "default: innocence, new beginnings", "4DB8FF"), @("c_green", "Green", "purpose: understands the mission", "66FF8C"), @("c_red", "Red", "aggression: Devastation streets", "FF3A2E"))
 for ($k = 0; $k -lt 3; $k++) {
     $x = 60 + $k * 230
     Tile $g $cs[$k][0] $x 1622 210
@@ -105,7 +106,7 @@ for ($k = 0; $k -lt 3; $k++) {
     Text $g $cs[$k][1] (Font "Segoe UI" 17 "Bold") $WHITE ($x + 20) 1838
     Text $g $cs[$k][2] (Font "Segoe UI" 14) $DIM ($x + 20) 1860
 }
-Text $g "The eye and the antenna light always share one colour. New states add a colour here." (Font "Segoe UI" 15 "Italic") $GREY 760 1640 420
+Text $g "The eye and the antenna light always share one colour. Brightness still tracks power (dim when still, bright when moving)." (Font "Segoe UI" 15 "Italic") $GREY 760 1640 420
 
 Text $g "DETAILS" (Font "Segoe UI" 22 "Bold") $ORANGE 1300 1580
 $dt = @(@("d_lens", "Lens", "blue glow behind a 6-blade iris"), @("d_magnet", "Magnet emitter", "copper coils, vent slots"),
@@ -116,13 +117,13 @@ for ($k = 0; $k -lt 4; $k++) {
     Text $g $dt[$k][1] (Font "Segoe UI" 17 "Bold") $WHITE $x 1872
 }
 Text $g "Rendered from the game model (Tools/Blender/build_rivet.py) in Blender. Reference for the Unity build." (Font "Segoe UI" 14) $DIM 60 1906
-$b.Save((Join-Path $Out "Rivet_Model_Sheet.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()
+$b.Save((Join-Path $Out "Rivet_Model_Sheet_v$SheetVersion.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()
 
 # ======================= turnaround =======================
 $W = 2400; $H = 860
 $b, $g = Canvas $W $H
 Text $g "RIVET" (Font "Segoe UI" 74 "Bold") $ORANGE 54 24
-Text $g "3D character turnaround  ·  concept v3" (Font "Segoe UI" 30) $WHITE 320 46
+Text $g "3D character turnaround  ·  concept v3  ·  sheet v$TurnVersion" (Font "Segoe UI" 30) $WHITE 320 46
 Text $g "Ball-bearing maintenance droid  ·  orthographic views  ·  diameter 36 cm (0.36 Unity units)" (Font "Segoe UI" 18) $GREY 322 92
 # renders are 700x820 at 1464 px per metre, centred on z = 0.04 m; drawn at 0.62 scale
 $s = 0.62; $top = 170; $px = 820 * $s
@@ -147,5 +148,5 @@ $notes = @("•  Front: steel face plate flush with the shell, band carried acro
     "•  Right side: charging port hatch, where bays pour power in.          •  Back: magnet emitter with copper coils and vent slots.",
     "•  Antenna: bent on purpose; its light always matches the eye colour, which shows Rivet's state.")
 for ($k = 0; $k -lt 3; $k++) { Text $g $notes[$k] (Font "Segoe UI" 17) $GREY 70 (774 + $k * 26) }
-$b.Save((Join-Path $Out "Rivet_Turnaround.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()
+$b.Save((Join-Path $Out "Rivet_Turnaround_v$TurnVersion.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()
 "composed"

@@ -1,0 +1,50 @@
+# RIVET changelog
+
+Builds and documents are versioned separately. Every build zip and every document carries its version in its file
+name, and each release is tagged in git (`build-v0.2.3`, `spec-v1.2`, `model-sheet-v3.1`, ...).
+
+- **Builds:** `Builds/RIVET-Windows-vX.Y.Z.zip`. The version also shows at the bottom of the title menu
+  ("Build vX.Y.Z", from Unity's Player Settings version).
+- **Documents:** the current version of each lives in `Docs/` (`Rivet_Design_Specification_v1.2.pdf`, ...); every
+  earlier version moves to `Docs/Archive/` with its own number. The scripts that produce them are in `Tools/Docs/`.
+
+Version numbers: builds use `major.minor.patch` (minor for new features, patch for fixes and tuning). Documents use
+`major.minor` (minor for edits, major for a rewrite or a new concept).
+
+## Builds
+
+| Version | Date | Changes |
+|---|---|---|
+| 0.2.3 | 2026-10-11 | Version number on the title menu; red aggression eye colour defined for later levels. |
+| 0.2.2 | 2026-10-11 | Rooftop caption reads "Rivet's eye flared green"; intro wake-up rays are blue. |
+| 0.2.1 | 2026-10-11 | Face plate in steel, flush with the shell, stripes lined up with the band; blue eye with a matching antenna light (green when beaming out), also in the cutscenes. |
+| 0.2.0 | 2026-10-10 | Rivet rebuilt from the model sheet (concept v2): face plate, iris lens, eyelid shutters with expressions, bent antenna, magnet emitter, charging hatch. |
+| 0.1.3 | 2026-10-10 | Level signs hidden behind the title menu; leaking toxic barrels; acid drips from rising lifts. |
+| 0.1.2 | 2026-10-10 | Quit button; teleport-out effect at the exit; charging-bay frame without the grey side slab. |
+| 0.1.1 | 2026-10-10 | Visual effects pass (orb sparkle, bubbling acid, bay field, charge sparks, exit shimmer, eye glow); plain lifts with attached cables; ramp and walkway flicker fixed. |
+| 0.1.0 | 2026-10-10 | First standalone Windows build: Levels 1-10, cutscenes, sound, Challenge Mode, level editor, backdrops. |
+
+## Documents
+
+### Design specification (`Rivet_Design_Specification_vX.Y.pdf`)
+
+| Version | Date | Changes |
+|---|---|---|
+| 1.2 | 2026-10-11 | New table in section 2, "Eye color as an emotional state indicator" (blue default, green purpose, red aggression). "3. Controls" moves to page 7; later pages, contents and bookmarks renumbered. Version line on the cover. |
+| 1.1 | 2026-10-11 | Section 2 rewritten for Rivet concept v3 (flush steel face plate, band to the lens ring, blue eye, matching antenna light); "Eye light as a power gauge"; eye wording in the overview, cutscenes and visual style; cutscene stills and cover re-captured from the Unity build. |
+| 1.0 | 2026-10-10 | Original specification of the browser prototype. |
+
+### Model sheet (`Rivet_Model_Sheet_vX.Y.png`)
+
+| Version | Date | Changes |
+|---|---|---|
+| 3.1 | 2026-10-11 | Eye colour section shows the three emotional states (blue, green, red); palette adds purpose green and aggression red. |
+| 3.0 | 2026-10-11 | Redrawn from the game model: steel flush face plate, band to the lens ring, blue eye and antenna light, expressions, details. |
+| 2.0 | 2026-10-10 | Original concept v2 sheet. |
+
+### Turnaround (`Rivet_Turnaround_vX.Y.png`)
+
+| Version | Date | Changes |
+|---|---|---|
+| 3.0 | 2026-10-11 | Redrawn from the game model (concept v3). |
+| 2.0 | 2026-10-10 | Original concept v2 turnaround. |
