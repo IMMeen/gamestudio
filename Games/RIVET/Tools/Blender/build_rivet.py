@@ -27,10 +27,10 @@ import bpy
 from mathutils import Matrix, Vector
 
 R = 0.18                  # shell radius (= Unity units)
-RF = 0.198                # face plate surface: proud of the shell, so the lens assembly sits outside it
+RF = 0.1832               # face plate surface: flush with the shell, just proud of the band and seams (<=0.1817)
 HOLE = 15.0               # lens opening, degrees from the front pole
-RL = 0.1905               # eyelid shutters ride on this sphere, just behind the plate
-RI = 0.1835               # iris backplate (just outside the shell and its band)
+RL = 0.1826               # eyelid shutters ride on this sphere, just behind the plate
+RI = 0.1821               # iris backplate (just outside the shell, its band and seams, so they never show through)
 
 root = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.getcwd()
 blend_path = os.path.join(root, "Art", "Blender", "Rivet.blend")
@@ -339,7 +339,7 @@ for k in range(16):
     a0, a1 = -30 + k * 60 / 16, -30 + (k + 1) * 60 / 16
     c.cyl(plate_pt(a0, -27 + 2.5 * (a0 / 30) ** 2), plate_pt(a1, -27 + 2.5 * (a1 / 30) ** 2), 0.0016, SEAM, segs=6)
 c.rim(plate, R * 0.998, lambda d: front_angle(d) > HOLE + 4, outward=True)    # plate thickness at its edge
-c.rim(plate, RL + 0.003, lambda d: front_angle(d) <= HOLE + 4, outward=False)  # the lens socket
+c.rim(plate, RL + 0.0003, lambda d: front_angle(d) <= HOLE + 4, outward=False)  # the lens socket
 
 # eight hex rivets round the plate
 for k in range(8):
@@ -353,15 +353,25 @@ for k in range(8):
 hr = RF * math.sin(math.radians(HOLE))
 c.torus((0, -RF * math.cos(math.radians(HOLE)) - 0.001, 0), (0, 1, 0), hr + 0.002, 0.0065, BEZEL, segs=48, ring=10)
 
-# iris: a dark backplate with six blade edges, a hexagonal amber core and a convex dome over it
+# iris: a dark backplate with six blade edges and a hexagonal amber core. With the plate flush, the whole lens
+# stack is only a few mm deep, so everything here lies on spheres just under the eyelids (RL).
 c.sphere_patch(RI, lambda d: front_angle(d) < HOLE + 6, BEZEL, u=48, v=48, pole="Y")
 for k in range(6):
     t = math.radians(k * 60 + 15)
-    p0 = Vector((math.cos(t) * 0.030, -RI - 0.0015, math.sin(t) * 0.030))
-    p1 = Vector((math.cos(t + 0.55) * 0.047, -RI + 0.002, math.sin(t + 0.55) * 0.047))
-    c.cyl(p0, p1, 0.0012, SEAM, segs=4, smooth=False)
-c.cyl((0, -RI + 0.002, 0), (0, -RI - 0.003, 0), 0.029, CORE, segs=6, smooth=False)
-c.ball((0, -RI - 0.003, 0), 0.026, CORE, scale=(1, 0.1, 1), u=24, v=12)
+    p0 = Vector((math.cos(t) * 0.030, 0, math.sin(t) * 0.030))
+    p1 = Vector((math.cos(t + 0.55) * 0.047, 0, math.sin(t + 0.55) * 0.047))
+    mid = (p0 + p1) / 2
+    n = Vector((mid.x, -math.sqrt(RI * RI - mid.length_squared), mid.z))
+    c.surface_box(n, p1 - p0, ((p1 - p0).length, 0.0014, 0.0002), RI + 0.0001, SEAM)
+HEX_APO = 0.029 * math.cos(math.radians(30))
+
+
+def hex_edge(psi):
+    r = HEX_APO / math.cos(math.radians((math.degrees(psi) % 60) - 30))
+    return math.degrees(math.asin(r / RI))
+
+
+c.grid_patch(RI + 0.0002, 0.05, hex_edge, CORE, n_psi=72, n_t=4)
 
 # antenna: a mount on the crown and a rod bent in the crate fall, with the red status light
 c.cyl((0, 0, R - 0.006), (0, 0, R + 0.012), 0.014, PLATE, segs=12)
@@ -400,7 +410,7 @@ def lid(name, e_edge, e_far, half_az, curve):
     lb.tag(faces, PLATE)
     edge_faces = [f for f in faces if any(v in [vs[i * NE] for i in range(NA)] for v in f.verts)]
     lb.tag(edge_faces, BEZEL)          # a dark lip along the closing edge
-    bmesh.ops.solidify(lb.bm, geom=faces, thickness=0.0035)
+    bmesh.ops.solidify(lb.bm, geom=faces, thickness=0.0003)
     return lb.done(parent=core)
 
 
