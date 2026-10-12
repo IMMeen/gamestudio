@@ -1,6 +1,7 @@
 """Lists text lines (bbox, size, text) on given pages, and renders them. Usage: python -I spec_lines.py <pdf> <outdir> <page> [page...]"""
 import sys, os, pymupdf
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 doc = pymupdf.open(sys.argv[1])
 for pn in map(int, sys.argv[3:]):
     page = doc[pn - 1]

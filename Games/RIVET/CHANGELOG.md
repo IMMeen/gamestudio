@@ -15,6 +15,7 @@ Version numbers: builds use `major.minor.patch` (minor for new features, patch f
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.2.8 | 2026-10-12 | Level surfaces made matte (SurfaceMatte: smoothness capped at 0.12, metallic at 0.3 on every lit level material except Rivet), so lights wash across them diffusely instead of leaving mirror-like highlights. Orb glows sit inside the room (behind the terrain's front faces), stay upright instead of spinning with the orb, and move out from walls they hug, so the Level 1 bonus orbs no longer light up the front of the left wall. |
 | 0.2.7 | 2026-10-11 | Art pass (Docs/art-review.md items 1-15): stencilled sign plates; soft shadows (max 8 per level), Rivet's contact shadow, rim light and steel reflections; colour grade asset (Resources/RivetLevelVolume: ACES, split toning, lens-dirt bloom, grain); lit back wall, haze, skylight window cookies and floor pools, lamp cones; gameplay VFX (landing, collapse, death, checkpoint, power-on, bonk, double jump, speed sparks); orb bob and spark-to-wallet; surface textures, grime, worn paint, rust, crate stencils; one light signature per level; backdrop silhouettes; cutscene set dressing; steel UI panels and HUD polish. Before/after captures in Docs/Reviews/ArtPass. |
 | 0.2.6 | 2026-10-11 | Rolled back to the synthesized wind ambience (same as v0.2.4); the Atmosphere001 track is removed from the project. |
 | 0.2.5 | 2026-10-11 | Warehouse ambience is the Atmosphere001 track from the Music folder (streamed, looping, volume 0.5) instead of the synthesized wind. |
@@ -34,6 +35,7 @@ Version numbers: builds use `major.minor.patch` (minor for new features, patch f
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.7 | 2026-10-12 | Section 10 Darkness row: level surfaces are matte (no mirror-like highlights); orbs light the room around them, never through a wall. Made with Tools/Docs/spec_v1_7.py. |
 | 1.6 | 2026-10-11 | Section 10 rewritten for the art pass (lit back wall, grade, shadows, skylight cookies, haze, VFX); wall signs in section 6 are steel plates (new thumbnail); level stills (pp. 13-18), Challenge Mode stills (pp. 22-23) and cutscene stills (pp. 19-20) re-captured from the Unity build v0.2.7; overview says it is a Windows game built in Unity. Made with Tools/Docs/spec_v1_6.py. |
 | 1.5 | 2026-10-11 | Audio section rolled back to the synthesized wind ambience (text identical to v1.3). |
 | 1.4 | 2026-10-11 | Section 11 (Audio): ambience is the recorded Atmosphere001 track; effects stay synthesized. |

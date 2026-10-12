@@ -44,6 +44,7 @@ namespace Rivet.Game
         int deathsSeen; Vector2 deathAt;  // where Rivet was lost (the sim respawns him in the same step)
         readonly HashSet<RivetSim.Catwalk> collapsedFx = new();
         readonly List<GameObject> orbObjs = new();
+        readonly List<(Transform t, Vector3 offset)> orbGlows = new();   // each orb's light, kept upright beside it
         readonly List<(Material glass, Light light)> checkpointObjs = new();
         TMPro.TextMeshPro bayPlate;
         GameObject levelRoot;
@@ -264,7 +265,7 @@ namespace Rivet.Game
         void BuildWorld(LevelDef def, RivetSim newSim, string title)
         {
             if (levelRoot) Destroy(levelRoot);
-            orbObjs.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear(); chainObjs.Clear();
+            orbObjs.Clear(); orbGlows.Clear(); checkpointObjs.Clear(); catwalkObjs.Clear(); liftObjs.Clear(); chainObjs.Clear();
             fade = 1;
             ghost = null; ghostSamples = null;
 
@@ -280,6 +281,7 @@ namespace Rivet.Game
             fx = LevelEffects.Build(def, levelRoot.transform, def.cubby != null && PowerColors.TryGetValue(def.cubby.grants, out var bc) ? bc : Color.white);
             BuildRivet();
             SetupCameraAndLights();
+            SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
             camY = def.vertical ? Mathf.Clamp(sim.y - H * 0.58f, def.roof - 60, 40) : Mathf.Clamp(sim.y - 420, def.camMin, 300);
@@ -399,6 +401,23 @@ namespace Rivet.Game
             if (g) { m.SetTexture("_MetallicGlossMap", g); m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetFloat("_Smoothness", 1f); m.SetFloat("_Metallic", 0); }
         }
 
+        // Signed horizontal offset (px) from the nearest vertical-ish terrain edge spanning p's height to p
+        // (positive: p is to the right of the wall).
+        static float NearestWallDx(LevelDef def, Vector2 p)
+        {
+            float best = float.MaxValue, dx = float.MaxValue;
+            foreach (var poly in def.polys)
+                for (int i = 0; i < poly.Length; i++)
+                {
+                    Vector2 a = poly[i], b = poly[(i + 1) % poly.Length];
+                    if (Mathf.Abs(b.x - a.x) > Mathf.Abs(b.y - a.y) * 0.3f) continue;          // not a wall
+                    if (p.y < Mathf.Min(a.y, b.y) - 20 || p.y > Mathf.Max(a.y, b.y) + 20) continue;
+                    float d = p.x - (a.x + b.x) / 2;
+                    if (Mathf.Abs(d) < best) { best = Mathf.Abs(d); dx = d; }
+                }
+            return dx;
+        }
+
         static GameObject Prim(PrimitiveType t, string name, Transform parent, Vector3 pos, Vector3 scale, Material m)
         {
             var go = GameObject.CreatePrimitive(t);
@@ -437,7 +456,14 @@ namespace Rivet.Game
             {
                 var o = kit.Spawn("Orb", props, RivetSpace.ToWorld(c));
                 if (!o) { o = Prim(PrimitiveType.Cylinder, "Orb", props, RivetSpace.ToWorld(c), new Vector3(0.18f, 0.03f, 0.18f), orbMat); }
-                PointLight("Orb Glow", o.transform, new Vector3(0, 0, -1.1f), new Color(0.5f, 0.9f, 1f), 1.9f, 1.6f);
+                // The glow sits inside the room (behind the terrain's front faces at z -0.8), so it lights the floor and
+                // walls around the orb but can't spill onto the front of a wall it's standing beside. For orbs tucked
+                // against a wall it sits out in the room and a little softer, so the wall gets a wash, not a hot spot.
+                // It follows the orb's bob but not its spin (OrbGlowOffset), so it never swings toward the wall.
+                float wallDx = NearestWallDx(def, c), away = Mathf.Abs(wallDx) < 70 ? (70 - Mathf.Abs(wallDx)) * Mathf.Sign(wallDx) : 0;
+                float glow = 1.6f * (away != 0 ? 0.7f : 1f);
+                var gl = PointLight("Orb Glow", o.transform, Vector3.zero, new Color(0.5f, 0.9f, 1f), 1.9f, glow);
+                orbGlows.Add((gl.transform, new Vector3(away / 100f, 0, -0.35f)));
                 orbObjs.Add(o);
             }
 
@@ -1055,6 +1081,8 @@ namespace Rivet.Game
                     var p = sim.orbs[i].pos;
                     orbObjs[i].transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 4 * Mathf.Sin(Time.time * Mathf.PI + i * 1.3f));
                     orbObjs[i].transform.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 1.6f + i) * 35, Time.time * 25 + i * 30);
+                    var (glowT, glowOff) = orbGlows[i];
+                    glowT.position = orbObjs[i].transform.position + glowOff;
                 }
             }
             for (int i = 0; i < checkpointObjs.Count; i++)
