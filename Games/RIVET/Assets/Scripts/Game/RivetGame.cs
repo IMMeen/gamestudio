@@ -47,6 +47,7 @@ namespace Rivet.Game
         readonly List<(Transform t, Vector3 offset)> orbGlows = new();   // each orb's light, kept upright beside it
         readonly List<(Material glass, Light light)> checkpointObjs = new();
         TMPro.TextMeshPro bayPlate;
+        BayMeter bayMeter;
         GameObject levelRoot;
 
         Material concreteMat, rubbleMat, paintMat, crateMat, steelMat, darkSteelMat, orbMat, amberMat, amberOffMat;
@@ -367,13 +368,13 @@ namespace Rivet.Game
             crateMat = Mat(new Color(0.45f, 0.32f, 0.2f), 0, 0.2f);
             steelMat = Mat(new Color(0.72f, 0.74f, 0.78f), 0.9f, 0.75f);
             darkSteelMat = Mat(new Color(0.16f, 0.16f, 0.18f), 0.8f, 0.5f);
-            orbMat = Mat(new Color(0.5f, 0.9f, 1f), 0, 0.8f, new Color(0.5f, 0.9f, 1f) * 3f);
+            orbMat = Mat(new Color(0.5f, 0.9f, 1f), 0, 0.8f, new Color(0.5f, 0.9f, 1f) * 1.1f); // gentle, so the cell's detail survives the bloom
             amberMat = Mat(new Color(1f, 0.75f, 0.43f), 0, 0.5f, new Color(1f, 0.6f, 0.25f) * 4f);
             amberOffMat = Mat(new Color(0.3f, 0.22f, 0.15f), 0, 0.5f);
             coreMat = Mat(EyeBlue, 0, 0.9f, EyeBlue);
             catwalkMat = Mat(new Color(0.4f, 0.42f, 0.45f), 0.8f, 0.4f);
             rustMat = Mat(new Color(0.45f, 0.2f, 0.1f), 0.5f, 0.2f);
-            acidMat = Mat(new Color(0.3f, 0.85f, 0.15f), 0, 0.95f, new Color(0.3f, 1f, 0.15f) * 1.4f);
+            acidMat = Mat(new Color(0.12f, 0.36f, 0.08f), 0, 0.95f, new Color(0.3f, 1f, 0.15f) * 0.32f); // dimmed so chains and lifts read against it
             beaconMat = Mat(new Color(1f, 0.7f, 0.2f), 0, 0.6f, new Color(1f, 0.6f, 0.1f) * 4f);
             beaconRedMat = Mat(new Color(1f, 0.2f, 0.15f), 0, 0.6f, new Color(1f, 0.15f, 0.1f) * 4f);
             barrelMat = Mat(new Color(0.25f, 0.35f, 0.15f), 0.3f, 0.3f);
@@ -461,9 +462,9 @@ namespace Rivet.Game
                 // against a wall it sits out in the room and a little softer, so the wall gets a wash, not a hot spot.
                 // It follows the orb's bob but not its spin (OrbGlowOffset), so it never swings toward the wall.
                 float wallDx = NearestWallDx(def, c), away = Mathf.Abs(wallDx) < 70 ? (70 - Mathf.Abs(wallDx)) * Mathf.Sign(wallDx) : 0;
-                float glow = 1.6f * (away != 0 ? 0.7f : 1f);
+                float glow = 0.8f * (away != 0 ? 0.7f : 1f); // soft: a brighter pool behind the cell washed out its detail
                 var gl = PointLight("Orb Glow", o.transform, Vector3.zero, new Color(0.5f, 0.9f, 1f), 1.9f, glow);
-                orbGlows.Add((gl.transform, new Vector3(away / 100f, 0, -0.35f)));
+                orbGlows.Add((gl.transform, new Vector3(away / 100f, 0, 0.25f))); // just behind the cell, so it lights the room, not its own face
                 orbObjs.Add(o);
             }
 
@@ -495,15 +496,8 @@ namespace Rivet.Game
                 for (int i = 0; i < def.crates.Count; i++)
                 {
                     var c = def.crates[i];
+                    // no stencilled words: the only text in the levels is the instructional signs
                     kit.Spawn("Crate", props, RivetSpace.ToWorld(c.x + c.width / 2, c.y + c.height / 2), new Vector3(c.width / 100f, c.height / 100f, 0.8f));
-                    // stencilled shipping marks on most crates (the intro's "DANGER / DO NOT OPEN" crate is their kin)
-                    string[] marks = { "FRAGILE", "DO NOT OPEN", "THIS SIDE UP", null, "HANDLE WITH CARE", "DANGER" };
-                    var mark = marks[(int)(c.x * 7 + c.y * 3) % marks.Length];
-                    if (mark == null) continue;
-                    var col = mark == "DANGER" ? new Color(0.75f, 0.22f, 0.14f, 0.55f) : new Color(0.72f, 0.66f, 0.5f, 0.4f);
-                    var tm = SignPlates.Text(props, mark, RivetSpace.ToWorld(c.x + c.width / 2, c.y + c.height * 0.45f, -0.415f), Mathf.Min(0.06f, c.height / 100f * 0.14f), col);
-                    tm.name = "Crate Stencil";
-                    if (tm.preferredWidth > c.width / 100f * 0.85f) tm.transform.localScale = new Vector3(c.width / 100f * 0.85f / tm.preferredWidth, 1, 1);
                 }
 
             // fallen-panel ramps: a steel panel laid along the slope of each rubble wedge
@@ -535,12 +529,15 @@ namespace Rivet.Game
                     Prim(PrimitiveType.Cylinder, "Barrel", props, RivetSpace.ToWorld(b.x, b.y - 26, 0.45f), new Vector3(0.36f, 0.26f, 0.36f), barrelMat);
         }
 
+        public const float ExitZ = 0.36f; // depth of the transporter frame and its field: just behind Rivet (radius 0.18)
+
         void BuildExit(LevelDef def, Transform props)
         {
             float ex = def.exit.x, ey = def.exit.y;
             var exitRoot = new GameObject("Exit").transform; exitRoot.SetParent(props, false);
-            var left = kit.Spawn("Pylon", exitRoot, RivetSpace.ToWorld(ex + 4, ey));
-            var right = kit.Spawn("Pylon", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey));
+            // the whole transporter frame stands behind Rivet's plane (his radius is 0.18), so he always rolls in front of it
+            var left = kit.Spawn("Pylon", exitRoot, RivetSpace.ToWorld(ex + 4, ey, ExitZ));
+            var right = kit.Spawn("Pylon", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey, ExitZ));
             if (left && right)
             {
                 exitEmitMat = PropKit.InstanceMaterial(left, "Pylon_Emitter");
@@ -553,8 +550,8 @@ namespace Rivet.Game
             }
             else
             {
-                Prim(PrimitiveType.Cube, "Pylon L", exitRoot, RivetSpace.ToWorld(ex + 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
-                Prim(PrimitiveType.Cube, "Pylon R", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey - RivetSim.EXIT_H / 2), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
+                Prim(PrimitiveType.Cube, "Pylon L", exitRoot, RivetSpace.ToWorld(ex + 4, ey - RivetSim.EXIT_H / 2, ExitZ), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
+                Prim(PrimitiveType.Cube, "Pylon R", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W - 4, ey - RivetSim.EXIT_H / 2, ExitZ), new Vector3(0.08f, RivetSim.EXIT_H / 100f, 0.3f), darkSteelMat);
             }
             // the exit's energy curtain is drawn by LevelEffects
             exitLight = PointLight("Exit Light", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2, -1.2f), new Color(0.4f, 1f, 0.6f), 4f, 3.5f);
@@ -567,8 +564,10 @@ namespace Rivet.Game
             var glow = PropKit.InstanceMaterial(frame, "Bay_Glow");
             if (glow) { glow.color = color; glow.SetColor("_EmissionColor", color * 3f); }
 
-            bayPlate = SignPlates.Text(props, $"{cb.cost}", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, cb.top - 22, -0.55f), 0.2f, Color.white);
+            // the cost, and below it the meter the orbs drain into (on the wall face above the opening)
+            bayPlate = SignPlates.Text(props, $"{cb.cost}", RivetSpace.ToWorld(cb.x0 + 18, cb.top - 126, -0.86f), 0.2f, Color.white); // above the meter: bays sit at the right edge of the screen
             bayPlate.name = "Bay Plate";
+            bayMeter = BayMeter.Build(props, cb);
             PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 4.5f);
         }
 
@@ -959,6 +958,12 @@ namespace Rivet.Game
                         ui.Banner(title, how, 4.5f);
                         break;
                     case SimEvent.InfuseStart: ui.Banner("CHARGING", "", 2.3f); break;
+                    case SimEvent.BayDrain:
+                        // an orb leaves Rivet and streams into the meter
+                        if (fx && bayMeter) fx.OrbToMeter(RivetSpace.ToWorld(sim.x, sim.y), bayMeter.FillTop(sim.BayFill), sim.BayDrainInterval * 2.5f);
+                        ui.PulseWallet();
+                        break;
+                    case SimEvent.BayOpen: shake = 3; if (fx) fx.BayOpened(); break;
                     case SimEvent.NotEnoughOrbs: ui.Banner("NOT ENOUGH ORBS", $"{sim.wallet} / {sim.level.cubby.cost}", 2.5f, new Color(1f, 0.38f, 0.32f)); break;
                     case SimEvent.Orb: break; // the wallet pulses when the orb's spark reaches it (UpdateVisuals)
                     case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
@@ -1002,6 +1007,8 @@ namespace Rivet.Game
                 case SimEvent.AcidDeath: audioFx.Play("sizzle"); audioFx.Rumble(0.8f, 0.6f, 280); break;
                 case SimEvent.Dud: case SimEvent.NotEnoughOrbs: audioFx.Play("dud"); break;
                 case SimEvent.InfuseStart: audioFx.Play("infuse"); break;
+                case SimEvent.BayDrain: audioFx.Play("drain", 0.5f + 0.5f * sim.BayFill); break;
+                case SimEvent.BayOpen: audioFx.Play("bayOpen"); break;
                 case SimEvent.SkillUnlocked: audioFx.Play("skill"); audioFx.Rumble(0.6f, 1f, 500); break;
                 case SimEvent.ExitLockedBuzz: audioFx.Play("exitLocked"); audioFx.Rumble(0.4f, 0.3f, 120); break;
                 case SimEvent.ExitStart: audioFx.Play("exitZap"); audioFx.Rumble(0.5f, 0.9f, 350); break;
@@ -1143,7 +1150,8 @@ namespace Rivet.Game
                 fx.UpdateExit(exitCol);
                 var cb = sim.level.cubby;
                 bool inBay = cb != null && sim.x > cb.x0 && sim.x < cb.x1 && sim.y > cb.top && !sim.gone;
-                fx.UpdateBay(inBay, sim.infuse > 0, sim.cubbyUsed, RivetSpace.ToWorld(x, y));
+                fx.UpdateBay(inBay, sim.infuse > 0, sim.cubbyUsed, sim.bayOpen, RivetSpace.ToWorld(x, y));
+                if (bayMeter) bayMeter.Set(sim.BayFill, sim.bayDraining);
             }
             if (exitLight) exitLight.color = exitCol;
             if (exitEmitMat) { exitEmitMat.color = exitCol; exitEmitMat.SetColor("_EmissionColor", exitCol * 4f); }

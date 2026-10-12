@@ -25,7 +25,7 @@ namespace Rivet.Game
             1 => new LevelLook { skyScale = 1.25f, lampScale = 0.6f, temperature = -18, saturation = -22 },   // Abandoned Warehouse: cold and quiet
             2 => new LevelLook { beaconScale = 2.6f, lampScale = 0.8f, temperature = 10, filter = new Color(1f, 0.95f, 0.88f) }, // Freight Lifts: amber beacons
             3 => new LevelLook { vatUplight = true, tint = -8, skyScale = 0.85f },                           // Chemical Vats
-            4 => new LevelLook { acidScale = 2.4f, skyScale = 0.6f, lampScale = 0.6f, tint = -12 },          // Acid Hall: the acid is the key light
+            4 => new LevelLook { acidScale = 1.7f, skyScale = 0.6f, lampScale = 0.6f, tint = -12 },          // Acid Hall: the acid is the key light
             5 => new LevelLook { beaconScale = 2.2f, filter = new Color(1f, 0.9f, 0.9f), skyScale = 0.8f },  // Sinking Lifts: red beacons dominate
             6 => new LevelLook { lamp = new Color(1f, 0.55f, 0.28f), lampScale = 1.2f, moteScale = 1.8f, temperature = 12, saturation = -4 }, // Rotting Gantries
             7 => new LevelLook { skyFromAbove = 0.5f },                                                       // Stairwell Shaft

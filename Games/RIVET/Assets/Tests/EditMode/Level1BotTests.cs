@@ -59,6 +59,48 @@ namespace Rivet.Tests
             Assert.IsTrue(sim.events.Contains(SimEvent.LevelDone));
         }
 
+        static RivetSim AtTheBay(int wallet)
+        {
+            var sim = new RivetSim(Levels.Get(0), wallet);
+            sim.x = 5700; sim.y = 460 - RivetSim.R - 1; sim.vx = sim.vy = 0;
+            return sim;
+        }
+
+        [Test]
+        public void SealedBay_DrainsTheCostIntoTheMeter_ThenOpens()
+        {
+            var sim = AtTheBay(10);
+            var bay = sim.level.cubby;
+            Assert.IsFalse(sim.bayOpen, "The bay starts sealed");
+            float maxX = 0; int drains = 0;
+            Run(sim, 8, s => { s.events.Clear(); return new SimInput { move = 1 }; }, s =>
+            {
+                if (!s.bayOpen) maxX = Mathf.Max(maxX, s.x);
+                drains += s.events.FindAll(e => e == SimEvent.BayDrain).Count;
+                return s.infuse > 0;
+            });
+            Assert.LessOrEqual(maxX, bay.x0 - RivetSim.R + 0.5f, "The energy wall holds Rivet out until the meter is full");
+            Assert.AreEqual(bay.cost, drains, "One drain per orb of the cost");
+            Assert.AreEqual(10 - bay.cost, sim.wallet, "Exactly the cost is taken");
+            Assert.AreEqual(1f, sim.BayFill, 1e-4, "The meter is full");
+        }
+
+        [Test]
+        public void SealedBay_WithTooFewOrbs_StaysShutAndTakesNothing()
+        {
+            var sim = AtTheBay(5);
+            bool told = false;
+            for (int i = 0; i < 3 / Dt; i++)
+            {
+                sim.Step(Dt, new SimInput { move = 1 });
+                told |= sim.events.Contains(SimEvent.NotEnoughOrbs);
+            }
+            Assert.IsFalse(sim.bayOpen);
+            Assert.AreEqual(5, sim.wallet, "No orbs are drained when Rivet can't pay the whole cost");
+            Assert.IsTrue(told, "Rivet is told he needs more orbs");
+            Assert.LessOrEqual(sim.x, sim.level.cubby.x0 - RivetSim.R + 0.5f);
+        }
+
         [Test]
         public void NoInput_RivetStaysAtTheSpawnCheckpoint()
         {

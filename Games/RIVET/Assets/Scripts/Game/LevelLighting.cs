@@ -265,7 +265,7 @@ namespace Rivet.Game
                     float x = Mathf.Lerp(x0, x1, (i + 0.5f) / n);
                     var l = new GameObject("Acid Glow").AddComponent<Light>();
                     l.transform.SetParent(transform, false); l.transform.localPosition = RivetSpace.ToWorld(x, surf - 50, -1.3f);
-                    l.type = LightType.Point; l.range = 4f * Mathf.Sqrt(look.acidScale); l.intensity = 3.4f * look.acidScale; l.color = new Color(0.45f, 1f, 0.3f);
+                    l.type = LightType.Point; l.range = 4f * Mathf.Sqrt(look.acidScale); l.intensity = 1.7f * look.acidScale; l.color = new Color(0.45f, 1f, 0.3f); // half of v0.2.7: chains must read against it
                 }
             }
         }

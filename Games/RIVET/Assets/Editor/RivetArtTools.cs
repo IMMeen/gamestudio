@@ -54,7 +54,7 @@ namespace Rivet.EditorTools
             ["Pylon_Emitter"] = new(new Color(0.4f, 1f, 0.6f), 0f, 0.8f, new Color(0.3f, 1f, 0.5f) * 4f),
             ["Bay_Glow"] = new(new Color(0.5f, 0.95f, 1f), 0f, 0.8f, new Color(0.5f, 0.95f, 1f) * 3f),
             ["Hook_Glow"] = new(new Color(0.6f, 0.55f, 1f), 0f, 0.7f, new Color(0.5f, 0.45f, 1f) * 1.2f),
-            ["Orb_Glow"] = new(new Color(0.5f, 0.9f, 1f), 0f, 0.9f, new Color(0.5f, 0.9f, 1f) * 4f),
+            ["Orb_Glow"] = new(new Color(0.25f, 0.6f, 0.72f), 0f, 0.9f, new Color(0.35f, 0.8f, 1f) * 1.3f),
             ["Lamp_Bulb"] = new(new Color(1f, 0.85f, 0.6f), 0f, 0.9f, new Color(1f, 0.8f, 0.5f) * 6f),
         };
 

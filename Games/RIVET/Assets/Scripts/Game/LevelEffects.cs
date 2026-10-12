@@ -12,7 +12,8 @@ namespace Rivet.Game
         static readonly Color OrbCyan = new(0.55f, 0.92f, 1f), AcidGreen = new(0.45f, 1f, 0.3f), BayYellow = new(1f, 0.83f, 0.25f);
 
         ParticleSystem sparks;            // shared world-space burst emitter (orbs, charging)
-        Material bayFieldMat, exitFieldMat;
+        Material bayFieldMat, bayDoorMat, exitFieldMat;
+        float bayDoorAlpha = 1;
         ParticleSystem baySparkle, exitSparkle;
         readonly List<LineRenderer> arcs = new();
         Cubby bay; Color bayColor;
@@ -141,7 +142,7 @@ namespace Rivet.Game
             steam.transform.localPosition = center;
             m = steam.main;
             m.startLifetime = new ParticleSystem.MinMaxCurve(2.5f, 4f); m.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.35f);
-            m.startSize = new ParticleSystem.MinMaxCurve(0.25f, 0.55f); m.startColor = new Color(0.6f, 0.95f, 0.55f, 0.3f);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.25f, 0.55f); m.startColor = new Color(0.5f, 0.8f, 0.45f, 0.18f); // thinner, so chains read through it
             m.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
             e = steam.emission; e.rateOverTime = 6 * w;
             sh = steam.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(w * 0.9f, 1f, 0.02f); sh.rotation = new Vector3(-90, 0, 0);
@@ -155,10 +156,15 @@ namespace Rivet.Game
         void BuildBay(Cubby cb, Color color)
         {
             bay = cb; bayColor = color;
-            // a shimmering yellow energy field closes the bay's opening (it has no frame); Rivet rolls straight through it
+            // the bay is sealed in shimmering yellow energy: a field over the whole alcove, and a brighter wall across the
+            // opening (x0) that Rivet bumps into. Both drop once the meter beside the bay is full.
             var q = Quad("Bay Field", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.42f), new Vector2((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f));
             bayFieldMat = Additive(); bayFieldMat.SetTexture("_BaseMap", Streaks());
             q.GetComponent<Renderer>().sharedMaterial = bayFieldMat;
+            var door = Quad("Bay Door", RivetSpace.ToWorld(cb.x0 + 3, (cb.top + cb.floor) / 2, -0.44f), new Vector2(0.1f, (cb.floor - cb.top) / 100f));
+            bayDoorMat = Additive(); bayDoorMat.SetTexture("_BaseMap", Streaks());
+            bayDoorMat.SetTextureScale("_BaseMap", new Vector2(0.25f, 1));
+            door.GetComponent<Renderer>().sharedMaterial = bayDoorMat;
             baySparkle = Particles("Bay Sparkle", transform, Additive(), 60, worldSpace: false);
             baySparkle.transform.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.45f);
             Twinkle(baySparkle, new Vector3((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f, 0.05f), BayYellow, 0);
@@ -173,15 +179,20 @@ namespace Rivet.Game
             }
         }
 
-        // inside: Rivet is in the bay; charging: the 2.3 s infusion is running.
-        public void UpdateBay(bool inside, bool charging, bool used, Vector3 rivetWorld)
+        // inside: Rivet is in the bay; charging: the 2.3 s infusion is running; open: the meter is full and the energy
+        // wall is down.
+        public void UpdateBay(bool inside, bool charging, bool used, bool open, Vector3 rivetWorld)
         {
             if (bay == null) return;
-            float target = charging ? 1f : inside ? 0.8f : 0.5f; // always shimmering; brighter with Rivet inside
-            bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * 3);
+            // sealed: a strong shimmer; open: gone (a faint glow returns while charging)
+            float target = !open ? 1f : charging ? 0.35f : 0f;
+            bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * (open ? 2.5f : 3f));
             float shimmer = 0.85f + 0.15f * Mathf.Sin(Time.time * 11) + 0.08f * Mathf.Sin(Time.time * 29);
-            bayFieldMat.SetColor("_BaseColor", new Color(BayYellow.r, BayYellow.g, BayYellow.b, 0.5f * bayActive * shimmer));
+            bayFieldMat.SetColor("_BaseColor", new Color(BayYellow.r, BayYellow.g, BayYellow.b, 0.55f * bayActive * shimmer));
             bayFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.15f, Time.time * -0.6f));
+            bayDoorAlpha = Mathf.MoveTowards(bayDoorAlpha, open ? 0 : 1, Time.deltaTime * 3);
+            bayDoorMat.SetColor("_BaseColor", new Color(1f, 0.9f, 0.45f, 0.9f * bayDoorAlpha * (0.8f + 0.2f * Mathf.Sin(Time.time * 17))));
+            bayDoorMat.SetTextureOffset("_BaseMap", new Vector2(0, Time.time * 1.4f));
             var e = baySparkle.emission; e.rateOverTime = 40 * bayActive;
 
             // charging: sparks pour in from the bay's walls and arcs jump from the contacts to Rivet
@@ -208,11 +219,35 @@ namespace Rivet.Game
             }
         }
 
+        // An orb drained from Rivet: a cyan cell of light streaming from him to the top of the meter's fill.
+        public void OrbToMeter(Vector3 from, Vector3 meterTop, float time)
+        {
+            time = Mathf.Clamp(time, 0.2f, 0.5f);
+            sparks.Emit(new ParticleSystem.EmitParams
+            {
+                position = from + new Vector3(0, 0, -0.3f), velocity = (meterTop - from) / time,
+                startColor = OrbCyan, startSize = 0.09f, startLifetime = time,
+            }, 1);
+            Burst(from, 3, OrbCyan, 0, 0, time * 0.9f, time, 0.02f, 0.04f, toward: meterTop);
+        }
+
+        // The meter is full: the energy wall drops in a shower of yellow sparks.
+        public void BayOpened()
+        {
+            if (bay == null) return;
+            for (int i = 0; i < 8; i++)
+            {
+                var p = RivetSpace.ToWorld(bay.x0 + 3, Mathf.Lerp(bay.top, bay.floor, (i + 0.5f) / 8), 0);
+                Burst(p, 6, BayYellow, 0.3f, 1.4f, 0.3f, 0.7f, 0.02f, 0.05f, gravity: 0.5f);
+            }
+            sparks.Emit(new ParticleSystem.EmitParams { position = RivetSpace.ToWorld((bay.x0 + bay.x1) / 2, (bay.top + bay.floor) / 2, -0.5f), startColor = Color.white, startSize = 1.2f, startLifetime = 0.25f }, 1);
+        }
+
         // ---------------- exit field ----------------
         void BuildExit(Vector2 exit)
         {
             exitPos = exit;
-            var q = Quad("Exit Field", RivetSpace.ToWorld(exit.x + RivetSim.EXIT_W / 2, exit.y - RivetSim.EXIT_H / 2 - 4, 0.02f),
+            var q = Quad("Exit Field", RivetSpace.ToWorld(exit.x + RivetSim.EXIT_W / 2, exit.y - RivetSim.EXIT_H / 2 - 4, RivetGame.ExitZ),
                 new Vector2((RivetSim.EXIT_W - 10) / 100f, (RivetSim.EXIT_H - 10) / 100f));
             exitFieldMat = Additive(); exitFieldMat.SetTexture("_BaseMap", Streaks());
             q.GetComponent<Renderer>().sharedMaterial = exitFieldMat;
@@ -245,7 +280,7 @@ namespace Rivet.Game
             beam.SetActive(true);
             // centred in the transporter (Rivet is still being drawn in to its centre as the beam starts)
             var centre = RivetSpace.ToWorld(exitPos.x + RivetSim.EXIT_W / 2, exitPos.y - RivetSim.EXIT_H * 0.45f, 0);
-            beam.transform.position = centre + new Vector3(0, 0.9f, -0.02f); // in the pylons' plane, so perspective can't shift it off-centre
+            beam.transform.position = centre + new Vector3(0, 0.9f, RivetGame.ExitZ); // in the pylons' plane, so perspective can't shift it off-centre
             float width = k < 0.5f ? Mathf.Lerp(0.05f, 0.45f, k * 2) : Mathf.Lerp(0.45f, 0f, (k - 0.5f) * 2);
             beam.transform.localScale = new Vector3(width, 3f, 1);
             float a = k < 0.5f ? k * 2 : 1 - (k - 0.5f) * 2;

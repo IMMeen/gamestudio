@@ -272,8 +272,8 @@ namespace Rivet.Game
                 crate.transform.SetParent(t, false); crate.transform.localPosition = new Vector3(0, 0.55f, 0.3f);
                 if (!kit.Spawn("Crate", crate.transform, Vector3.zero, new Vector3(1.5f, 1.1f, 1.1f)))
                     Box("Crate", crate.transform, Vector3.zero, new Vector3(1.5f, 1.1f, 1.1f), wood);
-                Stencil(crate.transform, "DANGER", new Vector3(0, 0.22f, -0.57f), 0.11f, new Color(0.85f, 0.25f, 0.15f));
-                Stencil(crate.transform, "DO NOT OPEN", new Vector3(0, -0.08f, -0.57f), 0.06f, new Color(0.8f, 0.72f, 0.5f));
+                // no words on the crate: the hazard stripe and the warning sign below carry the danger
+                WarningSign(crate.transform, new Vector3(0, 0.12f, -0.57f));
                 // hazard stripe along the base
                 for (int s = 0; s < 10; s++)
                     Box("Stripe", crate.transform, new Vector3(-0.675f + s * 0.15f, -0.45f, -0.565f), new Vector3(0.075f, 0.1f, 0.01f), Lit(s % 2 == 0 ? new Color(0.8f, 0.6f, 0.08f) : new Color(0.04f, 0.04f, 0.04f)));
@@ -383,14 +383,32 @@ namespace Rivet.Game
             return root;
         }
 
-        void Stencil(Transform parent, string text, Vector3 pos, float size, Color color)
+        // A painted hazard pictogram (yellow warning triangle with an exclamation mark) in place of stencilled words.
+        void WarningSign(Transform parent, Vector3 pos)
         {
-            var go = new GameObject("Stencil " + text);
-            go.transform.SetParent(parent, false); go.transform.localPosition = pos;
-            var tm = go.AddComponent<TextMeshPro>();
-            if (RivetUI.DisplayFont) tm.font = RivetUI.DisplayFont;
-            tm.text = text; tm.fontSize = size * 10; tm.color = color; tm.alignment = TextAlignmentOptions.Center;
-            tm.rectTransform.sizeDelta = new Vector2(1.4f, 0.3f);
+            var root = new GameObject("Warning Sign").transform;
+            root.SetParent(parent, false); root.localPosition = pos;
+            Triangle(root, 0.21f, 0f, Lit(new Color(0.85f, 0.62f, 0.08f)));
+            Triangle(root, 0.15f, -0.002f, Lit(new Color(0.05f, 0.05f, 0.05f)), -0.02f);
+            Triangle(root, 0.11f, -0.004f, Lit(new Color(0.85f, 0.62f, 0.08f)), -0.032f);
+            var mark = Lit(new Color(0.05f, 0.05f, 0.05f));
+            Box("Mark", root, new Vector3(0, 0.0f, -0.006f), new Vector3(0.014f, 0.05f, 0.004f), mark);
+            Box("Dot", root, new Vector3(0, -0.045f, -0.006f), new Vector3(0.014f, 0.014f, 0.004f), mark);
+        }
+
+        // An upward-pointing triangle facing the camera, side length `side`, centred on the triangle's centroid
+        // (shifted down by `dy`).
+        void Triangle(Transform parent, float side, float z, Material m, float dy = 0)
+        {
+            float h = side * 0.866f;
+            var mesh = new Mesh();
+            mesh.vertices = new[] { new Vector3(-side / 2, -h / 3 + dy, z), new Vector3(0, 2 * h / 3 + dy, z), new Vector3(side / 2, -h / 3 + dy, z) };
+            mesh.triangles = new[] { 0, 1, 2 };
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("Triangle");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
         }
 
         GameObject RaysQuad(Transform at, Color c)

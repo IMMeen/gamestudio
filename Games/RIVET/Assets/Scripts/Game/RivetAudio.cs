@@ -126,6 +126,9 @@ namespace Rivet.Game
             });
             Add("zapPop", s => { s.Tone(2200, 0.16f, Wave.Sawtooth, 0.05f, -1900); s.Tone(140, 0.22f, Wave.Square, 0.03f, -90); s.Noise(0.12f, 0.28f, 6500); });
             Add("tick", s => s.Tone(660, 0.12f, Wave.Square, 0.05f));
+            // charging bay: each orb draining into the meter, and the energy wall dropping when it's full
+            Add("drain", s => { s.Tone(740, 0.07f, Wave.Triangle, 0.04f, 260); s.Tone(1480, 0.05f, Wave.Sine, 0.02f, 300, 0.02f); });
+            Add("bayOpen", s => { s.Noise(0.45f, 0.22f, 2400); s.Tone(220, 0.5f, Wave.Sawtooth, 0.035f, 660); s.Tone(880, 0.35f, Wave.Triangle, 0.04f, 0, 0.18f); });
             Add("go", s => { s.Tone(990, 0.35f, Wave.Square, 0.05f); s.Tone(1320, 0.3f, Wave.Triangle, 0.04f, 0, 0.05f); });
             Add("win", s => { float[] f = { 523, 659, 784, 1046 }; for (int i = 0; i < f.Length; i++) s.Tone(f[i], 0.3f, Wave.Triangle, 0.06f, 0, i * 0.13f); });
             Add("splash", s => s.Noise(0.5f, 0.15f, 2800));

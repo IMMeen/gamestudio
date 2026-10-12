@@ -9,7 +9,7 @@ namespace Rivet.Game
     // Set dressing between the play plane and the painted parallax backdrop (art review items 2 and 6):
     //  - a LIT back wall just behind the terrain (z 1.3), so lamps and skylights have something to pool and cast
     //    shadows on. In the long halls it's a lower wall with a ledge, pilasters up to the roof, roller-door bays with
-    //    stencilled bay numbers and a pipe run; the upper half stays open onto the far windows. In the shafts it's a
+    //    a pipe run; the upper half stays open onto the far windows. In the shafts it's a
     //    concrete slab band and lower wall every storey (320 px).
     //  - atmospheric depth: a cold green-grey haze between the mid and far backdrop layers, and in the acid levels a
     //    low green ground haze that brightens over the acid.
@@ -64,15 +64,13 @@ namespace Rivet.Game
                 wall.Rect(x - 28, def.roof, 56, 900 - def.roof, WallZ - 0.12f);
                 wall.Box(x - 28, def.roof, 56, 900 - def.roof, WallZ - 0.12f, 0.12f);
             }
-            // roller-door bays every ~1900 px, each with a stencilled bay number
-            int bay = 1;
-            for (float x = 560; x < def.xMax - 200; x += 1900, bay++)
+            // roller-door bays every ~1900 px (no stencilled numbers: the only text in the levels is the signs)
+            for (float x = 560; x < def.xMax - 200; x += 1900)
             {
                 doors.Rect(x, 268, 240, 300, WallZ - 0.02f, slats: true);
                 trim.Rect(x - 12, 256, 264, 12, WallZ - 0.05f);
                 trim.Rect(x - 12, 256, 12, 312, WallZ - 0.05f);
                 trim.Rect(x + 240, 256, 12, 312, WallZ - 0.05f);
-                Stencil(root, $"BAY {bay:00}", new Vector3((x + 120) / 100f, -238 / 100f, WallZ - 0.07f));
             }
             // a pipe run along the wall with brackets
             var pipe = new GameObject("Pipe Run");
@@ -104,13 +102,6 @@ namespace Rivet.Game
             }
         }
 
-        static void Stencil(Transform parent, string text, Vector3 pos)
-        {
-            // TMP SDF is unlit, so the paint is kept faint enough to sit in the dark
-            var tm = SignPlates.Text(parent, text, pos, 0.11f, new Color(0.5f, 0.48f, 0.42f, 0.3f));
-            tm.name = "Bay Number";
-        }
-
         // ---------------- haze ----------------
         static void Haze(LevelDef def, Transform root)
         {
@@ -134,7 +125,7 @@ namespace Rivet.Game
             {
                 var glow = Quad("Acid Haze", root, RivetSpace.ToWorld((a.x + a.y) / 2, a.z - 70, 0.4f), new Vector2((a.y - a.x) / 100f, 1.6f));
                 var gm = LevelEffects.Additive(); gm.SetTexture("_BaseMap", RiseGradient());
-                gm.SetColor("_BaseColor", new Color(0.45f, 1f, 0.3f, 0.12f));
+                gm.SetColor("_BaseColor", new Color(0.45f, 1f, 0.3f, 0.06f));
                 glow.GetComponent<Renderer>().sharedMaterial = gm;
             }
         }

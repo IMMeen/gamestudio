@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop }
+    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -79,6 +79,14 @@ namespace Rivet.Sim
         public int deaths;
         public float runTime, liftClock, chainClock;
         public bool cubbyUsed;
+        // The charging bay is sealed by an energy wall across its opening (cubby.x0). Touching it with enough orbs
+        // starts the drain: orbs leave the wallet one at a time into the meter beside the bay; when the meter is
+        // full the wall drops and Rivet can roll in to charge.
+        public bool bayOpen, bayDraining, bayTouch;
+        public int bayDrained;
+        float bayDrainT;
+        public float BayFill => level.cubby == null || level.cubby.cost <= 0 ? 1 : (float)bayDrained / level.cubby.cost;
+        public float BayDrainInterval => level.cubby == null ? 0 : Mathf.Clamp(1.8f / Mathf.Max(1, level.cubby.cost), 0.05f, 0.3f);
         public Checkpoint cp;
         public float bayMsg, skillMsg;
         public string skillName = "jump";
@@ -103,6 +111,8 @@ namespace Rivet.Sim
             this.canDouble = canDouble;
             cp = checkpoints[0]; cp.active = true;
             SpawnAt(cp);
+            // nothing to pay for: no bay, a free one, or a power Rivet already has
+            bayOpen = def.cubby == null || def.cubby.cost <= 0 || HasSkill(def.cubby.grants);
         }
 
         static float Frac(float v) => v - Mathf.Floor(v);
@@ -179,10 +189,29 @@ namespace Rivet.Sim
                     skillName = cubby.grants; cubbyUsed = true; skillMsg = 4.5f; events.Add(SimEvent.SkillUnlocked);
                 }
             }
-            else if (cubby != null && !cubbyUsed && !HasSkill(cubby.grants) && x > cubby.x0 + 22 && y > cubby.top)
+            else if (cubby != null && !cubbyUsed && !HasSkill(cubby.grants))
             {
-                if (wallet >= cubby.cost) { wallet -= cubby.cost; infuse = 2.3f; bayMsg = 0; events.Add(SimEvent.InfuseStart); }
-                else if (bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
+                if (bayOpen)
+                {
+                    if (x > cubby.x0 + 22 && y > cubby.top) { infuse = 2.3f; bayMsg = 0; events.Add(SimEvent.InfuseStart); }
+                }
+                else if (bayDraining)
+                {
+                    // once started the drain runs to the end, a steady stream of orbs into the meter
+                    bayDrainT += dt;
+                    float every = BayDrainInterval;
+                    while (bayDrainT >= every && bayDrained < cubby.cost)
+                    {
+                        bayDrainT -= every; wallet--; bayDrained++;
+                        events.Add(SimEvent.BayDrain);
+                    }
+                    if (bayDrained >= cubby.cost) { bayOpen = true; bayDraining = false; events.Add(SimEvent.BayOpen); }
+                }
+                else if (bayTouch)
+                {
+                    if (wallet >= cubby.cost) { bayDraining = true; bayDrainT = 0; bayMsg = 0; }
+                    else if (bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
+                }
             }
             bayMsgCool = Mathf.Max(0, bayMsgCool - dt);
             regrab = Mathf.Max(0, regrab - dt);
@@ -254,6 +283,7 @@ namespace Rivet.Sim
 
             bool was = grounded;
             Collide();
+            BayWall();
             grounded = contactGround; nx = contactNx; ny = contactNy;
             onElev = contactGround ? contactElev : null;
             lastImpact = contactImpact;
@@ -411,6 +441,20 @@ namespace Rivet.Sim
                         if (cw.t > CATWALK_RETURN) ResetCatwalk(cw);
                         break;
                 }
+            }
+        }
+
+        // The sealed bay's energy wall: a vertical barrier across the opening at cubby.x0 (bays open to the left).
+        void BayWall()
+        {
+            bayTouch = false;
+            var c = level.cubby;
+            if (c == null || bayOpen) return;
+            if (y + R <= c.top || y - R >= c.floor || x - R >= c.x1) return;
+            if (x + R >= c.x0 - 1)
+            {
+                bayTouch = true;
+                if (x + R > c.x0) { x = c.x0 - R; if (vx > 0) vx = -vx * 0.15f; }
             }
         }
 
