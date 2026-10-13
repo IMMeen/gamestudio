@@ -6,7 +6,8 @@ Run headless:
 
 Writes:
   Art/Blender/CorruptedRobot_Loader.blend          editable source
-  Assets/Art/Models/CorruptedRobot_Loader.fbx      what the game uses
+  Assets/Art/Models/CorruptedRobot_Loader.fbx      what the game uses (static: ALWAYS run anim_corrupted_loader.py
+                                                   next, which re-exports it with the four animation clips)
 
 Design: a 1.45 m warehouse loader robot gone to rust. Top-heavy and hunched: the torso pitches forward over an
 accordion waist, the head hangs low and forward between two big pauldrons with a vented hump behind it, and long
