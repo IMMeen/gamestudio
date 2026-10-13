@@ -219,6 +219,10 @@ namespace Rivet.Game
             }
         }
 
+        // A spray of sparks for the test powers (wall jumps, shield hits, bots going down).
+        public void Spray(Vector3 at, int n, Color c, float vMin = 0.4f, float vMax = 1.6f, float gravity = 0.4f) =>
+            Burst(at, n, c, vMin, vMax, 0.2f, 0.5f, 0.02f, 0.05f, gravity: gravity);
+
         // An orb drained from Rivet: a cyan cell of light streaming from him to the top of the meter's fill.
         public void OrbToMeter(Vector3 from, Vector3 meterTop, float time)
         {

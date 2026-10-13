@@ -56,6 +56,7 @@ namespace Rivet.Game
         readonly List<(Transform t, RivetSim.Catwalk cw)> catwalkObjs = new();
         readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon, Light light, Transform cableL, Transform cableR)> liftObjs = new();
         LevelEffects fx;
+        PowerVisuals powerFx;
         GameObject signsRoot;
         float liftRoofY;
         readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
@@ -67,7 +68,7 @@ namespace Rivet.Game
         };
 
         enum State { Title, Playing, Cleared, End, Cutscene, Editor }
-        enum Mode { Story, Custom, Playtest }
+        enum Mode { Story, Custom, Playtest, Sandbox }
         Mode mode = Mode.Story;
         int customIndex = -1;
         LevelStore store;
@@ -98,6 +99,7 @@ namespace Rivet.Game
             cui.InitialsSkipped += () => cui.ShowBoard(records.Board(sim.level.id), null, 0);
             ui.StartGame += NewGame;
             ui.ChallengeMode += ShowChallengeList;
+            ui.Sandbox += PlaySandbox;
             store = new LevelStore();
             editor = LevelEditor.Create(transform, this, store);
             editor.PlayCustom += PlayCustomLevel;
@@ -220,7 +222,7 @@ namespace Rivet.Game
         // so no level can start unwinnable.
         void SelectLevel(int i)
         {
-            int wallet = sim != null ? sim.wallet : SavedWallet();
+            int wallet = sim != null && mode != Mode.Sandbox ? sim.wallet : SavedWallet();
             var c = store.LevelFor(i).cubby;
             bool topped = c != null && wallet < c.cost;
             if (topped) wallet = c.cost;
@@ -230,6 +232,7 @@ namespace Rivet.Game
 
         void AdvanceFromCleared()
         {
+            if (mode == Mode.Sandbox) { GoTitle(); return; }
             SaveWallet(sim.wallet);
             if (mode == Mode.Custom) { mode = Mode.Story; state = State.Editor; ui.HideAll(); editor.ShowCustomList(); return; }
             if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
@@ -254,6 +257,16 @@ namespace Rivet.Game
             levelIndex = i; challengeIndex = -1; mode = Mode.Story;
             levelLabel = $"LEVEL {i + 1}";
             BuildWorld(def, NewSimFor(def, wallet, i), $"Level {i + 1}: {def.name}");
+        }
+
+        // The sandbox: a test level with every power (Sim/Sandbox.cs). It never touches the story wallet.
+        void PlaySandbox()
+        {
+            mode = Mode.Sandbox; challengeIndex = -1; levelIndex = -1;
+            var def = Sandbox.Level();
+            BuildWorld(def, Challenges.NewSim(def), "Sandbox");
+            levelLabel = "SANDBOX";
+            Play();
         }
 
         void LoadChallenge(int c)
@@ -281,6 +294,9 @@ namespace Rivet.Game
             BuildProps(def);
             fx = LevelEffects.Build(def, levelRoot.transform, def.cubby != null && PowerColors.TryGetValue(def.cubby.grants, out var bc) ? bc : Color.white);
             BuildRivet();
+            // the test powers and their threats (sandbox)
+            powerFx = def.powerWallJump || def.powerGlide || def.powerShield || def.powerBurst || def.zappers.Count + def.turrets.Count + def.bots.Count > 0
+                ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
             SetupCameraAndLights();
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
 
@@ -317,7 +333,7 @@ namespace Rivet.Game
             cui.ShowList(list);
         }
 
-        void SaveWalletIfPlaying() { if (sim != null && !IsChallenge) SaveWallet(sim.wallet); }
+        void SaveWalletIfPlaying() { if (sim != null && !IsChallenge && mode != Mode.Sandbox) SaveWallet(sim.wallet); } // the sandbox never touches the story wallet
 
         // Every attempt starts with a 3-2-1 countdown; Rivet is frozen and the clock reads 00:00.00 until "Go!".
         void StartChallenge(int c)
@@ -826,6 +842,10 @@ namespace Rivet.Game
             bool magKey = kb != null && (kb.xKey.isPressed || kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
             bool magDown = (kb != null && (kb.xKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame)) || (pad != null && pad.buttonWest.wasPressedThisFrame);
             bool jumpDown = jumpKeyDown || upKeyDown || padADown;
+            // test powers (sandbox): Glide G / right trigger, Shield C / left trigger, Static Burst F / (Y)
+            bool glideHeld = (kb != null && kb.gKey.isPressed) || (pad != null && pad.rightTrigger.ReadValue() > 0.5f);
+            bool shieldHeld = (kb != null && kb.cKey.isPressed) || (pad != null && pad.leftTrigger.ReadValue() > 0.5f);
+            bool burstDown = (kb != null && kb.fKey.wasPressedThisFrame) || (pad != null && pad.buttonNorth.wasPressedThisFrame);
 
             fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
             ui.Fade = fade;
@@ -870,6 +890,7 @@ namespace Rivet.Game
             if (upKeyDown) sim.PressJump(JumpSource.Up);
             if (padADown) sim.PressJump(JumpSource.PadA);
             if (magDown) sim.PressMagnet();
+            if (burstDown) sim.PressBurst();
 
             acc = Mathf.Min(acc + Time.deltaTime, 0.25f);
             var inp = new SimInput
@@ -877,6 +898,7 @@ namespace Rivet.Game
                 move = move, climb = (down ? 1 : 0) - (up ? 1 : 0),
                 jumpHeld = jumpKey, upHeld = upKey, padAHeld = pad != null && pad.buttonSouth.isPressed,
                 magKeyHeld = magKey, padXHeld = pad != null && pad.buttonWest.isPressed,
+                glideHeld = glideHeld, shieldHeld = shieldHeld,
             };
             while (acc >= RivetSim.STEP)
             {
@@ -967,8 +989,21 @@ namespace Rivet.Game
                     case SimEvent.NotEnoughOrbs: ui.Banner("NOT ENOUGH ORBS", $"{sim.wallet} / {sim.level.cubby.cost}", 2.5f, new Color(1f, 0.38f, 0.32f)); break;
                     case SimEvent.Orb: break; // the wallet pulses when the orb's spark reaches it (UpdateVisuals)
                     case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
+                    case SimEvent.WallJump: if (fx) fx.Spray(RivetSpace.ToWorld(sim.x - sim.wallSide * RivetSim.R, sim.y, -0.1f), 10, new Color(1f, 0.75f, 0.4f)); break;
+                    case SimEvent.Burst: if (powerFx) powerFx.OnBurst(RivetSpace.ToWorld(sim.x, sim.y)); break;
+                    case SimEvent.ShieldBlock: if (powerFx) powerFx.OnShieldBlock(RivetSpace.ToWorld(sim.x, sim.y, -0.2f)); break;
+                    case SimEvent.BotDown:
+                        if (powerFx) foreach (var b in sim.bots) if (b.downT > RivetSim.BOT_DOWN_TIME - 0.02f) powerFx.OnBotDown(RivetSpace.ToWorld(b.pos));
+                        break;
+                    case SimEvent.TurretFire:
+                        if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);
+                        break;
                     case SimEvent.LevelDone when IsChallenge:
                         ChallengeDone();
+                        break;
+                    case SimEvent.LevelDone when mode == Mode.Sandbox:
+                        state = State.Cleared;
+                        ui.ShowCleared("Sandbox", sim.runTime, sim.orbs.FindAll(o => o.got).Count, sim.orbs.Count, sim.wallet, sim.deaths, true);
                         break;
                     case SimEvent.LevelDone when mode == Mode.Playtest:
                         BackToEditor();
@@ -1020,6 +1055,15 @@ namespace Rivet.Game
                 case SimEvent.Magnetize: audioFx.Play("magnet"); break;
                 case SimEvent.Latch: audioFx.Play("latch"); audioFx.Rumble(0.3f, 0.5f, 90); break;
                 case SimEvent.Release: audioFx.Play("release"); break;
+                case SimEvent.WallJump: audioFx.Play("wallJump"); audioFx.Rumble(0.25f, 0.4f, 70); break;
+                case SimEvent.GlideStart: audioFx.Play("glide"); break;
+                case SimEvent.ShieldOn: audioFx.Play("shieldOn"); break;
+                case SimEvent.ShieldOff: audioFx.Play("shieldOff"); break;
+                case SimEvent.ShieldBlock: audioFx.Play("shieldBlock"); audioFx.Rumble(0.4f, 0.4f, 90); break;
+                case SimEvent.Burst: audioFx.Play("burst"); audioFx.Rumble(0.5f, 0.7f, 160); break;
+                case SimEvent.BotDown: audioFx.Play("botDown"); break;
+                case SimEvent.BotUp: audioFx.Play("botUp", 0.6f); break;
+                case SimEvent.TurretFire: audioFx.Play("turret", 0.5f); break;
             }
         }
 

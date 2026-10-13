@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen }
+    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen,
+        WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -17,12 +18,14 @@ namespace Rivet.Sim
         public bool padAHeld;
         public bool magKeyHeld;   // X / Shift
         public bool padXHeld;
+        public bool glideHeld;    // G / right trigger (Glide)
+        public bool shieldHeld;   // C / left trigger (Shield)
     }
 
     // Deterministic port of the prototype's player physics (Docs/Rivet_ The Abandoned Warehouse.html, update/collide).
     // Units are prototype pixels, y down, fixed 1/120 s steps, so every tuned number in the design spec applies as-is.
     // Not yet ported: chains/magnetism.
-    public class RivetSim
+    public partial class RivetSim
     {
         public const float R = 18, G = 1900, JUMP = 700, ACC = 1500, AIR = 950, MAXV = 380, FRIC = 900, STEP = 1f / 120f;
         public const float ACC_START = 1000, ACC_CREEP = 110, MAXV_HELD = 520, HOLD_FULL = 3f;
@@ -113,6 +116,7 @@ namespace Rivet.Sim
             SpawnAt(cp);
             // nothing to pay for: no bay, a free one, or a power Rivet already has
             bayOpen = def.cubby == null || def.cubby.cost <= 0 || HasSkill(def.cubby.grants);
+            InitPowers(def);
         }
 
         static float Frac(float v) => v - Mathf.Floor(v);
@@ -145,6 +149,7 @@ namespace Rivet.Sim
             x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false;
             coyote = 0; jumpBuf = 0; onElev = null; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
             chain = null; magnetT = 0; magHeld = false; releaseReq = false; regrab = 0; magReq = 0;
+            ResetPowers();
         }
 
         // Called on the frame a jump button goes down (the prototype sets this from the keydown event).
@@ -168,6 +173,7 @@ namespace Rivet.Sim
             if (gone) return;
             runTime += dt;
             UpdateLifts(dt);
+            PowerInput(dt, inp);
             if (onElev != null) y += onElev.dy; // ride the lift
 
             int input = inp.move;
@@ -231,11 +237,12 @@ namespace Rivet.Sim
                 float lift = onElev != null ? Mathf.Min(0, onElev.dy / dt) : 0;
                 vy = Mathf.Min(vy, 0) - JUMP + lift * 0.6f; vx += nx * 120;
                 grounded = false; coyote = 0; jumpBuf = 0; jumping = true; onElev = null; power = 1.4f;
-                events.Add(SimEvent.Jump);
+                events.Add(SimEvent.Jump); glideArmed = true; gliding = false;
             }
+            TryWallJump();
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
             {
-                usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f;
+                usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
                 events.Add(SimEvent.DoubleJump);
             }
             // magnetism: a magnet press (or, before Double Jump, a jump press) in mid-air energises the field
@@ -269,9 +276,10 @@ namespace Rivet.Sim
                     vx += tx * dv; vy += ty * dv;
                 }
             }
-            else if (input != 0 && input * vx < MAXV) vx += input * AIR * dt;
+            else if (input != 0 && input * vx < MAXV && wallLock <= 0) vx += input * AIR * dt;
 
             vy = Mathf.Min(vy + G * dt, 1150);
+            GlideAndSlide(dt, input, inp);
             prevY = y;
             x += vx * dt; y += vy * dt;
             // chain levels have a roof truss Rivet can bonk on
@@ -286,6 +294,7 @@ namespace Rivet.Sim
             BayWall();
             grounded = contactGround; nx = contactNx; ny = contactNy;
             onElev = contactGround ? contactElev : null;
+            AfterContact();
             lastImpact = contactImpact;
             if (onElev != null) vy = 0;
             if (grounded)
@@ -331,6 +340,7 @@ namespace Rivet.Sim
             {
                 exiting = EXIT_T; chain = null; events.Add(SimEvent.ExitStart); return;
             }
+            if (UpdateThreats(dt)) return;
             foreach (var t in level.toxic)
                 if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
             if (y > DEATH_Y) Die(false);
@@ -405,7 +415,7 @@ namespace Rivet.Sim
             if (releaseReq)
             {
                 releaseReq = false; chain = null; lastChain = ch; regrab = 0.35f;
-                vy -= 160; jumping = false; grounded = false; power = 1.4f;
+                vy -= 160; jumping = false; grounded = false; power = 1.4f; glideArmed = true;
                 events.Add(SimEvent.Release);
             }
         }
@@ -509,6 +519,7 @@ namespace Rivet.Sim
                 vx -= cnx * vn * (1 + e); vy -= cny * vn * (1 + e);
                 if (wall && vn < -160) contactBonk = Mathf.Max(contactBonk, -vn); else contactImpact = Mathf.Max(contactImpact, -vn);
             }
+            if (Mathf.Abs(cny) < 0.5f && elev == null) contactWall = cnx > 0 ? 1 : -1;
             if (cny < -0.5f) { contactGround = true; contactNx = cnx; contactNy = cny; if (elev != null) contactElev = elev; }
         }
 
@@ -523,7 +534,7 @@ namespace Rivet.Sim
 
         void Collide()
         {
-            contactGround = false; contactNx = 0; contactNy = -1; contactImpact = 0; contactBonk = 0; contactElev = null;
+            contactGround = false; contactNx = 0; contactNy = -1; contactImpact = 0; contactBonk = 0; contactElev = null; contactWall = 0;
             for (int it = 0; it < 2; it++)
             {
                 for (int i = 0; i < segs.Count; i++)

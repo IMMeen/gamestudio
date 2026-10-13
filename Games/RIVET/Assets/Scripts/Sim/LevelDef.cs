@@ -38,6 +38,38 @@ namespace Rivet.Sim
         public bool challenge;
         public bool powerJump = true, powerMagnet, powerDouble;
         public bool fixedPowers;                  // custom levels and challenges: start with exactly the powers above
+
+        // Test powers and threats (the sandbox level): granted only where a level sets them
+        public bool powerWallJump, powerGlide, powerShield, powerBurst;
+        public List<ZapperDef> zappers = new();
+        public List<TurretDef> turrets = new();
+        public List<BotDef> bots = new();
+    }
+
+    // A vertical electric arc at x between yTop and yBottom. On for onFrac of each period (s), offset by phase (0..1);
+    // period 0 means always on. Deadly unless Rivet's shield is up.
+    public struct ZapperDef
+    {
+        public float x, yTop, yBottom, period, onFrac, phase;
+        public ZapperDef(float x, float yTop, float yBottom, float period = 0, float onFrac = 0.5f, float phase = 0)
+        { this.x = x; this.yTop = yTop; this.yBottom = yBottom; this.period = period; this.onFrac = onFrac; this.phase = phase; }
+    }
+
+    // A wall turret at (x, y) firing bolts in direction dir (-1 left, 1 right) every interval s, at speed px/s, out to range px.
+    public struct TurretDef
+    {
+        public float x, y, interval, speed, range, phase; public int dir;
+        public TurretDef(float x, float y, int dir, float interval = 1.4f, float speed = 420, float range = 700, float phase = 0)
+        { this.x = x; this.y = y; this.dir = dir; this.interval = interval; this.speed = speed; this.range = range; this.phase = phase; }
+    }
+
+    // A patrol bot moving back and forth between A and B (a floor crawler or a hovering drone). Deadly to touch
+    // unless shielded; a Static Burst disables it for a few seconds.
+    public struct BotDef
+    {
+        public Vector2 A, B; public float speed, phase;
+        public BotDef(float x0, float y0, float x1, float y1, float speed = 90, float phase = 0)
+        { A = new Vector2(x0, y0); B = new Vector2(x1, y1); this.speed = speed; this.phase = phase; }
     }
 
     // Chain hanging from an anchor at (x, ay), length len, ending in a weighted hook.

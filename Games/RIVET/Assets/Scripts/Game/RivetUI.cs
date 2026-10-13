@@ -26,7 +26,7 @@ namespace Rivet.Game
         static readonly Color Green = new(0.45f, 1f, 0.6f);
         static readonly Color Red = new(1f, 0.38f, 0.32f);
 
-        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels;
+        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels, Sandbox;
         UnityEngine.UI.Button customButton, editButton;
         TextMeshProUGUI soundLabel;
 
@@ -127,7 +127,14 @@ namespace Rivet.Game
             Label(v, "ACT 1: THE ABANDONED WAREHOUSE", 15, Dim, FontStyles.Normal, 22).characterSpacing = 6;
             Spacer(v, 6);
             startButton = MakeButton(v, "Start the game", 18, 34, () => StartGame?.Invoke());
-            challengeButton = MakeButton(v, "Challenge mode", 15, 28, () => ChallengeMode?.Invoke());
+            // Challenge mode and the Sandbox (a test level with every power) share a row
+            var modes = new GameObject("Modes", typeof(RectTransform)).GetComponent<RectTransform>();
+            modes.SetParent(v, false); Layout(modes.gameObject, 28);
+            modes.GetComponent<UnityEngine.UI.LayoutElement>().flexibleHeight = 0;
+            var mh = modes.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            mh.spacing = 6; mh.childControlWidth = true; mh.childControlHeight = true; mh.childForceExpandWidth = true;
+            challengeButton = MakeButton(modes, "Challenge mode", 15, 28, () => ChallengeMode?.Invoke());
+            sandboxButton = MakeButton(modes, "Sandbox", 15, 28, () => Sandbox?.Invoke());
             // appears once the rooftop scene has been seen (spec section 8)
             rooftopButton = MakeButton(v, "Rooftop scene", 15, 28, () => Rooftop?.Invoke());
             rooftopButton.gameObject.SetActive(false);
@@ -168,8 +175,9 @@ namespace Rivet.Game
             var block = Label(v,
                 "Roll  ← → / A D / left stick        Jump  Space / ↑ / W / (A)  (hold for higher)\n" +
                 "Magnetize in mid-air  X / Shift / (X)        Climb a chain  ↑ ↓        Let go  Space / (A)\n" +
-                "Restart from checkpoint  R / Back        Title  Esc / Start        Pick a level  1-9, 0",
-                11, Cream, FontStyles.Normal, 54);
+                "Restart from checkpoint  R / Back        Title  Esc / Start        Pick a level  1-9, 0\n" +
+                "Sandbox only:  Wall jump  jump at a wall        Glide  G / RT        Shield  C / LT        Static burst  F / (Y)",
+                11, Cream, FontStyles.Normal, 70);
             block.alignment = TextAlignmentOptions.Center;
             controlsBlock = block.gameObject;
             controlsBlock.SetActive(false);
@@ -203,7 +211,9 @@ namespace Rivet.Game
             UnityEngine.UI.Navigation Nav(UnityEngine.UI.Selectable up, UnityEngine.UI.Selectable down) =>
                 new() { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
             startButton.navigation = Nav(quitButton, challengeButton);
-            challengeButton.navigation = Nav(startButton, roof ? rooftopButton : levels[0]);
+            var belowModes = roof ? (UnityEngine.UI.Selectable)rooftopButton : levels[0];
+            challengeButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = startButton, selectOnDown = belowModes, selectOnRight = sandboxButton };
+            sandboxButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = startButton, selectOnDown = belowModes, selectOnLeft = challengeButton };
             rooftopButton.navigation = Nav(challengeButton, levels[0]);
             // the bottom row: Custom levels and Edit (once unlocked), then Quit; down from any of them wraps to Start
             var row = new List<UnityEngine.UI.Selectable>();
@@ -240,7 +250,7 @@ namespace Rivet.Game
             WireTitleNavigation(titleLevels, titleControls);
         }
 
-        List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton, challengeButton;
+        List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton, challengeButton, sandboxButton;
 
         public void ShowWallet(bool show) => walletGroup.gameObject.SetActive(show);
 

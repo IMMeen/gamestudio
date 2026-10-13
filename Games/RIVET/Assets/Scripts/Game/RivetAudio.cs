@@ -128,6 +128,16 @@ namespace Rivet.Game
             Add("tick", s => s.Tone(660, 0.12f, Wave.Square, 0.05f));
             // charging bay: each orb draining into the meter, and the energy wall dropping when it's full
             Add("drain", s => { s.Tone(740, 0.07f, Wave.Triangle, 0.04f, 260); s.Tone(1480, 0.05f, Wave.Sine, 0.02f, 300, 0.02f); });
+            // test powers (sandbox)
+            Add("wallJump", s => { s.Noise(0.06f, 0.18f, 1500); s.Tone(260, 0.14f, Wave.Square, 0.035f, 340); });
+            Add("glide", s => s.Tone(520, 0.18f, Wave.Sine, 0.03f, 260));                       // the prototype's glideStart
+            Add("shieldOn", s => { s.Tone(300, 0.25f, Wave.Sine, 0.05f, 500); s.Tone(900, 0.2f, Wave.Triangle, 0.02f, 300, 0.05f); });
+            Add("shieldOff", s => s.Tone(700, 0.18f, Wave.Sine, 0.03f, -450));
+            Add("shieldBlock", s => { s.Noise(0.1f, 0.2f, 3500); s.Tone(1200, 0.12f, Wave.Triangle, 0.035f, -500); });
+            Add("burst", s => { s.Noise(0.35f, 0.3f, 4200); s.Tone(1800, 0.3f, Wave.Sawtooth, 0.03f, -1500); s.Tone(120, 0.3f, Wave.Square, 0.03f, -60); });
+            Add("botDown", s => { s.Tone(600, 0.35f, Wave.Square, 0.03f, -520); s.Noise(0.2f, 0.12f, 2500); });
+            Add("botUp", s => s.Tone(200, 0.3f, Wave.Square, 0.025f, 500));
+            Add("turret", s => { s.Noise(0.06f, 0.15f, 2000); s.Tone(900, 0.08f, Wave.Square, 0.02f, -500); });
             Add("bayOpen", s => { s.Noise(0.45f, 0.22f, 2400); s.Tone(220, 0.5f, Wave.Sawtooth, 0.035f, 660); s.Tone(880, 0.35f, Wave.Triangle, 0.04f, 0, 0.18f); });
             Add("go", s => { s.Tone(990, 0.35f, Wave.Square, 0.05f); s.Tone(1320, 0.3f, Wave.Triangle, 0.04f, 0, 0.05f); });
             Add("win", s => { float[] f = { 523, 659, 784, 1046 }; for (int i = 0; i < f.Length; i++) s.Tone(f[i], 0.3f, Wave.Triangle, 0.06f, 0, i * 0.13f); });
