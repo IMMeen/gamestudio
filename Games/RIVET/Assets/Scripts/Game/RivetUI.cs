@@ -127,14 +127,7 @@ namespace Rivet.Game
             Label(v, "ACT 1: THE ABANDONED WAREHOUSE", 15, Dim, FontStyles.Normal, 22).characterSpacing = 6;
             Spacer(v, 6);
             startButton = MakeButton(v, "Start the game", 18, 34, () => StartGame?.Invoke());
-            // Challenge mode and the Sandbox (a test level with every power) share a row
-            var modes = new GameObject("Modes", typeof(RectTransform)).GetComponent<RectTransform>();
-            modes.SetParent(v, false); Layout(modes.gameObject, 28);
-            modes.GetComponent<UnityEngine.UI.LayoutElement>().flexibleHeight = 0;
-            var mh = modes.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-            mh.spacing = 6; mh.childControlWidth = true; mh.childControlHeight = true; mh.childForceExpandWidth = true;
-            challengeButton = MakeButton(modes, "Challenge mode", 15, 28, () => ChallengeMode?.Invoke());
-            sandboxButton = MakeButton(modes, "Sandbox", 15, 28, () => Sandbox?.Invoke());
+            challengeButton = MakeButton(v, "Challenge mode", 15, 28, () => ChallengeMode?.Invoke());
             // appears once the rooftop scene has been seen (spec section 8)
             rooftopButton = MakeButton(v, "Rooftop scene", 15, 28, () => Rooftop?.Invoke());
             rooftopButton.gameObject.SetActive(false);
@@ -144,18 +137,22 @@ namespace Rivet.Game
             var grid = new GameObject("Levels", typeof(RectTransform)).GetComponent<RectTransform>();
             grid.SetParent(v, false);
             var gl = grid.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
-            gl.cellSize = new Vector2(98, 46); gl.spacing = new Vector2(4, 4);
-            gl.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = 5;
+            // six across: Levels 1-10, then the Sandbox (a test level where Rivet has every power)
+            gl.cellSize = new Vector2(80, 46); gl.spacing = new Vector2(4, 4);
+            gl.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = GridCols;
             gl.childAlignment = TextAnchor.UpperCenter;
             Layout(grid.gameObject, 96);
             var levelButtons = new List<UnityEngine.UI.Button>();
             for (int i = 0; i < levelCount; i++)
             {
                 int idx = i;
-                var b = MakeButton(grid, $"<size=17><b>{i + 1}</b></size>\n<size=10>{nameOf(i).Replace("The ", "")}</size>", 12, 46, () => SelectLevel?.Invoke(idx));
+                var b = MakeButton(grid, $"<size=17><b>{i + 1}</b></size>\n<size=9>{nameOf(i).Replace("The ", "")}</size>", 12, 46, () => SelectLevel?.Invoke(idx));
                 b.GetComponentInChildren<TextMeshProUGUI>().lineSpacing = -18;
                 levelButtons.Add(b);
             }
+            sandboxButton = MakeButton(grid, "<size=17><b>S</b></size>\n<size=9>Sandbox</size>", 12, 46, () => Sandbox?.Invoke());
+            sandboxButton.GetComponentInChildren<TextMeshProUGUI>().lineSpacing = -18;
+            levelButtons.Add(sandboxButton);
 
             Spacer(v, 4);
             var toggle = MakeButton(v, "Controls  ▼", 14, 26, ToggleControls);
@@ -185,10 +182,12 @@ namespace Rivet.Game
             Label(v, $"Build v{Application.version}", 9, Dim, FontStyles.Normal, 12); // so testers can say which build they played
         }
 
-        // Explicit navigation so the stick/arrows move predictably: Start, then the 5-wide level grid, then Controls.
+        const int GridCols = 6;
+
+        // Explicit navigation so the stick/arrows move predictably: Start, then the 6-wide level grid, then Controls.
         void WireTitleNavigation(List<UnityEngine.UI.Button> levels, UnityEngine.UI.Button controls)
         {
-            const int cols = 5;
+            const int cols = GridCols;
             int rows = (levels.Count + cols - 1) / cols;
             UnityEngine.UI.Selectable At(int r, int c) => levels[Mathf.Min(levels.Count - 1, r * cols + Mathf.Clamp(c, 0, cols - 1))];
             for (int i = 0; i < levels.Count; i++)
@@ -212,8 +211,7 @@ namespace Rivet.Game
                 new() { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
             startButton.navigation = Nav(quitButton, challengeButton);
             var belowModes = roof ? (UnityEngine.UI.Selectable)rooftopButton : levels[0];
-            challengeButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = startButton, selectOnDown = belowModes, selectOnRight = sandboxButton };
-            sandboxButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = startButton, selectOnDown = belowModes, selectOnLeft = challengeButton };
+            challengeButton.navigation = Nav(startButton, belowModes);
             rooftopButton.navigation = Nav(challengeButton, levels[0]);
             // the bottom row: Custom levels and Edit (once unlocked), then Quit; down from any of them wraps to Start
             var row = new List<UnityEngine.UI.Selectable>();
