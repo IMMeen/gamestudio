@@ -124,6 +124,7 @@ namespace Rivet.Game
             root.transform.SetParent(parent, false);
             float camDist = (H / 2 / 100f) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             string bd = string.IsNullOrEmpty(def.backdrop) ? (def.vertical ? "tower" : "warehouse") : def.backdrop;
+            if (bd == "city") { BuildSky(root.transform, cam, Hex("#3a2a24"), Hex("#7a4a2c")); City(def, levelIndex, root.transform, camDist); return root; }
             BuildSky(root.transform, cam);
             if (bd == "tower") Tower(def, levelIndex, root.transform, camDist);
             else Warehouse(def, levelIndex, root.transform, camDist, bd == "vats");
@@ -131,7 +132,9 @@ namespace Rivet.Game
         }
 
         // the prototype's fixed background gradient, as a far quad that stays with the camera
-        static void BuildSky(Transform parent, Camera cam)
+        static void BuildSky(Transform parent, Camera cam) => BuildSky(parent, cam, Hex("#1a1f24"), Hex("#0b0c0e"));
+
+        static void BuildSky(Transform parent, Camera cam, Color skyTop, Color skyBottom)
         {
             var go = new GameObject("Sky Gradient");
             go.transform.SetParent(cam.transform, false);
@@ -139,7 +142,7 @@ namespace Rivet.Game
             float h = 2 * 95 * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * 1.2f, w = h * 2;
             var mesh = new Mesh { name = "Sky" };
             mesh.vertices = new[] { new Vector3(-w / 2, h / 2, 0), new Vector3(w / 2, h / 2, 0), new Vector3(w / 2, -h / 2, 0), new Vector3(-w / 2, -h / 2, 0) };
-            Color top = Paint(Hex("#1a1f24")), bottom = Paint(Hex("#0b0c0e"));
+            Color top = Paint(skyTop), bottom = Paint(skyBottom);
             mesh.colors = new[] { top, top, bottom, bottom };
             mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -260,6 +263,71 @@ namespace Rivet.Game
                     mid.Line(x + 214, 60 + off, x + 384, 260 + off, 2, steel);
                     break;
             }
+        }
+
+        // Act Two: the ruined city under a smoke-choked dusk. Far (0.3): a skyline of gutted towers with jagged tops,
+        // empty window grids (a few still burning) and rebar spiking from broken floors, over a low orange glow of
+        // distant fires. Mid (0.6): nearer skeletal frames (columns, slabs, hanging rebar) and leaning wreckage.
+        static void City(LevelDef def, int li, Transform root, float camDist)
+        {
+            float camMinX = -140, camMaxX = Mathf.Max(camMinX, def.xMax - W);
+            Color tower = Hex("#2a2422"), towerDark = Hex("#211c1b"), hole = Hex("#140f0e"), burn = Over(tower, new Color(1f, 0.5f, 0.2f), 0.55f);
+            Color glow = Hex("#8a4a26"), rebar = Hex("#1a1514");
+
+            var far = new Layer(0.3f, camDist);
+            // a band of fire-glow along the horizon behind everything
+            far.Rect(camMinX * 0.3f - 600, 330, (camMaxX - camMinX) * 0.3f + W + 1200, 80, Over(Hex("#7a4a2c"), glow, 0.6f));
+            int s0 = Mathf.FloorToInt((camMinX * 0.3f - 300) / 150), s1 = Mathf.CeilToInt((camMaxX * 0.3f + W + 300) / 150);
+            for (int i = s0; i <= s1; i++)
+            {
+                var r = Rng(i * 41 + 5 + li * 9);
+                float w = 90 + r() * 70, x = i * 150 + r() * 40, top = 60 + r() * 190;
+                var col = r() < 0.5f ? tower : towerDark;
+                far.Rect(x, top + 30, w, 600, col);
+                // jagged broken top: a few uneven teeth
+                for (float tx = x; tx < x + w - 8; tx += 14 + r() * 12) far.Rect(tx, top + r() * 26, 10 + r() * 10, 40, col);
+                // window grid: mostly empty holes, a few still burning, some floors blown out
+                for (float wy = top + 46; wy < 420; wy += 22)
+                {
+                    if (r() < 0.12f) { far.Rect(x + 4, wy - 4, w - 8, 14, hole); continue; }
+                    for (float wx = x + 8; wx < x + w - 12; wx += 16)
+                    {
+                        float k = r();
+                        if (k < 0.55f) far.Rect(wx, wy, 8, 11, k < 0.03f ? burn : hole);
+                    }
+                }
+                // rebar spiking up from the broken top
+                for (int b = 0; b < 3; b++) { float bx = x + r() * w; far.Line(bx, top + 10, bx + (r() - 0.5f) * 16, top - 14 - r() * 18, 1.4f, rebar); }
+            }
+            far.Build("Far Skyline", root, Mat());
+
+            var mid = new Layer(0.6f, camDist);
+            Color frame = Hex("#1d1817"), slab = Hex("#231d1b");
+            int m0 = Mathf.FloorToInt((camMinX * 0.6f - 600) / 380), m1 = Mathf.CeilToInt((camMaxX * 0.6f + W + 600) / 380);
+            for (int i = m0; i <= m1; i++)
+            {
+                var r = Rng(i * 59 + 11 + li * 17);
+                float x = i * 380 + r() * 80, w = 160 + r() * 120, top = 120 + r() * 150;
+                // a skeletal frame: columns, floor slabs, some snapped short
+                const int cols = 3;
+                for (int c = 0; c < cols; c++)
+                {
+                    float cx = x + c * w / (cols - 1), ct = top + (c == 1 ? r() * 60 : r() * 120);
+                    mid.Rect(cx - 6, ct, 12, 560 - ct, frame);
+                    mid.Line(cx - 3, ct, cx - 8 + r() * 4, ct - 20 - r() * 18, 1.6f, rebar);
+                    mid.Line(cx + 3, ct, cx + 6 + r() * 6, ct - 14 - r() * 20, 1.6f, rebar);
+                }
+                for (float sy = top + 40; sy < 520; sy += 85)
+                {
+                    float sx0 = x - 10 + r() * 30, sx1 = x + w + 10 - r() * 60;
+                    if (r() < 0.25f) { mid.Line(sx0, sy, sx1, sy + 40 + r() * 40, 9, slab); continue; }   // a slab hanging down
+                    mid.Rect(sx0, sy, sx1 - sx0, 9, slab);
+                    for (float hx = sx0; hx < sx1; hx += 30) if (r() < 0.3f) mid.Line(hx, sy + 9, hx + 2, sy + 22 + r() * 18, 1.2f, rebar);
+                }
+                // wreckage leaning against the next frame
+                if (r() < 0.5f) mid.Line(x + w + 40, 520, x + w + 140, 330 + r() * 80, 10, slab);
+            }
+            mid.Build("Ruined Frames", root, Mat());
         }
 
         static void Tower(LevelDef def, int li, Transform root, float camDist)

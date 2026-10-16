@@ -1,0 +1,639 @@
+"""Builds the Corrupted Robot "Scamper", rigs it and exports it for Unity. Mirrors build_corrupted_loader.py (same mesh
+helpers, baked rust albedo, rigid-weighted Generic rig, export settings).
+
+Run headless:
+  blender --background --factory-startup --python Tools/Blender/build_corrupted_scamper.py -- <project_root>
+
+Writes:
+  Art/Blender/CorruptedRobot_Scamper.blend          editable source
+  Assets/Art/Textures/CorruptedRobot_Scamper_Albedo.png
+  Assets/Art/Models/CorruptedRobot_Scamper.fbx      what the game uses (static: ALWAYS run anim_corrupted_scamper.py
+                                                    next, which re-exports it with the five animation clips)
+
+Design (Matt): "small humanoid robots who travel in packs and overwhelm enemies by piling atop them". A scrappy little
+0.50 m Corrupted Robot, small enough for Rivet to clear with a single jump: hunched torso, a big head with one
+oversized cracked sensor eye glowing sickly olive (material Scamper_Sensor, the Loader optic's colours), long grabbing
+arms ending in three-fingered claws that hang to its shins, short digitigrade legs on toe claws, corroded grey-brown
+plating with rust, a torn chest panel spilling wires and a snapped antenna. Built for the silhouette: at gameplay
+distance it is ~50 px tall, so the read is "big eye, hunch, long arms".
+
+Faces the camera along Blender -Y, up +Z, feet on z = 0, centred on x. One skinned mesh, rigidly weighted. Objects:
+  CorruptedRobot_Scamper_Rig   armature (bones listed in BONES below)
+    CorruptedRobot_Scamper     the mesh
+"""
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+# Concept review first (2026-10-16): Matt signs off the look before it is rigged, animated and exported. While
+# EXPORT is False the script builds the static, unrigged mesh only, keeps the baked texture outside Assets and writes
+# no FBX. Set it True after sign-off (then run anim_corrupted_scamper.py).
+EXPORT = False
+HEIGHT = 0.50            # metres = Unity units (game px / 100), floor to the top of the head (antenna stub)
+
+root = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.getcwd()
+blend_path = os.path.join(root, "Art", "Blender", "CorruptedRobot_Scamper.blend")
+fbx_path = os.path.join(root, "Assets", "Art", "Models", "CorruptedRobot_Scamper.fbx")
+tex_path = (os.path.join(root, "Assets", "Art", "Textures", "CorruptedRobot_Scamper_Albedo.png") if EXPORT else
+            os.path.join(root, "Art", "Blender", "CorruptedRobot_Scamper_Albedo.png"))
+for d in (os.path.dirname(blend_path), os.path.dirname(fbx_path), os.path.dirname(tex_path)):
+    os.makedirs(d, exist_ok=True)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+
+def srgb(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+
+
+def material(name, hexcol, metallic=0.1, rough=0.85, emit=None, strength=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    rgb = srgb(hexcol)
+    b.inputs["Base Color"].default_value = (*rgb, 1.0)
+    b.inputs["Metallic"].default_value = metallic
+    b.inputs["Roughness"].default_value = rough
+    if emit:
+        b.inputs["Emission Color"].default_value = (*srgb(emit), 1.0)
+        b.inputs["Emission Strength"].default_value = strength
+    m.diffuse_color = (*rgb, 1.0)
+    return m
+
+
+# palette: the concept sheet's family swatches; the Scamper's plating is a dirty grey-brown (service grey gone brown)
+PLATE = material("Scamper_Plate", "766D61", 0.15, 0.8)
+FRAME = material("Scamper_Frame", "2C2F33", 0.3, 0.75)
+STEEL = material("Scamper_Steel", "767B81", 0.3, 0.7)
+RUBBER = material("Scamper_Rubber", "1B1B1D", 0.0, 0.9)
+CAVITY = material("Scamper_Cavity", "120F0D", 0.0, 0.95)
+HAZ_Y = material("Scamper_HazardYellow", "C9952F", 0.1, 0.8)
+HAZ_K = material("Scamper_HazardBlack", "1A1816", 0.0, 0.85)
+COPPER = material("Scamper_Copper", "C76B38", 0.3, 0.6)
+WIRE_R = material("Scamper_WireRed", "8E3A2A", 0.0, 0.8)
+WIRE_K = material("Scamper_WireBlack", "1C1C1E", 0.0, 0.8)
+SENSOR = material("Scamper_Sensor", "8E9E36", 0.0, 0.5, emit="8E9E36", strength=2.5)
+
+RUSTABLE = {PLATE: 0.9, FRAME: 0.6, STEEL: 0.65, RUBBER: 0.0, HAZ_Y: 0.8, HAZ_K: 0.7}
+RUST_HEX, RUST_DEEP_HEX, RUST_BLOOM_HEX, GRIME_HEX = "8A3A17", "4A1C0B", "B4582A", "2A1D15"
+TEX = 1024
+NK = 2.6                 # noise scale factor vs the Loader: the Scamper is ~1/3 its size, so rust patches shrink with it
+
+# Leg joints (left, +X). Digitigrade: hip -> knee (forward) -> hock (back, raised) -> toe claws on the floor.
+HIP, KNEE, HOCK, TOE = (0.055, 0.012, 0.205), (0.062, -0.038, 0.142), (0.064, 0.030, 0.068), (0.066, -0.058, 0.006)
+SHO, ELB, WRI = (0.100, -0.050, 0.368), (0.132, -0.074, 0.255), (0.128, -0.104, 0.142)
+KNUCK = (0.128, -0.112, 0.116)       # front claw roots
+THUMB = (0.128, -0.090, 0.118)       # thumb root (behind)
+
+
+def mx(p):
+    return (-p[0], p[1], p[2])
+
+
+BONES = [  # name, head, tail, parent
+    ("Root", (0, 0, 0), (0, 0, 0.05), None),
+    ("Hips", (0, 0.012, 0.205), (0, 0.012, 0.25), "Root"),
+    ("Spine", (0, 0.012, 0.235), (0, -0.02, 0.305), "Hips"),
+    ("Chest", (0, -0.02, 0.305), (0, -0.085, 0.385), "Spine"),
+    ("Neck", (0, -0.085, 0.385), (0, -0.105, 0.405), "Chest"),
+    ("Head", (0, -0.105, 0.405), (0, -0.12, 0.47), "Neck"),
+]
+for s, f in (("L", lambda p: p), ("R", mx)):
+    BONES += [
+        (f"Shoulder.{s}", f((0.03, -0.05, 0.368)), f(SHO), "Chest"),
+        (f"UpperArm.{s}", f(SHO), f(ELB), f"Shoulder.{s}"),
+        (f"LowerArm.{s}", f(ELB), f(WRI), f"UpperArm.{s}"),
+        (f"Hand.{s}", f(WRI), f((0.128, -0.106, 0.118)), f"LowerArm.{s}"),
+        (f"Claw.{s}", f(KNUCK), f((0.128, -0.150, 0.058)), f"Hand.{s}"),
+        (f"Thumb.{s}", f(THUMB), f((0.128, -0.108, 0.068)), f"Hand.{s}"),
+        (f"UpperLeg.{s}", f(HIP), f(KNEE), "Hips"),
+        (f"LowerLeg.{s}", f(KNEE), f(HOCK), f"UpperLeg.{s}"),
+        (f"Foot.{s}", f(HOCK), f(TOE), f"LowerLeg.{s}"),
+    ]
+BONE_NAMES = [b[0] for b in BONES]
+
+# ---------------------------------------------------------------- mesh builder (as build_corrupted_loader.py)
+bm = bmesh.new()
+dl = bm.verts.layers.deform.verify()
+SLOTS = []
+
+
+def slot(m):
+    if m not in SLOTS:
+        SLOTS.append(m)
+    return SLOTS.index(m)
+
+
+def finish(verts, faces, m, bone, smooth=True):
+    gi = BONE_NAMES.index(bone)
+    for v in verts:
+        v[dl][gi] = 1.0
+    for f in faces:
+        f.material_index = slot(m)
+        f.smooth = smooth
+    return faces
+
+
+def faces_of(verts):
+    return list({f for v in verts for f in v.link_faces})
+
+
+def rbox(center, size, r, m, bone, rot=None, spacing=0.035, shape=None, smooth=True):
+    """Rounded box built from per-face grids. shape(p, h) may reshape the local point before it is placed (tapers)."""
+    hx, hy, hz = (s / 2 for s in size)
+    h = (hx, hy, hz)
+    r = 0.0 if min(size) < 0.008 else min(r, min(h) * 0.95)
+
+    def coords(hh):
+        bev = [-hh + r * (1 - math.cos(math.radians(a))) for a in ((0, 45) if r > 0 else (0,))]
+        lo, hi = -hh + r, hh - r
+        n = max(1, round((hi - lo) / spacing))
+        mid = [lo + (hi - lo) * i / n for i in range(n + 1)] if hi - lo > 1e-6 else [0.0]
+        return sorted({round(c, 7) for c in bev + mid + [-c for c in bev]})
+
+    C = [coords(hh) for hh in h]
+    n = [len(c) - 1 for c in C]
+    verts = {}
+
+    def vert(p):
+        key = tuple(round(c, 6) for c in p)
+        if key not in verts:
+            verts[key] = bm.verts.new(p)
+        return verts[key]
+
+    faces = []
+    for ax in range(3):
+        u, w = [a for a in range(3) if a != ax]
+        for sgn in (-1, 1):
+            grid = []
+            for i in range(n[u] + 1):
+                row = []
+                for j in range(n[w] + 1):
+                    p = [0.0, 0.0, 0.0]
+                    p[ax] = sgn * h[ax]
+                    p[u] = C[u][i]
+                    p[w] = C[w][j]
+                    row.append(vert(p))
+                grid.append(row)
+            for i in range(n[u]):
+                for j in range(n[w]):
+                    q = (grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1])
+                    faces.append(bm.faces.new(q))
+    vs = list(verts.values())
+    for v in vs:
+        p = Vector(v.co)
+        inner = Vector([max(-(h[k] - r), min(h[k] - r, p[k])) for k in range(3)])
+        d = p - inner
+        if d.length > 1e-9:
+            p = inner + d.normalized() * r
+        if shape:
+            p = shape(p, h)
+        v.co = p
+    mtx = Matrix.Translation(center) @ (rot or Matrix.Identity(4))
+    bmesh.ops.transform(bm, matrix=mtx, verts=vs)
+    for f in faces:
+        f.normal_update()
+        if f.normal.dot(f.calc_center_median() - Vector(center)) < 0:
+            f.normal_flip()
+    return finish(vs, faces, m, bone, smooth)
+
+
+def tube(p1, p2, r1, m, bone, r2=None, segs=12, ring=0.3, caps=True, smooth=True):
+    p1, p2 = Vector(p1), Vector(p2)
+    r2 = r1 if r2 is None else r2
+    d = p2 - p1
+    q = d.normalized().to_track_quat("Z", "Y").to_matrix()
+    nr = max(1, round(d.length / ring))
+    rings = []
+    for i in range(nr + 1):
+        t = i / nr
+        rr = r1 + (r2 - r1) * t
+        c = p1 + d * t
+        rings.append([bm.verts.new(c + q @ Vector((rr * math.cos(2 * math.pi * k / segs), rr * math.sin(2 * math.pi * k / segs), 0)))
+                      for k in range(segs)])
+    faces = []
+    for i in range(nr):
+        for k in range(segs):
+            k2 = (k + 1) % segs
+            faces.append(bm.faces.new((rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k])))
+    if caps:
+        faces.append(bm.faces.new(list(reversed(rings[0]))))
+        faces.append(bm.faces.new(rings[-1]))
+    for f in faces:
+        f.normal_update()
+    vs = [v for r in rings for v in r]
+    fs = finish(vs, faces, m, bone, smooth)
+    if caps:
+        fs[-1].smooth = fs[-2].smooth = False
+    return fs
+
+
+def ball(c, r, m, bone, scale=(1, 1, 1), u=12, v=8, rot=None):
+    mtx = Matrix.Translation(c) @ (rot or Matrix.Identity(4)) @ Matrix.Diagonal((*scale, 1))
+    g = bmesh.ops.create_uvsphere(bm, u_segments=u, v_segments=v, radius=r, matrix=mtx)
+    return finish(g["verts"], faces_of(g["verts"]), m, bone)
+
+
+def bent(points, r, m, bone, r_end=None, segs=8):
+    """A tube through several points (wires, claws), tapering from r to r_end."""
+    r_end = r if r_end is None else r_end
+    n = len(points) - 1
+    out = []
+    for i in range(n):
+        a = r + (r_end - r) * i / n
+        b = r + (r_end - r) * (i + 1) / n
+        out += tube(points[i], points[i + 1], a, m, bone, r2=b, segs=segs, ring=1.0)
+        if i < n - 1:
+            out += ball(points[i + 1], b, m, bone, u=segs, v=6)
+    return out
+
+
+def flat_poly(pts, m, bone):
+    """A flat fan (star-shaped outline) for proud plates such as the torn cavity."""
+    pts = [Vector(p) for p in pts]
+    c = sum(pts, Vector()) / len(pts)
+    cv = bm.verts.new(c)
+    vs = [bm.verts.new(p) for p in pts]
+    faces = [bm.faces.new((cv, vs[i], vs[(i + 1) % len(vs)])) for i in range(len(vs))]
+    return finish(vs + [cv], faces, m, bone, smooth=False)
+
+
+def bolt(p, nrm, m, bone, r=0.0045):
+    nrm = Vector(nrm).normalized()
+    return tube(Vector(p) - nrm * 0.0015, Vector(p) + nrm * 0.003, r, m, bone, segs=6, smooth=False)
+
+
+def frame_of(rot):
+    m3 = rot.to_3x3()
+    return m3.col[0], m3.col[1], m3.col[2]
+
+
+def seg_frame(a, b):
+    """Rotation whose local +Z runs from b up to a and whose local -Y faces the camera as much as it can."""
+    zl = (Vector(a) - Vector(b)).normalized()
+    yl = (Vector((0, 1, 0)) - zl * zl.y).normalized()
+    return Matrix((yl.cross(zl), yl, zl)).transposed().to_4x4()
+
+
+def seg_box(a, b, w, d, m, bone, extra=0.01, r=0.008, taper=0.8):
+    """A plated limb shell along a -> b, flat front toward the camera, narrowing toward b."""
+    a, b = Vector(a), Vector(b)
+    rot = seg_frame(a, b)
+    rbox((a + b) / 2, (w, d, (a - b).length + extra), r, m, bone, rot=rot,
+         shape=lambda p, h: Vector((p.x * (taper + (1 - taper) * (p.z + h[2]) / (2 * h[2])),
+                                    p.y * (0.9 + 0.1 * (p.z + h[2]) / (2 * h[2])), p.z)))
+    return rot
+
+
+# ---------------------------------------------------------------- legs (digitigrade)
+for s, f in (("L", lambda p: Vector(p)), ("R", lambda p: Vector(mx(p)))):
+    sx = 1 if s == "L" else -1
+    H, K, A, T = f(HIP), f(KNEE), f(HOCK), f(TOE)
+    ball(H, 0.021, STEEL, f"UpperLeg.{s}")
+    tube(H, K, 0.015, FRAME, f"UpperLeg.{s}", r2=0.013, segs=10)
+    seg_box(H + (K - H) * 0.12 + Vector((sx * 0.006, -0.004, 0)), K + (H - K) * 0.2, 0.036, 0.03, PLATE, f"UpperLeg.{s}", taper=0.75)
+    ball(K, 0.018, STEEL, f"LowerLeg.{s}")
+    bolt(K + Vector((0, -0.018, 0.0)), (0, -1, 0), FRAME, f"LowerLeg.{s}", r=0.007)
+    seg_box(K + (A - K) * 0.12, A + (K - A) * 0.12, 0.03, 0.028, PLATE, f"LowerLeg.{s}", taper=0.7)
+    tube(K + Vector((0, 0.012, -0.004)), A + Vector((0, 0.008, 0.012)), 0.0045, STEEL, f"LowerLeg.{s}", segs=6)  # piston rod
+    # hock, metatarsal, ball of the foot, three toe claws and a heel spur
+    BALL = Vector((A.x, -0.012, 0.018))
+    ball(A, 0.014, FRAME, f"Foot.{s}")
+    tube(A, BALL, 0.0105, FRAME, f"Foot.{s}", r2=0.009, segs=8)
+    ball(BALL, 0.013, STEEL, f"Foot.{s}")
+    for ox in (-0.014, 0.0, 0.014):
+        o = ox * sx
+        bent([BALL + Vector((o * 0.6, -0.006, -0.004)), BALL + Vector((o * 1.1, -0.026, -0.009)), BALL + Vector((o * 1.35, -0.044, -0.012)),
+              BALL + Vector((o * 1.45, -0.050, -0.0135))], 0.0075, STEEL, f"Foot.{s}", r_end=0.0025, segs=7)
+    bent([A + Vector((0, 0.006, -0.008)), A + Vector((0, 0.022, -0.035)), A + Vector((0, 0.018, -0.05))], 0.005, STEEL, f"Foot.{s}", r_end=0.002, segs=6)
+
+# ---------------------------------------------------------------- pelvis and exposed spine
+rbox((0, 0.012, 0.212), (0.115, 0.07, 0.048), 0.015, FRAME, "Hips",
+     shape=lambda p, h: Vector((p.x * (1 - 0.2 * max(0, -p.z) / h[2]), p.y, p.z)))
+for k in (-1, 1):
+    bolt((k * 0.035, -0.0235, 0.222), (0, -1, 0), STEEL, "Hips")
+for i in range(4):
+    t = i / 4
+    c0 = Vector((0, 0.016 - 0.03 * t, 0.236 + 0.064 * t))
+    c1 = Vector((0, 0.016 - 0.03 * (t + 0.27), 0.236 + 0.064 * (t + 0.27)))
+    tube(c0, c1, 0.028 if i % 2 else 0.032, RUBBER, "Spine", segs=12)
+bent([(0.026, -0.012, 0.300), (0.042, -0.03, 0.265), (0.03, -0.022, 0.232)], 0.0045, COPPER, "Spine")
+bent([(-0.022, -0.016, 0.302), (-0.04, -0.034, 0.27), (-0.044, -0.03, 0.245), (-0.03, -0.02, 0.228)], 0.005, WIRE_R, "Spine")
+
+# ---------------------------------------------------------------- torso: designed upright, then hunched forward
+LEAN = math.radians(36)
+TC = Vector((0, -0.032, 0.343))
+TROT = Matrix.Rotation(LEAN, 4, "X")
+TS = (0.158, 0.098, 0.13)
+
+
+def tp(x, y, z):
+    """A point on the upright torso (local, centre 0) placed on the hunched one."""
+    return Matrix.Translation(TC) @ TROT @ Vector((x, y, z))
+
+
+def torso_shape(p, h):
+    t = (p.z + h[2]) / (2 * h[2])
+    return Vector((p.x * (0.7 + 0.3 * min(1, t * 1.5)), p.y * (0.85 + 0.15 * t), p.z))
+
+
+rbox(TC, TS, 0.024, PLATE, "Chest", rot=TROT, shape=torso_shape)
+FY = -TS[1] / 2 - 0.002
+# hump / back shell (a bigger curved plate behind, gives the hunch its silhouette) and a battery can on it
+rbox(tp(0, 0.050, 0.022), (0.150, 0.05, 0.125), 0.02, FRAME, "Chest", rot=TROT)
+rbox(tp(0, 0.07, 0.03), (0.125, 0.036, 0.10), 0.016, PLATE, "Chest", rot=TROT)
+for i in range(3):
+    rbox(tp(0, 0.0885, 0.055 - i * 0.022), (0.07, 0.004, 0.008), 0.0015, CAVITY, "Chest", rot=TROT, spacing=0.2)
+tube(tp(-0.045, 0.095, -0.03), tp(0.045, 0.095, -0.03), 0.017, FRAME, "Chest", segs=10)
+bent([tp(0.045, 0.1, -0.03), tp(0.06, 0.1, 0.02), tp(0.03, 0.09, 0.06)], 0.004, COPPER, "Chest")
+# chest front: torn panel (viewer's right) with ribs and wires spilling out, a crack on the other side, bolts
+cav = [(0.0, 0.05), (0.035, 0.058), (0.056, 0.04), (0.058, -0.005), (0.04, -0.03), (0.012, -0.025), (0.004, 0.01)]
+flat_poly([tp(x, FY - 0.001, z) for x, z in cav], CAVITY, "Chest")
+for z in (0.03, 0.0):
+    tube(tp(0.006, FY - 0.003, z), tp(0.054, FY - 0.003, z + 0.004), 0.003, FRAME, "Chest", segs=5)
+bent([tp(0.018, FY - 0.004, 0.045), tp(0.026, FY - 0.014, 0.0), tp(0.02, FY - 0.016, -0.05), tp(0.03, FY - 0.012, -0.08)], 0.0042, COPPER, "Chest")
+bent([tp(0.04, FY - 0.004, 0.045), tp(0.035, FY - 0.016, -0.01), tp(0.048, FY - 0.014, -0.06)], 0.0038, WIRE_R, "Chest")
+bent([tp(0.05, FY - 0.004, 0.02), tp(0.06, FY - 0.016, -0.03), tp(0.052, FY - 0.02, -0.085), tp(0.058, FY - 0.016, -0.1)], 0.0045, WIRE_K, "Chest")
+rbox(tp(0.068, FY - 0.008, 0.052), (0.03, 0.003, 0.02), 0.001, PLATE, "Chest",
+     rot=TROT @ Matrix.Rotation(math.radians(30), 4, "Y") @ Matrix.Rotation(math.radians(-30), 4, "X"))   # bent-out flap
+for a, b in (((-0.06, 0.05), (-0.045, 0.03)), ((-0.045, 0.03), (-0.05, 0.01)), ((-0.05, 0.01), (-0.032, -0.008))):
+    tube(tp(a[0], FY + 0.0005, a[1]), tp(b[0], FY + 0.0005, b[1]), 0.0014, CAVITY, "Chest", segs=4)
+for xb in (-0.05, -0.02, 0.02, 0.05):
+    bolt(tp(xb, FY + 0.001, -0.052), TROT.to_3x3() @ Vector((0, -1, 0)), FRAME, "Chest")
+
+# ---------------------------------------------------------------- head: big, low and forward, one huge eye
+HC = Vector((0.0, -0.108, 0.434))
+hr = Matrix.Rotation(math.radians(10), 4, "X") @ Matrix.Rotation(math.radians(-5), 4, "Y")
+HS = (0.104, 0.088, 0.078)
+rbox(HC, HS, 0.022, PLATE, "Head", rot=hr,
+     shape=lambda p, h: Vector((p.x * (1 - 0.12 * max(0, -p.z) / h[2]), p.y, p.z)))
+ax, ay, az = frame_of(hr)
+
+
+def hp(x, y, z):
+    return HC + ax * x + ay * y + az * z
+
+
+HF = -HS[1] / 2
+EX, EZ = 0.004, -0.002                     # eye slightly off-centre (wired wrong)
+tube(hp(EX, HF + 0.006, EZ), hp(EX, HF - 0.0035, EZ), 0.0335, CAVITY, "Head", segs=24)                # socket
+tube(hp(EX, HF - 0.001, EZ), hp(EX, HF - 0.0075, EZ), 0.0285, SENSOR, "Head", segs=24)               # the eye
+tube(hp(EX, HF + 0.002, EZ), hp(EX, HF - 0.011, EZ), 0.036, FRAME, "Head", segs=24, caps=False)       # bezel
+for a, b in (((-0.02, 0.004), (-0.006, 0.0)), ((-0.006, 0.0), (0.002, 0.016)), ((-0.006, 0.0), (0.0, -0.012)),
+             ((0.0, -0.012), (0.012, -0.018)), ((0.002, 0.016), (0.014, 0.01))):
+    tube(hp(EX + a[0], HF - 0.0085, EZ + a[1]), hp(EX + b[0], HF - 0.0085, EZ + b[1]), 0.0011, CAVITY, "Head", segs=4)
+rbox(hp(0, HF + 0.006, 0.040), (0.112, 0.038, 0.014), 0.005, FRAME, "Head", rot=hr, spacing=0.05)     # brow hood
+rbox(hp(0, -0.008, -0.046), (0.074, 0.062, 0.022), 0.007, FRAME, "Head", rot=hr, spacing=0.05)        # jaw
+for i in range(4):
+    rbox(hp(-0.021 + i * 0.014, -0.0395, -0.046), (0.006, 0.003, 0.012), 0.001, CAVITY, "Head", rot=hr, spacing=0.2)
+for sx in (-1, 1):
+    tube(hp(sx * 0.050, 0.004, 0.004), hp(sx * 0.061, 0.004, 0.004), 0.017, FRAME, "Head", segs=12)  # ear cans
+    tube(hp(sx * 0.0605, 0.004, 0.004), hp(sx * 0.0635, 0.004, 0.004), 0.009, STEEL, "Head", segs=10)
+# snapped antenna, bent back, with a frayed wire
+p0 = hp(-0.026, 0.014, 0.036)
+bent([p0, p0 + Vector((-0.004, 0.006, 0.03)), p0 + Vector((-0.016, 0.026, 0.044))], 0.0038, STEEL, "Head", r_end=0.0028, segs=6)
+bent([p0 + Vector((-0.016, 0.026, 0.044)), p0 + Vector((-0.02, 0.038, 0.04)), p0 + Vector((-0.016, 0.042, 0.03))], 0.0013, COPPER, "Head")
+tube(p0 - Vector((0, 0, 0.004)), p0 + Vector((0, 0, 0.004)), 0.007, FRAME, "Head", segs=8)
+# neck and a cable from the back of the head into the hump
+tube(tp(0, -0.012, 0.055), hp(0, 0.012, -0.028), 0.02, RUBBER, "Neck", segs=12)
+for k in (0.35, 0.65):
+    tube(tp(0, -0.012, 0.055).lerp(hp(0, 0.012, -0.028), k - 0.06), tp(0, -0.012, 0.055).lerp(hp(0, 0.012, -0.028), k + 0.06), 0.023, FRAME, "Neck", segs=12)
+bent([hp(0.03, 0.04, -0.01), hp(0.04, 0.07, -0.03), tp(0.04, 0.075, 0.07)], 0.0035, WIRE_K, "Neck")
+
+# ---------------------------------------------------------------- arms: long, hanging to the shins, three-claw hands
+for s, f in (("L", lambda p: Vector(p)), ("R", lambda p: Vector(mx(p)))):
+    sx = 1 if s == "L" else -1
+    S, E, W = f(SHO), f(ELB), f(WRI)
+    ball(S + Vector((sx * 0.004, 0.0, 0.006)), 0.03, PLATE, f"Shoulder.{s}", scale=(1.0, 1.05, 0.85), u=16, v=10)  # pauldron
+    bolt(S + Vector((sx * 0.012, -0.03, 0.01)), (sx * 0.4, -1, 0.3), FRAME, f"Shoulder.{s}")
+    tube(S, E, 0.0135, FRAME, f"UpperArm.{s}", r2=0.012, segs=10)
+    ball(E, 0.017, STEEL, f"LowerArm.{s}")
+    rot = seg_box(E + (W - E) * 0.1, W + (E - W) * 0.05, 0.034, 0.03, PLATE, f"LowerArm.{s}", taper=0.78)
+    fx, fy, fz = frame_of(rot)
+    front = (E + W) / 2 - fy * 0.0145
+    if s == "L":   # a faded hazard plate on the left forearm
+        rbox(front + fz * 0.008, (0.022, 0.0025, 0.04), 0.001, HAZ_Y, "LowerArm.L", rot=rot, spacing=0.02)
+        for i in range(3):
+            o = -0.008 + i * 0.008
+            q = [front + fx * o + fz * -0.008, front + fx * (o + 0.004) + fz * -0.008, front + fx * (o + 0.009) + fz * 0.0,
+                 front + fx * (o + 0.005) + fz * 0.0]
+            flat_poly([p - fy * 0.0017 for p in q], HAZ_K, "LowerArm.L")
+    else:          # a hose and an exposed wire on the right
+        bent([S + Vector((-0.012, -0.012, -0.01)), E + Vector((-0.016, -0.012, 0.02)), W + Vector((-0.014, -0.012, 0.03))], 0.0038, WIRE_K, "LowerArm.R")
+        bent([front + fx * 0.004 + fz * 0.03, front - fy * 0.006 + fz * 0.0, front - fy * 0.002 + fx * -0.004 + fz * -0.03], 0.0028, COPPER, "LowerArm.R")
+    ball(W, 0.0125, FRAME, f"Hand.{s}")
+    palm = Vector((W.x, W.y - 0.006, W.z - 0.02))
+    rbox(palm, (0.03, 0.03, 0.026), 0.007, FRAME, f"Hand.{s}")
+    # two front claws and an opposed thumb, hooked forward
+    Kn, Th = f(KNUCK), f(THUMB)
+    for ox in (-0.0085, 0.0085):
+        b0 = Kn + Vector((ox, 0, 0))
+        bent([b0, b0 + Vector((ox * 0.3, -0.010, -0.022)), b0 + Vector((ox * 0.5, -0.020, -0.044)), b0 + Vector((ox * 0.5, -0.036, -0.056)),
+              b0 + Vector((ox * 0.4, -0.046, -0.054))], 0.0068, STEEL, f"Claw.{s}", r_end=0.0018, segs=7)
+        ball(b0, 0.0075, FRAME, f"Claw.{s}", u=8, v=6)
+    bent([Th, Th + Vector((0, 0.006, -0.022)), Th + Vector((0, -0.002, -0.042)), Th + Vector((0, -0.016, -0.05))], 0.0062, STEEL, f"Thumb.{s}", r_end=0.0018, segs=7)
+    ball(Th, 0.007, FRAME, f"Thumb.{s}", u=8, v=6)
+
+# ---------------------------------------------------------------- object, scale, rig
+me = bpy.data.meshes.new("CorruptedRobot_Scamper")
+bm.normal_update()
+bm.to_mesh(me)
+bm.free()
+for m in SLOTS:
+    me.materials.append(m)
+ob = bpy.data.objects.new("CorruptedRobot_Scamper", me)
+scene.collection.objects.link(ob)
+for name in BONE_NAMES:
+    ob.vertex_groups.new(name=name)
+
+zs = [v.co.z for v in me.vertices]
+s = HEIGHT / (max(zs) - min(zs))
+me.transform(Matrix.Translation((0, 0, -min(zs) * s)) @ Matrix.Scale(s, 4))
+tris = sum(len(p.vertices) - 2 for p in me.polygons)
+
+
+# ---------------------------------------------------------------- UVs and the baked albedo (as the Loader, scaled noise)
+def rust_shader(m, amount):
+    nt = m.node_tree
+    N = nt.nodes
+    L = nt.links
+    bsdf = N["Principled BSDF"]
+    base = tuple(bsdf.inputs["Base Color"].default_value)
+
+    def math_(op, a, b, clamp=False):
+        n = N.new("ShaderNodeMath")
+        n.operation = op
+        n.use_clamp = clamp
+        for i, x in enumerate((a, b)):
+            if isinstance(x, (int, float)):
+                n.inputs[i].default_value = x
+            else:
+                L.new(x, n.inputs[i])
+        return n.outputs[0]
+
+    def ramp(x, lo, hi):
+        n = N.new("ShaderNodeMapRange")
+        n.interpolation_type = "SMOOTHSTEP"
+        n.clamp = True
+        L.new(x, n.inputs["Value"])
+        n.inputs["From Min"].default_value, n.inputs["From Max"].default_value = lo, hi
+        return n.outputs["Result"]
+
+    def mixc(fac, a, b):
+        n = N.new("ShaderNodeMix")
+        n.data_type = "RGBA"
+        n.clamp_result = True
+        for sock, x in ((n.inputs[0], fac), (n.inputs[6], a), (n.inputs[7], b)):
+            if isinstance(x, (int, float, tuple)):
+                sock.default_value = x
+            else:
+                L.new(x, sock)
+        return n.outputs[2]
+
+    def noise_tex(vec, scale, detail, rough=0.55):
+        n = N.new("ShaderNodeTexNoise")
+        n.inputs["Scale"].default_value = scale
+        n.inputs["Detail"].default_value = detail
+        n.inputs["Roughness"].default_value = rough
+        L.new(vec, n.inputs["Vector"])
+        return n.outputs["Fac"]
+
+    tc = N.new("ShaderNodeTexCoord")
+    obj = tc.outputs["Object"]
+    sep = N.new("ShaderNodeSeparateXYZ")
+    L.new(obj, sep.inputs[0])
+    low = ramp(sep.outputs["Z"], 0.18, 0.0)
+    r = math_("ADD", noise_tex(obj, 5.5 * NK, 7.0, 0.62), math_("MULTIPLY", low, 0.16))
+    shift = 0.04 * (amount - 1)
+    rust_m = ramp(r, 0.545 - shift, 0.575 - shift)
+    deep_m = ramp(r, 0.63 - shift, 0.67 - shift)
+    bloom = ramp(noise_tex(obj, 28.0 * NK, 3.0), 0.52, 0.62)
+    rust_col = mixc(bloom, (*srgb(RUST_HEX), 1), (*srgb(RUST_BLOOM_HEX), 1))
+    rust_col = mixc(deep_m, rust_col, (*srgb(RUST_DEEP_HEX), 1))
+    vor = N.new("ShaderNodeTexVoronoi")
+    vor.inputs["Scale"].default_value = 90.0 * NK
+    L.new(obj, vor.inputs["Vector"])
+    pits = math_("MULTIPLY", ramp(vor.outputs["Distance"], 0.16, 0.07), rust_m)
+    col = mixc(math_("MULTIPLY", rust_m, min(1.0, amount * 1.2), True), base, rust_col)
+    col = mixc(math_("MULTIPLY", pits, 0.85), col, (*srgb("120A07"), 1))
+    mp = N.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (22 * NK, 22 * NK, 1.6 * NK)
+    L.new(obj, mp.inputs["Vector"])
+    streak = math_("MULTIPLY", ramp(noise_tex(mp.outputs[0], 1.0, 4.0), 0.48, 0.70), 0.6 * amount)
+    col = mixc(streak, col, (*srgb(GRIME_HEX), 1))
+    ao = N.new("ShaderNodeAmbientOcclusion")
+    ao.samples = 16
+    ao.inputs["Distance"].default_value = 0.03
+    dark = math_("MULTIPLY", ramp(ao.outputs["AO"], 0.85, 0.35), 0.55 * max(0.4, amount))
+    col = mixc(dark, col, (*srgb("15100C"), 1))
+    L.new(col, bsdf.inputs["Base Color"])
+
+
+for m in SLOTS:
+    if m is not SENSOR:
+        rust_shader(m, RUSTABLE.get(m, 0.0))
+
+bpy.ops.object.select_all(action="DESELECT")
+ob.select_set(True)
+bpy.context.view_layer.objects.active = ob
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="SELECT")
+bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.004, area_weight=0.0, scale_to_bounds=False)
+bpy.ops.object.mode_set(mode="OBJECT")
+
+img = bpy.data.images.new("CorruptedRobot_Scamper_Albedo", TEX, TEX)
+for m in SLOTS:
+    t = m.node_tree.nodes.new("ShaderNodeTexImage")
+    t.image = img
+    m.node_tree.nodes.active = t
+scene.render.engine = "CYCLES"
+scene.cycles.device = "CPU"
+scene.cycles.samples = 16
+scene.render.bake.use_pass_direct = False
+scene.render.bake.use_pass_indirect = False
+scene.render.bake.use_pass_color = True
+scene.render.bake.margin = 4
+bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True)
+img.filepath_raw = tex_path
+img.file_format = "PNG"
+img.save()
+
+# the game materials: one textured body material plus the sensor (separate so the game can drive its glow)
+BODY = material("Scamper_Body", "FFFFFF", 0.1, 0.85)
+tn = BODY.node_tree.nodes.new("ShaderNodeTexImage")
+tn.image = img
+BODY.node_tree.links.new(tn.outputs["Color"], BODY.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+sensor_idx = SLOTS.index(SENSOR)
+is_sensor = [poly.material_index == sensor_idx for poly in me.polygons]
+me.materials.clear()
+me.materials.append(BODY)
+me.materials.append(SENSOR)
+for poly, sens in zip(me.polygons, is_sensor):
+    poly.material_index = 1 if sens else 0
+
+dims = ob.dimensions
+xs = [v.co.x for v in me.vertices]
+if not EXPORT:
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+    print(f"SCAMPER_CONCEPT verts={len(me.vertices)} tris={tris} dims=({dims.x:.3f},{dims.y:.3f},{dims.z:.3f}) "
+          f"x=({min(xs):.3f},{max(xs):.3f}) scale={s:.4f}; static mesh only, no rig, no FBX (EXPORT = False)")
+    sys.exit(0)
+
+arm = bpy.data.armatures.new("CorruptedRobot_Scamper_Rig")
+rig = bpy.data.objects.new("CorruptedRobot_Scamper_Rig", arm)
+scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode="EDIT")
+for name, head, tail, parent in BONES:
+    eb = arm.edit_bones.new(name)
+    eb.head = Vector(head) * s + Vector((0, 0, -min(zs) * s))
+    eb.tail = Vector(tail) * s + Vector((0, 0, -min(zs) * s))
+    if parent:
+        eb.parent = arm.edit_bones[parent]
+        eb.use_connect = False
+bpy.ops.object.mode_set(mode="OBJECT")
+arm.display_type = "STICK"
+ob.parent = rig
+mod = ob.modifiers.new("Armature", "ARMATURE")
+mod.object = rig
+
+dims = ob.dimensions
+xs = [v.co.x for v in me.vertices]
+bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+
+# ---------------------------------------------------------------- export (front onto Unity -Z, as the other scripts)
+flip = Matrix.Rotation(math.pi, 4, "Z")
+me.transform(flip)
+arm.transform(flip)
+bpy.ops.object.select_all(action="DESELECT")
+ob.select_set(True)
+rig.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.export_scene.fbx(
+    filepath=fbx_path,
+    use_selection=True,
+    object_types={"ARMATURE", "MESH"},
+    apply_unit_scale=True,
+    apply_scale_options="FBX_SCALE_UNITS",
+    bake_space_transform=True,
+    axis_forward="-Z",
+    axis_up="Y",
+    mesh_smooth_type="FACE",
+    use_mesh_modifiers=False,
+    add_leaf_bones=False,
+    primary_bone_axis="Y",
+    secondary_bone_axis="X",
+    use_armature_deform_only=True,
+    bake_anim=False,
+)
+print(f"SCAMPER_EXPORT verts={len(me.vertices)} tris={tris} dims=({dims.x:.3f},{dims.y:.3f},{dims.z:.3f}) "
+      f"x=({min(xs):.3f},{max(xs):.3f}) scale={s:.4f} floor_shift={-min(zs) * s:.4f}")
+print(f"SCAMPER_EXPORT bones={len(BONE_NAMES)}:{','.join(BONE_NAMES)}")
+print(f"SCAMPER_EXPORT materials={','.join(m.name for m in me.materials)} texture={tex_path}")
+print(f"SCAMPER_EXPORT wrote {fbx_path}")

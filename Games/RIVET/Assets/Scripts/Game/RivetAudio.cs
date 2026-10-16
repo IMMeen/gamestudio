@@ -142,6 +142,16 @@ namespace Rivet.Game
             Add("loaderSense", s => { s.Tone(110, 0.45f, Wave.Sawtooth, 0.03f, 220); s.Noise(0.25f, 0.06f, 1400); });
             Add("loaderSmash", s => { s.Noise(0.55f, 0.4f, 320); s.Tone(52, 0.5f, Wave.Square, 0.06f, -22); s.Noise(0.15f, 0.15f, 2400); });
             Add("orbSmash", s => { s.Tone(1320, 0.22f, Wave.Triangle, 0.04f, -950); s.Noise(0.18f, 0.12f, 4200); });
+            // Act Two: Scampers chitter, grab on, get flung and flattened; the ground rumbles and the ruins come down
+            Add("scamperSense", s => { s.Tone(1400, 0.06f, Wave.Square, 0.02f, 600); s.Tone(1700, 0.05f, Wave.Square, 0.018f, -500, 0.07f); s.Noise(0.05f, 0.05f, 5000, 0.03f); });
+            Add("scamperLeap", s => { s.Noise(0.07f, 0.08f, 2600); s.Tone(500, 0.1f, Wave.Square, 0.015f, 500); });
+            Add("scamperGrab", s => { s.Noise(0.1f, 0.22f, 3000); s.Tone(240, 0.15f, Wave.Square, 0.03f, -80); s.Tone(1900, 0.05f, Wave.Square, 0.02f, -600, 0.05f); });
+            Add("scamperThrow", s => { s.Tone(900, 0.2f, Wave.Square, 0.025f, -650); s.Noise(0.12f, 0.12f, 2200); });
+            Add("scamperStomp", s => { s.Noise(0.1f, 0.25f, 700); s.Tone(180, 0.12f, Wave.Square, 0.035f, -100); s.Tone(1200, 0.15f, Wave.Square, 0.02f, -1000, 0.04f); });
+            Add("overwhelmed", s => { s.Noise(0.6f, 0.3f, 2500); s.Tone(260, 0.6f, Wave.Sawtooth, 0.05f, -220); });
+            Add("tremor", s => { s.Noise(2.6f, 0.45f, 90); s.Noise(2.0f, 0.12f, 400, 0.3f); s.Tone(38, 2.6f, Wave.Sine, 0.07f, -6); });
+            Add("debrisLoose", s => { s.Noise(0.3f, 0.06f, 1600); s.Tone(80, 0.3f, Wave.Sawtooth, 0.015f, -20); });
+            Add("debrisCrash", s => { s.Noise(0.5f, 0.42f, 260); s.Noise(0.25f, 0.18f, 1800, 0.02f); s.Tone(60, 0.35f, Wave.Square, 0.05f, -25); });
             Add("bayOpen", s => { s.Noise(0.45f, 0.22f, 2400); s.Tone(220, 0.5f, Wave.Sawtooth, 0.035f, 660); s.Tone(880, 0.35f, Wave.Triangle, 0.04f, 0, 0.18f); });
             Add("go", s => { s.Tone(990, 0.35f, Wave.Square, 0.05f); s.Tone(1320, 0.3f, Wave.Triangle, 0.04f, 0, 0.05f); });
             Add("win", s => { float[] f = { 523, 659, 784, 1046 }; for (int i = 0; i < f.Length; i++) s.Tone(f[i], 0.3f, Wave.Triangle, 0.06f, 0, i * 0.13f); });

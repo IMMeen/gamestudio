@@ -428,9 +428,9 @@ namespace Rivet.Sim
             tremorPeriod = 12, tremorLength = 3.2f, tremorPhase = 0.6f,
             signs = new List<Sign>
             {
-                new(150, 300, "SCAMPERS PILE ON. JUMP TO THROW THEM OFF."),
-                new(150, 345, "LAND ON ONE TO KNOCK IT FLAT."),
-                new(3440, 300, "TREMORS SHAKE THE RUINS. WATCH ABOVE."),
+                new(150, 290, "JUMP TO THROW SCAMPERS OFF"),
+                new(150, 335, "LAND ON ONE TO FLATTEN IT"),
+                new(3440, 300, "TREMORS! WATCH ABOVE"),
             },
             cells = Pts(300,410, 745,280, 1380,340, 1700,410, 1990,370, 2350,410, 2560,410, 2780,300, 3150,160, 3600,410,
                         3850,410, 4240,330, 4700,410, 5185,270, 5700,140, 6100,140, 6650,410, 6750,410),
@@ -446,6 +446,7 @@ namespace Rivet.Sim
         {
             name = "The Fallen Overpass",
             xMax = 6400,
+            camMin = -200,   // the camera rises with Rivet onto the roof and the deck
             backdrop = "city",
             requires = "glide",
             polys = new List<Vector2[]>
@@ -466,8 +467,8 @@ namespace Rivet.Sim
             signs = new List<Sign>
             {
                 new(150, 300, "THE OVERPASS IS DOWN."),
-                new(5980, 30, "UPGRADE CHAMBER ▶"),
-                new(5880, 75, "GLIDE: JUMP, THEN HOLD G", true, "GLIDE: JUMP, THEN HOLD RT"),
+                new(5720, -70, "UPGRADE CHAMBER ▶"),
+                new(5720, 10, "GLIDE: JUMP, THEN HOLD G", true, "GLIDE: JUMP, THEN HOLD RT"),
             },
             cells = Pts(350,410, 785,280, 1250,330, 1520,410, 1835,220, 2100,160, 2610,370, 2960,280, 3430,330, 3700,410,
                         3950,410, 4850,370, 4500,410, 5030,410, 5300,320, 5550,240, 5900,120, 6100,120, 4150,120, 4300,120),
@@ -482,6 +483,7 @@ namespace Rivet.Sim
         {
             name = "The Burning Blocks",
             xMax = 7600,
+            camMin = -150,
             backdrop = "city",
             polys = new List<Vector2[]>
             {
@@ -495,7 +497,7 @@ namespace Rivet.Sim
             scampers = Packs(Pack(1850, 2450, 3), Pack(4000, 4700, 3), Pack(6550, 7100, 3)),
             debris = new List<DebrisDef> { new(3900, 5100), new(6500, 7200) },
             tremorPeriod = 9, tremorLength = 3.5f, tremorPhase = 0.5f,
-            signs = new List<Sign> { new(150, 300, "TOO FAR TO JUMP? GLIDE: HOLD G", false, "TOO FAR TO JUMP? GLIDE: HOLD RT") },
+            signs = new List<Sign> { new(150, 300, "TOO FAR? JUMP, THEN HOLD G", false, "TOO FAR? JUMP, THEN HOLD RT") },
             cells = Pts(500,410, 1200,300, 1450,300, 1900,410, 2200,410, 2685,280, 3200,380, 3400,380, 3600,380, 3950,410,
                         4300,410, 4600,410, 4880,300, 5100,160, 5700,250, 5950,195, 6250,300, 6600,410, 6900,410, 7150,410),
             checkpoints = Pts(60,460, 1760,460, 3860,460, 6460,460),

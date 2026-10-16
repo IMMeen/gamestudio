@@ -380,6 +380,16 @@ namespace Rivet.Game
             }
         }
 
+        // Act Two: a chunk of the ruins smashing into the street, grit trickling off a chunk about to fall, a scuffle puff.
+        public void Crash(Vector3 at, float scale = 1)
+        {
+            Puff(at, Mathf.RoundToInt(14 * scale), 0.3f * scale, 1.4f * scale, 0.5f * scale, 0.55f);
+            Bits(at + new Vector3(0, 0.05f, 0), Mathf.RoundToInt(16 * scale), new Color(0.38f, 0.36f, 0.33f), 0.03f, 0.08f, 2.2f, 0.2f);
+            Bits(at + new Vector3(0, 0.05f, 0), Mathf.RoundToInt(5 * scale), RustCol, 0.02f, 0.05f, 2.6f, 0.15f);
+        }
+        public void Trickle(Vector3 at) => Bits(at, 1, new Color(0.4f, 0.38f, 0.35f), 0.012f, 0.025f, 0f, 0.12f);
+        public void Scuffle(Vector3 at) => Puff(at, 6, 0.12f, 0.6f, 0.22f, 0.4f);
+
         // rivetBottom: world point under Rivet's ball. hard: a hard landing.
         public void Land(Vector3 rivetBottom, bool hard)
         {
@@ -518,7 +528,7 @@ namespace Rivet.Game
             ps.Play();
         }
 
-        static ParticleSystem Particles(string name, Transform parent, Material mat, int max, bool worldSpace)
+        internal static ParticleSystem Particles(string name, Transform parent, Material mat, int max, bool worldSpace)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -546,7 +556,7 @@ namespace Rivet.Game
             return go;
         }
 
-        static Gradient Fade()
+        internal static Gradient Fade()
         {
             var g = new Gradient();
             g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },

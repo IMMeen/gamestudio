@@ -137,11 +137,12 @@ namespace Rivet.Game
             var grid = new GameObject("Levels", typeof(RectTransform)).GetComponent<RectTransform>();
             grid.SetParent(v, false);
             var gl = grid.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
-            // six across: Levels 1-10, then the Sandbox (a test level where Rivet has every power)
+            // six across: Levels 1-13 (Act 1, then Act Two), then the Sandbox (a test level where Rivet has every power)
             gl.cellSize = new Vector2(80, 46); gl.spacing = new Vector2(4, 4);
             gl.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = GridCols;
             gl.childAlignment = TextAnchor.UpperCenter;
-            Layout(grid.gameObject, 96);
+            int rows = (levelCount + 1 + GridCols - 1) / GridCols;
+            Layout(grid.gameObject, rows * 46 + (rows - 1) * 4);
             var levelButtons = new List<UnityEngine.UI.Button>();
             for (int i = 0; i < levelCount; i++)
             {

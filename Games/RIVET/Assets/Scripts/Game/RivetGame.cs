@@ -39,7 +39,15 @@ namespace Rivet.Game
         // understanding of the mission (he turns green as he beams out through an exit); red is aggression, for the
         // physical enemies of the later Devastation street levels (not used in Act 1 yet). Add new states here.
         public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
-        Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : EyeBlue;
+        Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() ? EyeRed : EyeBlue;
+
+        // Act Two: red (aggression) while Scampers are on him or coming for him nearby
+        bool Threatened()
+        {
+            if (sim.Clinging > 0) return true;
+            foreach (var s in sim.scampers) if (s.Alert && Mathf.Abs(s.x - sim.x) < 420) return true;
+            return false;
+        }
         float flareT;                     // eye flares purpose-green for a moment when a power comes online
         int deathsSeen; Vector2 deathAt;  // where Rivet was lost (the sim respawns him in the same step)
         readonly HashSet<RivetSim.Catwalk> collapsedFx = new();
@@ -58,6 +66,8 @@ namespace Rivet.Game
         LevelEffects fx;
         PowerVisuals powerFx;
         LoaderVisuals loaderFx;
+        ScamperVisuals scamperFx;
+        CityVisuals cityFx;
         GameObject signsRoot;
         float liftRoofY;
         readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
@@ -236,16 +246,22 @@ namespace Rivet.Game
             if (mode == Mode.Sandbox) { GoTitle(); return; }
             SaveWallet(sim.wallet);
             if (mode == Mode.Custom) { mode = Mode.Story; state = State.Editor; ui.HideAll(); editor.ShowCustomList(); return; }
-            if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
-            else
+            if (levelIndex + 1 == Levels.ActTwoStart)
             {
-                // after Level 10: the rooftop scene, then "To be continued"; the title then offers a replay
+                // the end of Act 1: the rooftop scene looks out over the ruined city, then Act Two begins in its streets
+                int wallet = sim.wallet;
                 PlayCutscene(Cutscenes.Scene.Rooftop, () =>
                 {
                     PlayerPrefs.SetInt(RooftopKey, 1); PlayerPrefs.Save();
                     ui.SetRooftopAvailable(true);
-                    state = State.End; ui.ShowToBeContinued();
+                    LoadLevel(Levels.ActTwoStart, wallet); Play();
                 });
+            }
+            else if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
+            else
+            {
+                // after the last level (13): "To be continued"
+                state = State.End; ui.ShowToBeContinued();
             }
         }
 
@@ -289,7 +305,9 @@ namespace Rivet.Game
             deathsSeen = sim.deaths; flareT = 0; collapsedFx.Clear();
 
             levelRoot = new GameObject("Level");
-            LevelBuilder.Build(def, levelRoot.transform, concreteMat, rubbleMat, crateMat, paintMat, buildCrates: !kit.Has("Crate"));
+            bool city = def.backdrop == "city";
+            // the city streets: darker, sootier concrete and no safety paint
+            LevelBuilder.Build(def, levelRoot.transform, city ? StreetMat() : concreteMat, rubbleMat, crateMat, city ? null : paintMat, buildCrates: !kit.Has("Crate"));
             // each built-in level has its own light signature (LevelLook); custom levels and challenges use the plain recipe
             look = LevelLook.For(mode == Mode.Story && !IsChallenge && state != State.Editor ? levelIndex : -1);
             BuildProps(def);
@@ -297,11 +315,15 @@ namespace Rivet.Game
             BuildRivet();
             // the test powers and their threats (sandbox)
             powerFx = def.powerWallJump || def.powerGlide || def.powerShield || def.powerBurst || def.zappers.Count + def.turrets.Count + def.bots.Count > 0
+                    || sim.canGlide || def.cubby?.grants == "glide"
                 ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
             SetupCameraAndLights();
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
             // Corrupted Robots (sandbox section 9); after SurfaceMatte, since they keep per-robot sensor materials
             loaderFx = def.loaders.Count > 0 ? LoaderVisuals.Build(levelRoot.transform, () => sim, fx) : null;
+            // Act Two: the ruined city (wrecks, ruins, fires, tremor debris) and the Scampers
+            cityFx = city ? CityVisuals.Build(def, levelRoot.transform, () => sim, fx) : null;
+            scamperFx = def.scampers.Count > 0 ? ScamperVisuals.Build(levelRoot.transform, () => sim, fx) : null;
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
             camY = def.vertical ? Mathf.Clamp(sim.y - H * 0.58f, def.roof - 60, 40) : Mathf.Clamp(sim.y - 420, def.camMin, 300);
@@ -374,6 +396,18 @@ namespace Rivet.Game
             m.SetFloat("_Metallic", metal); m.SetFloat("_Smoothness", smooth);
             if (emit.HasValue) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emit.Value); }
             return m;
+        }
+
+        // Act Two's toxic waste: murkier and yellower than the warehouse acid, glowing less
+        Material wasteMat;
+        Material WasteMat() => wasteMat ? wasteMat : wasteMat = Mat(new Color(0.2f, 0.24f, 0.04f), 0, 0.9f, new Color(0.55f, 0.75f, 0.1f) * 0.18f);
+
+        Material streetMat;
+        Material StreetMat()
+        {
+            if (streetMat) return streetMat;
+            streetMat = new Material(concreteMat) { color = new Color(0.42f, 0.4f, 0.38f) };
+            return streetMat;
         }
 
         void MakeMaterials()
@@ -538,7 +572,7 @@ namespace Rivet.Game
             foreach (var a in def.toxic)
             {
                 float x0 = a.x, x1 = a.y, surf = a.z;
-                Prim(PrimitiveType.Cube, "Acid", props, RivetSpace.ToWorld((x0 + x1) / 2, (surf + 700) / 2), new Vector3((x1 - x0) / 100f, (700 - surf) / 100f, LevelBuilder.Depth), acidMat);
+                Prim(PrimitiveType.Cube, "Acid", props, RivetSpace.ToWorld((x0 + x1) / 2, (surf + 700) / 2), new Vector3((x1 - x0) / 100f, (700 - surf) / 100f, LevelBuilder.Depth), def.backdrop == "city" ? WasteMat() : acidMat);
             }
 
             BuildChains(def, props);
@@ -821,7 +855,8 @@ namespace Rivet.Game
 
             LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"), look);
             // lit back wall for the lights to land on, and atmospheric haze (art review items 2 and 6)
-            LevelDressing.Build(sim.level, levelRoot.transform, concreteTexture, Resources.Load<Texture2D>("RivetTextures/ConcreteNormal"));
+            if (sim.level.backdrop != "city")   // the city has its ruins instead of a warehouse wall (CityVisuals)
+                LevelDressing.Build(sim.level, levelRoot.transform, concreteTexture, Resources.Load<Texture2D>("RivetTextures/ConcreteNormal"));
 
             // parallax backdrop for the level's Background setting (warehouse, vats or tower)
             Backdrop.Build(sim.level, Mathf.Max(0, levelIndex), levelRoot.transform, cam);
@@ -1001,6 +1036,11 @@ namespace Rivet.Game
                         break;
                     case SimEvent.LoaderSmash: shake = 6; if (loaderFx) loaderFx.OnSmash(sim); break;
                     case SimEvent.LoaderDown: if (loaderFx) loaderFx.OnDown(sim); break;
+                    case SimEvent.ScamperStomp: shake = 2; if (scamperFx) scamperFx.OnStomp(sim); break;
+                    case SimEvent.ScamperShaken: if (scamperFx) scamperFx.OnShaken(sim); break;
+                    case SimEvent.ScamperCling: shake = 2; break;
+                    case SimEvent.Overwhelmed: shake = 6; break;
+                    case SimEvent.DebrisCrash: shake = Mathf.Max(shake, 4); break;
                     case SimEvent.TurretFire:
                         if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);
                         break;
@@ -1075,6 +1115,15 @@ namespace Rivet.Game
                 case SimEvent.LoaderDown: audioFx.Play("botDown"); break;
                 case SimEvent.LoaderUp: audioFx.Play("botUp", 0.6f); break;
                 case SimEvent.OrbSmashed: audioFx.Play("orbSmash"); break;
+                case SimEvent.ScamperSense: audioFx.Play("scamperSense", 0.6f); break;
+                case SimEvent.ScamperLeap: audioFx.Play("scamperLeap", 0.7f); break;
+                case SimEvent.ScamperCling: audioFx.Play("scamperGrab"); audioFx.Rumble(0.4f, 0.5f, 120); break;
+                case SimEvent.ScamperShaken: audioFx.Play("scamperThrow"); break;
+                case SimEvent.ScamperStomp: audioFx.Play("scamperStomp"); audioFx.Rumble(0.3f, 0.4f, 80); break;
+                case SimEvent.Overwhelmed: audioFx.Play("overwhelmed"); break;
+                case SimEvent.TremorStart: audioFx.Play("tremor"); audioFx.Rumble(0.5f, 0.1f, 2500); break;
+                case SimEvent.DebrisLoose: audioFx.Play("debrisLoose", 0.6f); break;
+                case SimEvent.DebrisCrash: audioFx.Play("debrisCrash"); audioFx.Rumble(0.6f, 0.3f, 160); break;
             }
         }
 
@@ -1094,6 +1143,7 @@ namespace Rivet.Game
             camX = Mathf.Lerp(camX, tx, 1 - Mathf.Exp(-dt * 5));
             camY = Mathf.Lerp(camY, ty, 1 - Mathf.Exp(-dt * 4));
             shake = Mathf.Max(0, shake - dt * 20);
+            if (state == State.Playing) shake = Mathf.Max(shake, 3.5f * sim.TremorStrength);   // tremors rattle the screen
             float sx = (Random.value - 0.5f) * shake * 2, sy = (Random.value - 0.5f) * shake * 2;
             float dist = (H / 2 / RivetSpace.PxPerUnit) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             cam.transform.position = RivetSpace.ToWorld(camX + W / 2 + sx, camY + H / 2 + sy, -dist);

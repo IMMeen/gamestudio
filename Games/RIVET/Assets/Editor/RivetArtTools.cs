@@ -12,6 +12,7 @@ namespace Rivet.EditorTools
     public static class RivetArtTools
     {
         const string ModelsDir = "Assets/Art/Models";
+        const string CityModelsDir = "Assets/Resources/RivetCity";   // Act Two kit, loaded at runtime with Resources.Load
         const string MaterialsDir = "Assets/Art/Materials";
 
         struct Look
@@ -56,6 +57,20 @@ namespace Rivet.EditorTools
             ["Hook_Glow"] = new(new Color(0.6f, 0.55f, 1f), 0f, 0.7f, new Color(0.5f, 0.45f, 1f) * 1.2f),
             ["Orb_Glow"] = new(new Color(0.25f, 0.6f, 0.72f), 0f, 0.9f, new Color(0.35f, 0.8f, 1f) * 1.3f),
             ["Lamp_Bulb"] = new(new Color(1f, 0.85f, 0.6f), 0f, 0.9f, new Color(1f, 0.8f, 0.5f) * 6f),
+            // Act Two city kit (Tools/Blender/build_city_props.py -> Assets/Resources/RivetCity/CityProps.fbx)
+            ["City_Concrete"] = new(new Color(0.22f, 0.215f, 0.2f), 0f, 0.05f),
+            ["City_ConcreteBurnt"] = new(new Color(0.105f, 0.1f, 0.094f), 0f, 0.05f),
+            ["City_Soot"] = new(new Color(0.035f, 0.032f, 0.03f), 0f, 0f),
+            ["City_Rebar"] = new(new Color(0.17f, 0.075f, 0.035f), 0.5f, 0.15f),
+            ["City_Rust"] = new(new Color(0.2f, 0.085f, 0.04f), 0.35f, 0.1f),
+            ["City_RustDark"] = new(new Color(0.085f, 0.042f, 0.028f), 0.3f, 0.1f),
+            ["City_Char"] = new(new Color(0.032f, 0.03f, 0.029f), 0.4f, 0.2f),
+            ["City_PaintFaded"] = new(new Color(0.075f, 0.08f, 0.075f), 0.2f, 0.15f),
+            ["City_PaintStripe"] = new(new Color(0.2f, 0.14f, 0.065f), 0.1f, 0.15f),
+            ["City_SteelDark"] = new(new Color(0.09f, 0.09f, 0.095f), 0.8f, 0.4f),
+            ["City_Interior"] = new(new Color(0.015f, 0.014f, 0.013f), 0f, 0f),
+            ["City_Glass"] = new(new Color(0.12f, 0.14f, 0.14f), 0f, 0.85f),
+            ["City_Ember"] = new(new Color(0.6f, 0.18f, 0.04f), 0f, 0.2f, new Color(1f, 0.32f, 0.06f) * 2f),
         };
 
         [MenuItem("RIVET/Remap Model Materials")]
@@ -63,7 +78,7 @@ namespace Rivet.EditorTools
         {
             Directory.CreateDirectory(MaterialsDir);
             int remapped = 0;
-            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir }))
+            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir }))
             {
                 var path = AssetDatabase.GUIDToAssetPath(guid);
                 var importer = (ModelImporter)AssetImporter.GetAtPath(path);
