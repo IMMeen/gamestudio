@@ -57,6 +57,7 @@ namespace Rivet.Game
         readonly List<(Transform t, RivetSim.Lift lift, Renderer beacon, Light light, Transform cableL, Transform cableR)> liftObjs = new();
         LevelEffects fx;
         PowerVisuals powerFx;
+        LoaderVisuals loaderFx;
         GameObject signsRoot;
         float liftRoofY;
         readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
@@ -299,6 +300,8 @@ namespace Rivet.Game
                 ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
             SetupCameraAndLights();
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
+            // Corrupted Robots (sandbox section 9); after SurfaceMatte, since they keep per-robot sensor materials
+            loaderFx = def.loaders.Count > 0 ? LoaderVisuals.Build(levelRoot.transform, () => sim, fx) : null;
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
             camY = def.vertical ? Mathf.Clamp(sim.y - H * 0.58f, def.roof - 60, 40) : Mathf.Clamp(sim.y - 420, def.camMin, 300);
@@ -995,6 +998,8 @@ namespace Rivet.Game
                     case SimEvent.BotDown:
                         if (powerFx) foreach (var b in sim.bots) if (b.downT > RivetSim.BOT_DOWN_TIME - 0.02f) powerFx.OnBotDown(RivetSpace.ToWorld(b.pos));
                         break;
+                    case SimEvent.LoaderSmash: shake = 6; if (loaderFx) loaderFx.OnSmash(sim); break;
+                    case SimEvent.LoaderDown: if (loaderFx) loaderFx.OnDown(sim); break;
                     case SimEvent.TurretFire:
                         if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);
                         break;
@@ -1064,6 +1069,11 @@ namespace Rivet.Game
                 case SimEvent.BotDown: audioFx.Play("botDown"); break;
                 case SimEvent.BotUp: audioFx.Play("botUp", 0.6f); break;
                 case SimEvent.TurretFire: audioFx.Play("turret", 0.5f); break;
+                case SimEvent.LoaderSense: audioFx.Play("loaderSense", 0.8f); break;
+                case SimEvent.LoaderSmash: audioFx.Play("loaderSmash"); audioFx.Rumble(0.9f, 0.4f, 220); break;
+                case SimEvent.LoaderDown: audioFx.Play("botDown"); break;
+                case SimEvent.LoaderUp: audioFx.Play("botUp", 0.6f); break;
+                case SimEvent.OrbSmashed: audioFx.Play("orbSmash"); break;
             }
         }
 
@@ -1117,8 +1127,13 @@ namespace Rivet.Game
 
             for (int i = 0; i < orbObjs.Count; i++)
             {
-                bool got = sim.orbs[i].got;
-                if (got && orbObjs[i].activeSelf)
+                bool got = sim.orbs[i].got || sim.orbs[i].smashed;
+                if (sim.orbs[i].smashed && orbObjs[i].activeSelf)
+                {
+                    // a Corrupted Robot smashed it: it bursts, and nothing goes to the wallet
+                    if (loaderFx) loaderFx.OnOrbSmashed(orbObjs[i].transform.position);
+                }
+                else if (got && orbObjs[i].activeSelf)
                 {
                     // sparkle as it's picked up, Rivet squints happily, and a spark flies to the wallet on the HUD
                     if (fx) fx.OrbCollected(orbObjs[i].transform.position);

@@ -15,6 +15,8 @@ namespace Rivet.Sim
     //   6 Glide         x 11000-13600  a 450 px glide over acid, then a 900 px one
     //   7 Shield        x 13600-15800  timed zappers, always-on zappers, a turret gauntlet
     //   8 Static Burst  x 15800-18450  a lone crawler, a pair, a crawler on a catwalk, a drone, a pack of three
+    //   9 Corrupted     x 18450-22000  Heavy Loaders: one wandering towards two orbs, a pair converging on an orb
+    //     Robots                       on a pallet, then two guarding the exit (double jump over, burst or shield)
     public static class Sandbox
     {
         const float FB = Levels.FB;
@@ -33,7 +35,7 @@ namespace Rivet.Sim
         {
             name = "Sandbox",
             id = "sandbox",
-            xMax = 18450,
+            xMax = 22000,
             roof = -1300,          // high, so the shafts and the glide towers have head room (chains hang from a girder)
             camMin = -800,
             fixedPowers = true,
@@ -66,7 +68,7 @@ namespace Rivet.Sim
                 P(11900,FB, 11900,260, 12100,260, 12100,FB),
                 // 6 Glide landing, 7 Shield corridor and its turret step, 8 Static Burst floor, right wall
                 P(13000,FB, 13000,330, 13200,330, 13200,460, 15600,460, 15600,330, 15800,330, 15800,460,
-                  18450,460, 18450,-1400, 18700,-1400, 18700,FB),
+                  22000,460, 22000,-1400, 22250,-1400, 22250,FB),
                 // 7 Shield: the corridor's ceiling, so the zappers can't be jumped
                 P(13900,180, 15500,180, 15500,220, 13900,220),
             },
@@ -76,6 +78,7 @@ namespace Rivet.Sim
             {
                 new(2450, 420, 60, 40), new(2560, 380, 60, 80),    // 2 Jump: crate steps
                 new(11130, 370, 70, 90),                           // 6 Glide: a step up to the tower
+                new(20700, 420, 100, 40),                          // 9 Corrupted Robots: the pallet the pair converge on
             },
             catwalks = new List<CatwalkDef>
             {
@@ -117,6 +120,7 @@ namespace Rivet.Sim
                 new(10700, 290, "6  GLIDE  JUMP, THEN HOLD G", false, "6  GLIDE  JUMP, THEN HOLD RT"),
                 new(13230, 290, "7  SHIELD  HOLD C (2 S)", false, "7  SHIELD  HOLD LT (2 S)"),
                 new(15830, 290, "8  STATIC BURST  F", false, "8  STATIC BURST  (Y)"),
+                new(18480, 290, "9  CORRUPTED ROBOTS"),
             },
             cells = new List<Vector2>
             {
@@ -128,21 +132,30 @@ namespace Rivet.Sim
                 new(11680, 240), new(12400, 260), new(12700, 300),
                 new(14250, 400), new(14875, 400), new(15300, 400), new(15700, 300),
                 new(16250, 380), new(16850, 380), new(17450, 300), new(17700, 250), new(18075, 380),
+                new(19500, 420), new(19700, 420), new(20750, 385), new(21600, 300),
             },
             checkpoints = new List<Vector2>
             {
                 new(60, 460), new(2380, 460), new(4780, 460), new(5630, 430), new(6730, 460), new(8980, 460),
-                new(11080, 460), new(13680, 460), new(15880, 460),
+                new(11080, 460), new(13680, 460), new(15880, 460), new(18530, 460), new(19950, 460),
             },
-            exit = new Vector2(18300, 460),
+            exit = new Vector2(21850, 460),
+            loaders = new List<LoaderDef>
+            {
+                new(19000, 460, 18850, 19750, 1),                     // easy: one Loader, wandering towards two orbs
+                new(20200, 460, 20150, 20690, 1, 0.3f),               // hard: a pair either side of the pallet orb
+                new(21300, 460, 20810, 21350, -1, 0.6f),
+                new(21480, 460, 21450, 21560, 1, 0.5f),               // hard: two guarding the exit
+                new(21720, 460, 21640, 21760, -1),
+            },
             skylights = Skylights(),
-            lamps = new List<Vector2> { new(2000, 170), new(6900, 170), new(9900, -350), new(13400, 170), new(16600, 170) },
+            lamps = new List<Vector2> { new(2000, 170), new(6900, 170), new(9900, -350), new(13400, 170), new(16600, 170), new(19300, 170), new(20750, 170), new(21600, 170) },
         };
 
         static List<Vector2Int> Skylights()
         {
             var s = new List<Vector2Int>();
-            for (int x = 300, k = 0; x < 18300; x += 640, k++) s.Add(new Vector2Int(x, k % 3 == 1 ? 0 : 1));
+            for (int x = 300, k = 0; x < 21900; x += 640, k++) s.Add(new Vector2Int(x, k % 3 == 1 ? 0 : 1));
             return s;
         }
     }

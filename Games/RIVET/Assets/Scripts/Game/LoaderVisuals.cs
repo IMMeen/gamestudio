@@ -1,0 +1,187 @@
+using System.Collections.Generic;
+using Rivet.Sim;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+using UnityEngine.Rendering;
+
+namespace Rivet.Game
+{
+    // How the Heavy Loaders look: the Blender model (LoaderArt), its four clips driven straight from the sim's state
+    // through a small playable mixer, a sensor optic that brightens when it senses energy, and a light at its head.
+    // Clip times come from the sim (walk distance, sense and attack timers) so feet stay planted and the smash lands
+    // on the sim's impact frame. Reads the sim; never changes it. Falls back to a block figure if the art is missing.
+    public class LoaderVisuals : MonoBehaviour
+    {
+        static readonly Color Idle = new(0.557f, 0.62f, 0.212f), Sensing = new(0.788f, 0.855f, 0.333f);   // #8E9E36, #C9DA55
+        static readonly Color Dust = new(0.45f, 0.4f, 0.33f), Rust = new(0.55f, 0.24f, 0.09f);
+        const float Yaw = 60, TurnRate = 220, Fade = 6;   // degrees off facing the camera, deg/s, crossfade speed
+
+        System.Func<RivetSim> sim;
+        LevelEffects fx;
+
+        class View
+        {
+            public Transform root, model;
+            public PlayableGraph graph; public AnimationMixerPlayable mixer; public AnimationClipPlayable[] clips;
+            public float[] w = new float[4];
+            public List<Material> sensors = new();
+            public Light light;
+            public float yaw, glow, slump;
+        }
+        readonly List<View> views = new();
+        LoaderArt art;
+
+        public static LoaderVisuals Build(Transform parent, System.Func<RivetSim> sim, LevelEffects fx)
+        {
+            var go = new GameObject("Loaders");
+            go.transform.SetParent(parent, false);
+            var v = go.AddComponent<LoaderVisuals>();
+            v.sim = sim; v.fx = fx;
+            v.Make();
+            return v;
+        }
+
+        void Make()
+        {
+            art = Resources.Load<LoaderArt>(LoaderArt.ResourcePath);
+            if (art && !art.Complete) { Debug.LogWarning("RIVET: Loader art is incomplete (menu RIVET/Create Loader Art); using blocks."); art = null; }
+            foreach (var l in sim().loaders)
+            {
+                var v = new View { root = new GameObject("Heavy Loader").transform };
+                v.root.SetParent(transform, false);
+                if (art) MakeModel(v); else MakeBlocks(v);
+                v.light = new GameObject("Sensor Light").AddComponent<Light>();
+                v.light.transform.SetParent(v.root, false);
+                v.light.transform.localPosition = new Vector3(0, 1.2f, -1.0f);   // in front of the terrain faces so it lights the wall
+                v.light.type = LightType.Point; v.light.color = Idle; v.light.range = 1.6f; v.light.intensity = 0.6f; v.light.shadows = LightShadows.None;
+                v.yaw = -Yaw * (l.def.dir >= 0 ? 1 : -1);
+                views.Add(v);
+            }
+        }
+
+        void MakeModel(View v)
+        {
+            var m = Instantiate(art.model, v.root, false);
+            m.name = "Model"; v.model = m.transform;
+            foreach (var r in m.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = ShadowCastingMode.On;
+                if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;   // bounds follow the swing, so it doesn't pop out at screen edges
+                var mats = r.materials;   // instances, so each robot's optic glows on its own
+                foreach (var mat in mats) if (mat.name.Contains("Sensor")) { mat.EnableKeyword("_EMISSION"); v.sensors.Add(mat); }
+            }
+            var anim = m.GetComponentInChildren<Animator>();
+            if (!anim) anim = m.AddComponent<Animator>();
+            anim.applyRootMotion = false;
+            v.graph = PlayableGraph.Create("Heavy Loader");
+            v.graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            v.mixer = AnimationMixerPlayable.Create(v.graph, 4);
+            var list = new[] { art.wander, art.idle, art.sense, art.attack };
+            v.clips = new AnimationClipPlayable[4];
+            for (int i = 0; i < 4; i++)
+            {
+                v.clips[i] = AnimationClipPlayable.Create(v.graph, list[i]);
+                v.clips[i].SetApplyFootIK(false);
+                v.graph.Connect(v.clips[i], 0, v.mixer, i);
+            }
+            v.w[1] = 1;
+            AnimationPlayableOutput.Create(v.graph, "Out", anim).SetSourcePlayable(v.mixer);
+        }
+
+        // no art: a rough yellow block figure the right size, so the section still plays
+        void MakeBlocks(View v)
+        {
+            var body = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(0.73f, 0.54f, 0.18f) };
+            body.SetFloat("_Smoothness", 0.1f);
+            var eye = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = Idle, name = "Sensor" };
+            eye.EnableKeyword("_EMISSION"); v.sensors.Add(eye);
+            v.model = new GameObject("Blocks").transform; v.model.SetParent(v.root, false);
+            void Box(Vector3 p, Vector3 s, Material m)
+            {
+                var g = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(g.GetComponent<Collider>());
+                g.transform.SetParent(v.model, false); g.transform.localPosition = p; g.transform.localScale = s;
+                g.GetComponent<Renderer>().sharedMaterial = m;
+            }
+            Box(new Vector3(0, 0.95f, 0), new Vector3(0.9f, 0.6f, 0.55f), body);
+            Box(new Vector3(-0.25f, 0.35f, 0), new Vector3(0.22f, 0.7f, 0.25f), body);
+            Box(new Vector3(0.25f, 0.35f, 0), new Vector3(0.22f, 0.7f, 0.25f), body);
+            Box(new Vector3(0, 1.2f, -0.29f), new Vector3(0.12f, 0.08f, 0.04f), eye);
+        }
+
+        // Event hooks from RivetGame
+        public void OnSmash(RivetSim s)
+        {
+            if (!fx) return;
+            foreach (var l in s.loaders)
+                if (l.state == RivetSim.LoaderState.Attack && l.struck && l.t - RivetSim.LOADER_IMPACT_T < 0.02f)
+                {
+                    var at = RivetSpace.ToWorld(l.x + l.dir * 80, l.def.y, -0.3f);
+                    fx.Spray(at, 22, Dust, 0.5f, 2.2f, 0.8f);
+                    fx.Spray(at, 8, Rust, 0.6f, 2.6f, 1.2f);
+                }
+        }
+        public void OnOrbSmashed(Vector3 at) { if (fx) { fx.Spray(at, 18, new Color(0.5f, 0.9f, 1f), 0.6f, 2.4f, 0.3f); } }
+        public void OnDown(RivetSim s)
+        {
+            if (!fx) return;
+            foreach (var l in s.loaders) if (l.downT > RivetSim.BOT_DOWN_TIME - 0.02f) fx.Spray(RivetSpace.ToWorld(l.x, l.def.y - 120, -0.4f), 18, new Color(0.75f, 0.9f, 1f), 0.5f, 1.8f);
+        }
+
+        void LateUpdate()
+        {
+            var s = sim(); if (s == null) return;
+            float dt = Time.deltaTime;
+            for (int i = 0; i < views.Count && i < s.loaders.Count; i++)
+            {
+                var v = views[i]; var l = s.loaders[i];
+                v.root.localPosition = RivetSpace.ToWorld(l.x, l.def.y, 0);
+
+                // turn towards where it's heading (60 degrees, so the optic still reads), slowly: it's heavy
+                float yawTo = -Yaw * l.dir;
+                v.yaw = Mathf.MoveTowards(v.yaw, yawTo, TurnRate * dt);
+                v.slump = Mathf.MoveTowards(v.slump, l.Down ? 1 : 0, dt * (l.Down ? 4 : 1.5f));
+                v.root.localRotation = Quaternion.Euler(0, v.yaw, 0);
+                if (v.model) v.model.localRotation = Quaternion.Euler(v.slump * 12, 0, 0);
+                if (v.model) v.model.localPosition = new Vector3(0, -0.04f * v.slump, 0);
+
+                // optic: dim olive wandering, flaring yellow-green when it senses energy, dark when disabled
+                float target = l.Down ? 0 : l.Alert ? 1 : 0.25f;
+                v.glow = Mathf.MoveTowards(v.glow, target, dt * (l.Alert ? 8 : 2));
+                var col = Color.Lerp(Idle, Sensing, v.glow);
+                float flick = l.Down && Random.value < 0.05f ? 0.6f : 1;
+                float k = l.Down ? 0.02f : Mathf.Lerp(0.8f, 4f, v.glow) * (0.9f + 0.1f * Mathf.Sin(Time.time * 9 + i));
+                foreach (var m in v.sensors) m.SetColor("_EmissionColor", col * k * flick);
+                v.light.color = col; v.light.intensity = l.Down ? 0 : Mathf.Lerp(0.6f, 2.2f, v.glow);
+                v.light.range = Mathf.Lerp(1.6f, 2.6f, v.glow);
+                if (l.Down && fx && Random.value < dt * 2) fx.Spray(v.root.position + new Vector3(0, 1.1f, -0.4f), 3, new Color(0.75f, 0.9f, 1f), 0.2f, 0.8f);
+
+                if (!v.graph.IsValid()) continue;
+                // which clip: walking (wander/converge while moving), idle (standing, disabled), sense, attack
+                int want = l.Down ? 1 : l.state switch
+                {
+                    RivetSim.LoaderState.Sense => 2,
+                    RivetSim.LoaderState.Attack => 3,
+                    RivetSim.LoaderState.Idle => 1,
+                    _ => l.moving ? 0 : 1,
+                };
+                for (int c = 0; c < 4; c++) v.w[c] = Mathf.MoveTowards(v.w[c], c == want ? 1 : 0, dt * Fade);
+                if (want >= 2) for (int c = 0; c < 4; c++) if (c != want) v.w[c] = Mathf.Min(v.w[c], 1 - v.w[want]);   // snap into the one-shots so timing holds
+                float sum = 0; foreach (var x in v.w) sum += x;
+                for (int c = 0; c < 4; c++) v.mixer.SetInputWeight(c, sum > 0 ? v.w[c] / sum : (c == 1 ? 1 : 0));
+
+                v.clips[0].SetTime(Mathf.Repeat(l.walkDist / RivetSim.LOADER_WALK, art.wander.length));
+                v.clips[1].SetTime(Mathf.Repeat(l.idleClock, art.idle.length));
+                v.clips[2].SetTime(l.state == RivetSim.LoaderState.Sense ? Mathf.Min(l.t, art.sense.length) : art.sense.length);
+                v.clips[3].SetTime(l.state == RivetSim.LoaderState.Attack ? Mathf.Min(l.t, art.attack.length) : 0);
+                v.graph.Evaluate(0);
+            }
+        }
+
+        void OnDestroy()
+        {
+            foreach (var v in views) if (v.graph.IsValid()) v.graph.Destroy();
+            foreach (var v in views) foreach (var m in v.sensors) if (m) Destroy(m);
+        }
+    }
+}

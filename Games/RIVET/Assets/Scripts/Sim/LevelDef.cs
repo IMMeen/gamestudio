@@ -44,6 +44,7 @@ namespace Rivet.Sim
         public List<ZapperDef> zappers = new();
         public List<TurretDef> turrets = new();
         public List<BotDef> bots = new();
+        public List<LoaderDef> loaders = new();   // Corrupted Robots: Heavy Loaders
     }
 
     // A vertical electric arc at x between yTop and yBottom. On for onFrac of each period (s), offset by phase (0..1);
@@ -70,6 +71,15 @@ namespace Rivet.Sim
         public Vector2 A, B; public float speed, phase;
         public BotDef(float x0, float y0, float x1, float y1, float speed = 90, float phase = 0)
         { A = new Vector2(x0, y0); B = new Vector2(x1, y1); this.speed = speed; this.phase = phase; }
+    }
+
+    // A Heavy Loader (Corrupted Robot) standing on the floor at y, starting at x facing dir (+1 right, -1 left),
+    // wandering the strip x0..x1 (keep it on flat floor: it never leaves the strip). phase (0..1) staggers its walk/idle rhythm.
+    public struct LoaderDef
+    {
+        public float x, y, x0, x1, phase; public int dir;
+        public LoaderDef(float x, float y, float x0, float x1, int dir = 1, float phase = 0)
+        { this.x = x; this.y = y; this.x0 = x0; this.x1 = x1; this.dir = dir; this.phase = phase; }
     }
 
     // Chain hanging from an anchor at (x, ay), length len, ending in a weighted hook.

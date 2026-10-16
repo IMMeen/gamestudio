@@ -199,5 +199,98 @@ namespace Rivet.Tests
             Run(sim, 10, _ => new SimInput { move = 1 }, s => s.deaths > 0 || s.x > 16500, "rolling into the crawler");
             Assert.AreEqual(1, sim.deaths);
         }
+
+        // ---- 9 Corrupted Robots: the Heavy Loaders (section x 18450-22000; the first one starts at x 19000) ----
+
+        [Test]
+        public void Loader_SensesRivet_ConvergesAndTheSmashKills()
+        {
+            var sim = At(18720, 460);
+            var l = sim.loaders[0];
+            bool sensed = false; var lastState = l.state; float lastT = 0;
+            Run(sim, 12, s =>
+            {
+                if (l.state == RivetSim.LoaderState.Sense) sensed = true;
+                lastState = l.state; lastT = l.t;   // (respawning resets the robots, so remember the step before)
+                return new SimInput();
+            }, s => s.deaths > 0, "waiting for the smash");
+            Assert.IsTrue(sensed, "It senses Rivet as an energy source first");
+            Assert.AreEqual(RivetSim.LoaderState.Attack, lastState);
+            Assert.GreaterOrEqual(lastT + Dt, RivetSim.LOADER_IMPACT_T - 1e-4f, "Rivet dies on the impact frame, not at the start of the wind-up");
+        }
+
+        [Test]
+        public void Loader_WindUpGivesRivetTimeToEscape()
+        {
+            var sim = At(18720, 460);
+            var l = sim.loaders[0];
+            bool fled = false; float rolled = 0;
+            Run(sim, 14, s =>
+            {
+                if (l.state == RivetSim.LoaderState.Attack) fled = true;   // the moment the swing starts, roll away for half a second
+                if (fled) rolled += Dt;
+                return new SimInput { move = fled && rolled < 0.5f ? -1 : 0 };
+            }, s => s.deaths > 0 || (fled && l.state == RivetSim.LoaderState.Attack && l.t > RivetSim.LOADER_ATTACK_T - 0.05f), "escaping the swing");
+            Assert.AreEqual(0, sim.deaths);
+        }
+
+        [Test]
+        public void Loader_SmashesAnOrbItSenses()
+        {
+            var sim = At(18530, 460);          // Rivet sits at the checkpoint, out of its range
+            sim.loaders[0].x = 19250;          // close enough to sense the orb at x 19500
+            int orb = sim.orbs.FindIndex(o => Mathf.Approximately(o.pos.x, 19500));
+            Run(sim, 20, _ => new SimInput(), s => s.orbs[orb].smashed, "smashing the orb");
+            Assert.AreEqual(0, sim.deaths);
+            Assert.IsFalse(sim.orbs[orb].got, "A smashed orb isn't Rivet's");
+            sim.Restart();
+            Assert.IsFalse(sim.orbs[orb].smashed, "Respawning puts smashed orbs back so the section can be retried");
+        }
+
+        [Test]
+        public void Shield_BlocksTheSmash()
+        {
+            var sim = At(18720, 460);
+            var l = sim.loaders[0];
+            Run(sim, 14, s => new SimInput { shieldHeld = l.state == RivetSim.LoaderState.Attack && l.t > 0.6f },
+                s => s.deaths > 0 || l.struck, "shielding the smash");
+            Assert.AreEqual(0, sim.deaths);
+        }
+
+        [Test]
+        public void StaticBurst_DisablesALoaderInReach()
+        {
+            var sim = At(18900, 460);
+            sim.PressBurst(); sim.Step(Dt, new SimInput());
+            Assert.IsTrue(sim.loaders[0].Down);
+            Assert.IsFalse(sim.loaders[0].Alert);
+        }
+
+        // Matt: the Loader is the big one, so it takes a double jump to get over (the smaller robots will take one).
+        [TestCase(false, TestName = "Loader: a single jump can't clear it")]
+        [TestCase(true, TestName = "Loader: a double jump clears it")]
+        public void Loader_NeedsADoubleJumpToGetOver(bool dbl)
+        {
+            var sim = At(18600, 460);
+            var l = sim.loaders[0]; l.downT = 100;   // parked (disabled), so it just stands there as an obstacle
+            bool jumped = false, doubled = false;
+            for (int i = 0; i < 4 / Dt; i++)
+            {
+                if (!jumped && sim.grounded && sim.x > l.x - 120) { sim.PressJump(); jumped = true; }
+                else if (dbl && jumped && !doubled && !sim.grounded && sim.vy > -150) { sim.PressJump(); doubled = true; }
+                sim.Step(Dt, new SimInput { move = 1, jumpHeld = true });
+            }
+            Assert.AreEqual(0, sim.deaths);
+            if (dbl) Assert.Greater(sim.x, l.x + RivetSim.LOADER_HW, "over it");
+            else Assert.Less(sim.x, l.x, "shoved back");
+        }
+
+        [Test]
+        public void Loader_HeightIsAboveASingleJump()
+        {
+            // apex rise of a full single jump: v^2 / 2g on Rivet's centre
+            float rise = RivetSim.JUMP * RivetSim.JUMP / (2 * RivetSim.G);
+            Assert.Greater(RivetSim.LOADER_H, rise, "a single jump lifts Rivet's underside less than the Loader's height");
+        }
     }
 }

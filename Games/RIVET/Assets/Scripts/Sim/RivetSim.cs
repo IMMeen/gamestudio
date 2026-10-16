@@ -5,7 +5,8 @@ using UnityEngine;
 namespace Rivet.Sim
 {
     public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen,
-        WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire }
+        WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire,
+        LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -34,7 +35,7 @@ namespace Rivet.Sim
 
         public struct Seg { public float ax, ay, bx, by, minx, maxx, miny, maxy; }
 
-        public class Orb { public Vector2 pos; public bool got; }
+        public class Orb { public Vector2 pos; public bool got, smashed; }   // smashed: destroyed by a Corrupted Robot
         public class Checkpoint { public Vector2 pos; public bool active; }
 
         public enum CatwalkState { Ok, Shaking, Falling, Gone }
@@ -327,7 +328,7 @@ namespace Rivet.Sim
             UpdateCatwalks(dt);
 
             foreach (var o in orbs)
-                if (!o.got && Vector2.Distance(new Vector2(x, y), o.pos) < R + 10) { o.got = true; wallet++; events.Add(SimEvent.Orb); }
+                if (!o.got && !o.smashed && Vector2.Distance(new Vector2(x, y), o.pos) < R + 10) { o.got = true; wallet++; events.Add(SimEvent.Orb); }
             foreach (var c in checkpoints)
                 if (!c.active && Mathf.Abs(x - c.pos.x) < 36 && Mathf.Abs(y - (c.pos.y - 30)) < 70) { c.active = true; cp = c; events.Add(SimEvent.Checkpoint); }
 
@@ -340,7 +341,7 @@ namespace Rivet.Sim
             {
                 exiting = EXIT_T; chain = null; events.Add(SimEvent.ExitStart); return;
             }
-            if (UpdateThreats(dt)) return;
+            if (UpdateThreats(dt) || UpdateLoaders(dt)) return;
             foreach (var t in level.toxic)
                 if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
             if (y > DEATH_Y) Die(false);
