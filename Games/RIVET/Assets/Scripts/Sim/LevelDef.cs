@@ -51,6 +51,7 @@ namespace Rivet.Sim
         public List<VehicleDef> vehicles = new();  // burnt-out wrecks: solid, climbed over
         public List<DebrisDef> debris = new();     // stretches under ruins where tremors shake chunks loose
         public float tremorPeriod, tremorLength = 3f, tremorPhase; // tremor every period s (0 = none), lasting length s
+        public float tremorFromX = -99999;         // no tremors until Rivet first reaches this x; the first one starts there
         public List<Vector2> fires = new();        // long-burning fires (x, ground y): smoke columns and firelight, no harm
     }
 

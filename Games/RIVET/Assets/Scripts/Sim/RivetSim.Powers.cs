@@ -56,7 +56,7 @@ namespace Rivet.Sim
         void ResetPowers()
         {
             gliding = false; glideArmed = false; glideFuel = GLIDE_TIME; wallT = 0; wallLock = 0;
-            shieldT = 0; shieldCool = 0; shieldNeedsRelease = false; burstT = 0;
+            shieldT = 0; shieldCool = 0; shieldNeedsRelease = false; burstT = 0; burstCool = 0;   // the burst is ready on respawn
             bolts.Clear();
             ResetLoaders();
             ResetScampers();

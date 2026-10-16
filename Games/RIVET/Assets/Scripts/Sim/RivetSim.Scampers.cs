@@ -5,10 +5,11 @@ namespace Rivet.Sim
 {
     // Corrupted Robots, the Scampers (Act Two). Small humanoid robots that run in packs and overwhelm by piling on.
     // Each keeps to its pack's strip of street. When it senses Rivet (an energy source, like the Loader does) it runs
-    // at him and, once close, leaps. Any touch grabs on: a clinging Scamper rides on top of Rivet and weighs him down
-    // (slower rolling, lower jumps). A third one on the pile overwhelms him. Jumping doesn't shake them: Rivet frees
-    // himself with his Static Burst (Matt, 2026-10-16), which flings the whole pile off, flailing, and disables any in
-    // reach. Landing on one from above knocks it flat and bounces Rivet up; Shield stops them grabbing.
+    // at him and, once close, leaps. Any touch grabs on and rides on top of Rivet. Matt's rules (2026-10-16): with one
+    // on him Rivet can't jump but still rolls; with two he can't jump and rolls at half speed; with three or more he's
+    // stuck where he is. Jumping doesn't shake them: he frees himself with his Static Burst, which flings the whole pile
+    // off, flailing, and disables any in reach. Landing on one from above knocks it flat and bounces Rivet up; Shield
+    // stops them grabbing. For SCAMPER_GRACE after a respawn they don't notice him.
     // Small enough for a single jump to clear (Matt's sizing rule for the smaller robots).
     public partial class RivetSim
     {
@@ -16,8 +17,8 @@ namespace Rivet.Sim
         public const float SCAMPER_WALK = 45, SCAMPER_RUN = 150;                   // px/s; Scamper_Run is authored at 150
         public const float SCAMPER_SENSE = 380, SCAMPER_SENSE_DY = 150, SCAMPER_LOSE = 560;
         public const float SCAMPER_LEAP_RANGE = 135, SCAMPER_LEAP_VX = 290, SCAMPER_LEAP_VY = 470, SCAMPER_LEAP_COOL = 0.9f;
-        public const int SCAMPER_OVERWHELM = 3;                                    // this many on the pile and Rivet is lost
-        public const float SCAMPER_SLOW = 0.22f, SCAMPER_JUMP_LOSS = 0.12f;        // per clinging Scamper: speed and jump lost
+        public const int SCAMPER_STUCK = 3;                                        // this many on the pile and Rivet can't move
+        public const float SCAMPER_GRACE = 1.5f;                                   // after a respawn: unnoticed, no debris aimed at him
         public const float SCAMPER_DOWN = 2.2f, SCAMPER_STOMP_DOWN = 2.8f, SCAMPER_STOMP_BOUNCE = 520;
         const float SCAMPER_PACE = 2.2f, SCAMPER_PAUSE = 1.1f, SCAMPER_SENSE_T = 0.35f;
 
@@ -37,9 +38,11 @@ namespace Rivet.Sim
         public readonly List<Scamper> clingers = new();     // the pile on Rivet, bottom first
         public int Clinging => clingers.Count;
 
-        // Rivet's rolling speed and jump, weighed down by the pile
-        public float ScamperSpeedMul => Mathf.Max(0.3f, 1 - SCAMPER_SLOW * clingers.Count);
-        public float JumpV => JUMP * (1 - SCAMPER_JUMP_LOSS * clingers.Count);
+        // Rivet's rolling speed under the pile: full with one, half with two, none with three or more
+        public float ScamperSpeedMul => clingers.Count <= 1 ? 1 : clingers.Count == 2 ? 0.5f : 0;
+        public bool CanJumpFree => clingers.Count == 0;   // any Scamper on him stops every jump
+        public bool Stuck => clingers.Count >= SCAMPER_STUCK;
+        public float spawnGrace;
 
         void InitScampers(LevelDef def)
         {
@@ -61,7 +64,7 @@ namespace Rivet.Sim
         bool OnStrip(Scamper s) => s.x >= s.def.x0 - 4 && s.x <= s.def.x1 + 4 && Mathf.Abs(s.y - s.def.y) < 6;
 
         bool CanSenseRivet(Scamper s, float range) =>
-            RivetSensable && Mathf.Abs(x - s.x) < range && Mathf.Abs(y - (s.def.y - SCAMPER_H * 0.6f)) < SCAMPER_SENSE_DY;
+            RivetSensable && spawnGrace <= 0 && Mathf.Abs(x - s.x) < range && Mathf.Abs(y - (s.def.y - SCAMPER_H * 0.6f)) < SCAMPER_SENSE_DY;
 
         // Returns true if Rivet was overwhelmed this step.
         bool UpdateScampers(float dt)
@@ -166,22 +169,19 @@ namespace Rivet.Sim
                 }
                 s.state = ScamperState.Cling; s.t = 0; clingers.Add(s);
                 events.Add(SimEvent.ScamperCling);
-                if (clingers.Count >= SCAMPER_OVERWHELM)
-                {
-                    events.Add(SimEvent.Overwhelmed);
-                    Die(false);
-                    return true;
-                }
+                if (clingers.Count == SCAMPER_STUCK) events.Add(SimEvent.Overwhelmed);   // pinned down
             }
             return false;
         }
 
-        // Where the k-th Scamper on the pile rides, relative to Rivet's centre: on top, then either shoulder.
+        // Where the k-th Scamper on the pile rides, relative to Rivet's centre: on top, then either shoulder, then
+        // more of them heaped higher.
         public static Vector2 PileOffset(int k) => k switch
         {
             0 => new Vector2(0, -R + 6),
             1 => new Vector2(-R + 2, -R + 14),
-            _ => new Vector2(R - 2, -R + 14),
+            2 => new Vector2(R - 2, -R + 14),
+            _ => new Vector2((k % 2 == 0 ? 1 : -1) * 10, -R - 10 - 14 * (k - 3)),
         };
 
         // Walk along its strip of flat street.

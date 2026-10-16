@@ -150,7 +150,7 @@ namespace Rivet.Sim
 
         public void SpawnAt(Checkpoint c)
         {
-            x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false;
+            x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false; spawnGrace = SCAMPER_GRACE;
             coyote = 0; jumpBuf = 0; onElev = null; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
             chain = null; magnetT = 0; magHeld = false; releaseReq = false; regrab = 0; magReq = 0;
             ResetPowers();
@@ -176,6 +176,7 @@ namespace Rivet.Sim
             if (exiting > 0) { ExitStep(dt); return; }
             if (gone) return;
             runTime += dt;
+            spawnGrace = Mathf.Max(0, spawnGrace - dt);
             UpdateLifts(dt);
             PowerInput(dt, inp);
             if (onElev != null) y += onElev.dy; // ride the lift
@@ -234,19 +235,25 @@ namespace Rivet.Sim
                 jumpBuf = 0;
                 if (dudCool <= 0) { events.Add(SimEvent.Dud); dudCool = 0.4f; }
             }
+            if (!CanJumpFree && jumpBuf > 0 && infuse <= 0)
+            {
+                // a Scamper on him: no jump of any kind (Matt); the press fizzles
+                jumpBuf = 0;
+                if (dudCool <= 0) { events.Add(SimEvent.Dud); dudCool = 0.4f; }
+            }
             jumpBuf -= dt;
             coyote = grounded ? 0.1f : coyote - dt;
             if (canJump && jumpBuf > 0 && coyote > 0)
             {
                 float lift = onElev != null ? Mathf.Min(0, onElev.dy / dt) : 0;
-                vy = Mathf.Min(vy, 0) - JumpV + lift * 0.6f; vx += nx * 120;
+                vy = Mathf.Min(vy, 0) - JUMP + lift * 0.6f; vx += nx * 120;
                 grounded = false; coyote = 0; jumpBuf = 0; jumping = true; onElev = null; power = 1.4f;
                 events.Add(SimEvent.Jump); glideArmed = true; gliding = false;
             }
             TryWallJump();
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
             {
-                usedDouble = true; jumpBuf = 0; vy = -JumpV * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
+                usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
                 events.Add(SimEvent.DoubleJump);
             }
             // magnetism: a magnet press (or, before Double Jump, a jump press) in mid-air energises the field
@@ -286,6 +293,7 @@ namespace Rivet.Sim
 
             vy = Mathf.Min(vy + G * dt, 1150);
             GlideAndSlide(dt, input, inp);
+            if (Stuck) vx = 0;   // pinned under three or more Scampers
             prevY = y;
             x += vx * dt; y += vy * dt;
             // chain levels have a roof truss Rivet can bonk on

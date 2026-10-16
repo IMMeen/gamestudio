@@ -65,7 +65,7 @@ namespace Rivet.Sim
         public List<VehicleItem> vehicles = new();
         public List<DebrisItem> debris = new();
         public List<Pt> fires = new();
-        public float tremorPeriod, tremorLength = 3, tremorPhase;
+        public float tremorPeriod, tremorLength = 3, tremorPhase, tremorFromX = -99999;
 
         // ---------------- level <-> document ----------------
         public static LevelDoc FromLevel(LevelDef L)
@@ -76,7 +76,7 @@ namespace Rivet.Sim
                 camMin = L.camMin == -40 ? null : L.camMin,
                 backdrop = L.backdrop ?? (L.vertical ? "tower" : "warehouse"),
                 requires = L.requires ?? "", noJump = L.noJump,
-                tremorPeriod = L.tremorPeriod, tremorLength = L.tremorLength, tremorPhase = L.tremorPhase,
+                tremorPeriod = L.tremorPeriod, tremorLength = L.tremorLength, tremorPhase = L.tremorPhase, tremorFromX = L.tremorFromX,
                 powers = L.fixedPowers ? new Powers { jump = L.powerJump, magnet = L.powerMagnet, @double = L.powerDouble,
                     wallJump = L.powerWallJump, glide = L.powerGlide, shield = L.powerShield, burst = L.powerBurst } : null,
             };
@@ -115,7 +115,7 @@ namespace Rivet.Sim
                 camMin = camMin ?? -40, backdrop = backdrop,
                 requires = string.IsNullOrEmpty(requires) ? null : requires,
                 noJump = powers != null ? !powers.jump : noJump,
-                tremorPeriod = tremorPeriod, tremorLength = tremorLength, tremorPhase = tremorPhase,
+                tremorPeriod = tremorPeriod, tremorLength = tremorLength, tremorPhase = tremorPhase, tremorFromX = tremorFromX,
             };
             if (powers != null)
             {
@@ -237,7 +237,7 @@ namespace Rivet.Sim
                 ["vehicles"] = L(vehicles, v => new Dictionary<string, object> { ["kind"] = v.kind, ["x"] = v.x, ["y"] = v.y, ["flip"] = v.flip }),
                 ["debris"] = L(debris, z => new Dictionary<string, object> { ["x0"] = z.x0, ["x1"] = z.x1, ["top"] = z.top }),
                 ["fires"] = L(fires, p => Pt(p)),
-                ["tremorPeriod"] = tremorPeriod, ["tremorLength"] = tremorLength, ["tremorPhase"] = tremorPhase,
+                ["tremorPeriod"] = tremorPeriod, ["tremorLength"] = tremorLength, ["tremorPhase"] = tremorPhase, ["tremorFromX"] = tremorFromX,
             };
         }
 
@@ -265,7 +265,7 @@ namespace Rivet.Sim
                 name = S(o, "name"), id = S(o, "id"), xMax = F(o, "xMax", 2000), vertical = B(o, "vertical"), roof = F(o, "roof", 30),
                 camMin = o.TryGetValue("camMin", out var cm) && cm is double cmv ? (float)cmv : null,
                 backdrop = S(o, "backdrop", "warehouse"), requires = S(o, "requires"), noJump = B(o, "noJump"),
-                tremorPeriod = F(o, "tremorPeriod"), tremorLength = F(o, "tremorLength", 3), tremorPhase = F(o, "tremorPhase"),
+                tremorPeriod = F(o, "tremorPeriod"), tremorLength = F(o, "tremorLength", 3), tremorPhase = F(o, "tremorPhase"), tremorFromX = F(o, "tremorFromX", -99999),
             };
             if (o.TryGetValue("powers", out var pw) && pw is Dictionary<string, object> pd)
                 d.powers = new Powers { jump = B(pd, "jump"), magnet = B(pd, "magnet"), @double = B(pd, "double"),

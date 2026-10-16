@@ -30,8 +30,8 @@ namespace Rivet.Sim
             7 => StairwellShaft(),
             8 => RustedStack(),
             9 => ChainTower(),
-            10 => BrokenStreets(),
-            11 => FallenOverpass(),
+            10 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in Act Two
+            11 => BrokenStreets(),
             12 => BurningBlocks(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
@@ -410,8 +410,9 @@ namespace Rivet.Sim
 
         static List<ScamperDef> Packs(params IEnumerable<ScamperDef>[] packs) { var l = new List<ScamperDef>(); foreach (var p in packs) l.AddRange(p); return l; }
 
-        // Level 11: the first street. Cars to climb, two cracks, a toxic pit, a lone Scamper, then packs of two and
-        // three; tremors shake debris off the ruins over the middle and over the bus.
+        // Level 12: the broken streets. Cars to climb, two cracks, a toxic pit, a lone Scamper under the signs, then
+        // packs of two and three; tremors (from the van roof on) shake debris off the ruins before the second crack
+        // and over the bus. Docs/Reviews/Level11_Flow_Review_v1.md fixes 1, 2, 4 and 5 (written when this was Level 11).
         static LevelDef BrokenStreets() => new LevelDef
         {
             name = "The Broken Streets",
@@ -426,16 +427,17 @@ namespace Rivet.Sim
             },
             toxic = new List<Vector3> { new(1900, 2080, Waste) },
             vehicles = new List<VehicleDef> { new("car", 560), new("van", 2700, flip: true), new("car", 5000), new("bus", 5480) },
-            scampers = Packs(Pack(1000, 1280, 1), Pack(2150, 2650, 2), Pack(4450, 4950, 3)),
-            debris = new List<DebrisDef> { new(3380, 4080), new(5500, 6450) },
-            tremorPeriod = 12, tremorLength = 3.2f, tremorPhase = 0.6f,
+            // the lone Scamper waits on screen under the signs; the pack of three sits 200 px past the checkpoint
+            scampers = Packs(Pack(400, 540, 1), Pack(2150, 2650, 2), Pack(4640, 4990, 3)),
+            // the first debris ends well before the 280 px crack, so it's never jumped under falling chunks
+            debris = new List<DebrisDef> { new(3500, 3900), new(5500, 6450) },
+            tremorPeriod = 12, tremorLength = 3.2f, tremorFromX = 3000,   // the first tremor hits as Rivet reaches the van roof
             signs = new List<Sign>
             {
                 new(150, 290, "PILED ON? F: STATIC BURST", false, "PILED ON? Y: STATIC BURST"),
-                new(150, 335, "LAND ON ONE TO FLATTEN IT"),
-                new(3440, 300, "TREMORS! WATCH ABOVE"),
+                new(1650, 300, "LAND ON ONE TO FLATTEN IT"),
+                new(3050, 100, "TREMORS! WATCH ABOVE"),
             },
-            // 20: two more than Level 12's chamber needs from here (Matt: always one or two spare)
             cells = Pts(300,410, 745,280, 930,330, 1380,340, 1700,410, 1990,370, 2350,410, 2560,410, 2720,300, 3150,160,
                         3600,410, 3850,410, 4240,330, 4560,410, 4700,410, 5185,270, 5700,140, 6100,140, 6650,410, 6750,410),
             checkpoints = Pts(60,460, 1520,460, 3420,460, 4440,460, 6560,460),
@@ -443,9 +445,11 @@ namespace Rivet.Sim
             fires = Pts(745,325, 2300,460, 3900,460, 5900,190, 6950,460),
         };
 
-        // Level 12: the fallen overpass. Its broken deck hangs over the street with the exit on top, out of reach.
-        // The street runs on under it, past Scamper packs and a toxic pit, up a rubble slope onto a rooftop where the
-        // Upgrade Chamber sells Glide. Then Rivet jumps off the roof edge and glides back over the street to the deck.
+        // Level 11, Act Two's first: the fallen overpass. Its broken deck hangs over the street with the exit on top,
+        // out of reach. The street runs on under it, past Scamper packs and a toxic pit, up a rubble slope onto a
+        // rooftop where the Upgrade Chamber sells Glide. Then Rivet jumps off the roof edge and glides back over the
+        // street to the deck. Being first, it introduces the Scampers (a lone one under the signs), Static Burst and
+        // the tremors (the first one hits as Rivet reaches the street under the deck).
         static LevelDef FallenOverpass() => new LevelDef
         {
             name = "The Fallen Overpass",
@@ -464,13 +468,16 @@ namespace Rivet.Sim
             },
             toxic = new List<Vector3> { new(2500, 2720, Waste), new(4760, 4940, Waste) },
             vehicles = new List<VehicleDef> { new("car", 600), new("van", 1700, flip: true), new("car", 2760, flip: true) },
-            scampers = Packs(Pack(1400, 1650, 2), Pack(3600, 4600, 3), Pack(4960, 5100, 1)),
+            scampers = Packs(Pack(380, 560, 1), Pack(1400, 1650, 2), Pack(3800, 4600, 3), Pack(4960, 5100, 1)),
             debris = new List<DebrisDef> { new(3600, 4600, 200), new(4960, 5600) },
-            tremorPeriod = 10, tremorLength = 3f, tremorPhase = 0.35f,
-            cubby = new Cubby { x0 = 6220, x1 = 6300, top = 92, floor = 160, grants = "glide", cost = 35 },
+            tremorPeriod = 10, tremorLength = 3f, tremorFromX = 3600,
+            // 18 orbs before the chamber (the deck's two come after Glide): two to spare (Matt: always one or two)
+            cubby = new Cubby { x0 = 6220, x1 = 6300, top = 92, floor = 160, grants = "glide", cost = 16 },
             signs = new List<Sign>
             {
-                new(150, 300, "THE OVERPASS IS DOWN."),
+                new(150, 290, "PILED ON? F: STATIC BURST", false, "PILED ON? Y: STATIC BURST"),
+                new(150, 335, "LAND ON ONE TO FLATTEN IT"),
+                new(3620, 300, "TREMORS! WATCH ABOVE"),
                 new(5720, -70, "UPGRADE CHAMBER ▶"),
                 new(5720, 10, "GLIDE: JUMP, THEN HOLD G", true, "GLIDE: JUMP, THEN HOLD RT"),
             },

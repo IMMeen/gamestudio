@@ -17,6 +17,7 @@ namespace Rivet.Sim
         public float tremorClock;
         public bool Tremor { get; private set; }
         public bool debrisOff;   // tests: walk the level without tremor debris
+        bool tremorsArmed;       // level.tremorFromX reached
         float debrisT;
         System.Random debrisRng;
 
@@ -34,11 +35,18 @@ namespace Rivet.Sim
         bool UpdateTremors(float dt)
         {
             if (level.tremorPeriod <= 0) return false;
-            tremorClock += dt;
+            if (!tremorsArmed)
+            {
+                if (x < level.tremorFromX) return false;
+                // the first tremor starts the moment Rivet gets there, then every tremorPeriod
+                tremorsArmed = true;
+                tremorClock = Frac(1 - level.tremorPhase) * level.tremorPeriod;
+            }
+            else tremorClock += dt;
             bool now = TremorAge < level.tremorLength;
             if (now != Tremor) { Tremor = now; events.Add(now ? SimEvent.TremorStart : SimEvent.TremorEnd); }
 
-            if (Tremor && !debrisOff && exiting <= 0 && !gone)
+            if (Tremor && !debrisOff && exiting <= 0 && !gone && spawnGrace <= 0)
             {
                 debrisT -= dt;
                 if (debrisT <= 0)

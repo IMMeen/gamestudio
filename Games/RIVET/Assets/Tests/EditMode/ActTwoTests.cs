@@ -46,10 +46,11 @@ namespace Rivet.Tests
         }
 
         public static string DeathLog = "";
-        static RivetSim RunLevel(int i, out int deaths, float seconds = 90)
+        static RivetSim RunLevel(int i, out int deaths, float seconds = 90, bool glide = true)
         {
             DeathLog = "";
             var sim = Level(i, Levels.Get(i).cubby?.cost ?? 0);
+            sim.canGlide &= glide;
             sim.debrisOff = true; sim.scampers.Clear();
             var runner = new Runner();
             for (int k = 0; k < seconds / Dt && !sim.gone && sim.exiting <= 0; k++)
@@ -64,9 +65,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level11_RunsThroughToTheExit()
+        public void Level12_RunsThroughToTheExit()
         {
-            var sim = RunLevel(10, out int deaths);
+            var sim = RunLevel(11, out int deaths, glide: false);   // laid out to be done without Glide
             Assert.IsTrue(sim.exiting > 0 || sim.gone, $"reached x={sim.x:0} y={sim.y:0}");
             Assert.AreEqual(0, deaths, "no falls on the way" + DeathLog);
         }
@@ -75,7 +76,7 @@ namespace Rivet.Tests
         public void Level13_RunsThroughToTheExit_WithGlide()
         {
             var sim = RunLevel(12, out int deaths);
-            Assert.IsTrue(sim.canGlide, "Glide carries over from Level 12");
+            Assert.IsTrue(sim.canGlide, "Glide carries over from Level 11");
             Assert.IsTrue(sim.exiting > 0 || sim.gone, $"reached x={sim.x:0} y={sim.y:0}");
             Assert.AreEqual(0, deaths, "no falls on the way" + DeathLog);
         }
@@ -90,24 +91,24 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level12_RunsToTheUpgradeChamber_AndGlideUnlocks()
+        public void Level11_RunsToTheUpgradeChamber_AndGlideUnlocks()
         {
-            var sim = RunLevel(11, out int deaths, 60);
+            var sim = RunLevel(10, out int deaths, 60);
             Assert.AreEqual(0, deaths, DeathLog);
             Assert.IsTrue(sim.canGlide, $"bought Glide (stopped at x={sim.x:0} y={sim.y:0})");
             Assert.IsTrue(sim.ExitLocked == false);
         }
 
         // From the roof, jump left off the top of the slope and glide back over the street to the overpass deck.
-        [TestCase(true, TestName = "Level 12: Glide reaches the overpass deck from the roof")]
-        [TestCase(false, TestName = "Level 12: without Glide the deck is out of reach")]
-        public void Level12_GlideBackToTheDeck(bool glide)
+        [TestCase(true, TestName = "Level 11: Glide reaches the overpass deck from the roof")]
+        [TestCase(false, TestName = "Level 11: without Glide the deck is out of reach")]
+        public void Level11_GlideBackToTheDeck(bool glide)
         {
             bool reached = false;
             // every take-off point from the roof down the slope, so no line without Glide gets there
             for (float x0 = 5900; x0 >= 5150 && !reached; x0 -= 50)
             {
-                var sim = Level(11, 40); sim.canGlide = glide; sim.debrisOff = true; sim.scampers.Clear();
+                var sim = Level(10, 40); sim.canGlide = glide; sim.debrisOff = true; sim.scampers.Clear();
                 Place(sim, x0, sim.FloorBelow(x0, 0));
                 bool jumped = false, doubled = false;
                 for (int k = 0; k < 8 / Dt; k++)
@@ -123,11 +124,11 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level12_DeckCantBeReachedFromTheStreet()
+        public void Level11_DeckCantBeReachedFromTheStreet()
         {
             for (float x0 = 3600; x0 <= 4180; x0 += 40)
             {
-                var sim = Level(11); sim.debrisOff = true; sim.scampers.Clear();
+                var sim = Level(10); sim.debrisOff = true; sim.scampers.Clear();
                 Place(sim, x0, 460);
                 bool jumped = false, doubled = false;
                 for (int k = 0; k < 3 / Dt; k++)
@@ -141,20 +142,20 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level12_ExitNeedsGlide_AndTheChamberSellsIt()
+        public void Level11_ExitNeedsGlide_AndTheChamberSellsIt()
         {
-            var def = Levels.Get(11);
+            var def = Levels.Get(10);
             Assert.AreEqual("glide", def.requires);
             Assert.AreEqual("glide", def.cubby.grants);
-            Assert.IsTrue(Level(11).ExitLocked);
-            Assert.IsFalse(Levels.GlideBefore(11));
-            Assert.IsTrue(Levels.GlideBefore(12));
+            Assert.IsTrue(Level(10).ExitLocked);
+            Assert.IsFalse(Levels.GlideBefore(10));
+            Assert.IsTrue(Levels.GlideBefore(11));
         }
 
         [Test]
-        public void Level12_JumpingAboutInTheChamberStaysInside()
+        public void Level11_JumpingAboutInTheChamberStaysInside()
         {
-            var sim = Level(11, 40); sim.debrisOff = true; sim.scampers.Clear(); sim.bayOpen = true; sim.canGlide = true;
+            var sim = Level(10, 40); sim.debrisOff = true; sim.scampers.Clear(); sim.bayOpen = true; sim.canGlide = true;
             Place(sim, 6260, 160);
             for (int k = 0; k < 6 / Dt; k++)
             {
@@ -185,14 +186,16 @@ namespace Rivet.Tests
             }
         }
 
-        // Matt: every level has one or two orbs to spare, so a missed one never blocks a purchase.
+        // Matt: every level has one or two orbs to spare, so a missed one never blocks a purchase. The Glide chamber
+        // is Act Two's first level, so it must be paid for from that level's own orbs.
         [Test]
         public void ActTwo_TheGlideChamberLeavesOrbsToSpare()
         {
-            int before = Levels.Get(10).cells.Count;
-            var l12 = Levels.Get(11);
-            foreach (var o in l12.cells) if (!(o.y < 200 && o.x > 3850 && o.x < 4650)) before++;   // the deck's orbs come after Glide
-            Assert.GreaterOrEqual(before - l12.cubby.cost, 2);
+            var l11 = Levels.Get(10);
+            int before = 0;
+            foreach (var o in l11.cells) if (!(o.y < 200 && o.x > 3850 && o.x < 4650)) before++;   // the deck's orbs come after Glide
+            int spare = before - l11.cubby.cost;
+            Assert.That(spare, Is.InRange(1, 2), "one or two to spare");
         }
 
         static bool Inside(Vector2[] p, Vector2 q)
@@ -231,7 +234,7 @@ namespace Rivet.Tests
                 foreach (int dir in new[] { 1, -1, 0 })
                     foreach (bool dbl in new[] { false, true })
                     {
-                        var sim = Level(i); sim.canGlide = sim.canGlide || i == 11 && target.y < 200 && target.x < 4700;
+                        var sim = Level(i); sim.canGlide = sim.canGlide || i == 10 && target.y < 200 && target.x < 4700;
                         sim.debrisOff = true; sim.scampers.Clear();
                         float x0 = target.x + dx, floor = sim.FloorBelow(x0, target.y - 40);
                         if (floor > 700) continue;
@@ -277,9 +280,9 @@ namespace Rivet.Tests
             }
             Assert.IsTrue(sensed);
             Assert.AreEqual(1, sim.Clinging);
-            Assert.AreEqual(0, sim.deaths, "one on the pile only weighs him down");
-            Assert.Less(sim.ScamperSpeedMul, 1f);
-            Assert.Less(sim.JumpV, RivetSim.JUMP);
+            Assert.AreEqual(0, sim.deaths);
+            Assert.IsFalse(sim.CanJumpFree, "one on him: no jumping");
+            Assert.AreEqual(1f, sim.ScamperSpeedMul, "but he still rolls at full speed");
         }
 
         [Test]
@@ -311,19 +314,66 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Scamper_ThreeOnThePileOverwhelmRivet()
+        public void Scamper_ThreeOnThePileLeaveRivetStuck()
         {
             var sim = ScamperYard(3);
             Place(sim, 250, 460);
-            bool overwhelmed = false;
-            for (int k = 0; k < 10 / Dt && sim.deaths == 0; k++)
+            for (int k = 0; k < 10 / Dt && sim.Clinging < 3; k++) sim.Step(Dt, new SimInput());
+            Assert.AreEqual(3, sim.Clinging);
+            Assert.IsTrue(sim.Stuck);
+            float x0 = sim.x;
+            for (int k = 0; k < 2 / Dt; k++) { if (k % 30 == 0) sim.PressJump(); sim.Step(Dt, new SimInput { move = 1, jumpHeld = true }); }
+            Assert.AreEqual(x0, sim.x, 0.5f, "he can't roll");
+            Assert.IsTrue(sim.grounded, "or jump");
+            Assert.AreEqual(0, sim.deaths, "stuck, not killed");
+        }
+
+        // Matt's rules: one on him, no jump but full speed; two, no jump and half speed.
+        [TestCase(1, 1f)]
+        [TestCase(2, 0.5f)]
+        public void Scamper_PileSlowsRolling(int n, float speed)
+        {
+            var sim = ScamperYard(n);
+            Place(sim, 250, 460);
+            for (int k = 0; k < 10 / Dt && sim.Clinging < n; k++) sim.Step(Dt, new SimInput());
+            Assert.AreEqual(n, sim.Clinging);
+            float top = 0;
+            for (int k = 0; k < 2.5f / Dt; k++)
             {
-                sim.events.Clear(); sim.Step(Dt, new SimInput());
-                overwhelmed |= sim.events.Contains(SimEvent.Overwhelmed);
+                if (k % 30 == 0) sim.PressJump();
+                sim.Step(Dt, new SimInput { move = 1, jumpHeld = true });
+                top = Mathf.Max(top, Mathf.Abs(sim.vx));
+                Assert.IsTrue(sim.grounded || sim.vy >= 0, "no jump gets him up");
             }
-            Assert.AreEqual(1, sim.deaths);
-            Assert.IsTrue(overwhelmed);
-            Assert.AreEqual(0, sim.Clinging, "the pile clears when he respawns");
+            Assert.That(top, Is.InRange(RivetSim.MAXV * speed * 0.9f, RivetSim.MAXV_HELD * speed + 5), "rolling speed");
+        }
+
+        // Review fix 1: after a respawn the Scampers don't notice him for a moment, and his burst is ready.
+        [Test]
+        public void Scamper_RespawnGrace_AndBurstReady()
+        {
+            var sim = Level(11);
+            sim.debrisOff = true;
+            sim.cp = sim.checkpoints[3]; sim.burstCool = 1.5f;
+            sim.Restart();
+            Assert.AreEqual(0, sim.burstCool);
+            for (int k = 0; k < (RivetSim.SCAMPER_GRACE - 0.1f) / Dt; k++)
+            {
+                sim.Step(Dt, new SimInput());
+                foreach (var s in sim.scampers) Assert.IsFalse(s.Alert, "nobody comes for him during the grace");
+            }
+            foreach (var s in sim.scampers)
+                if (s.def.x0 > 4500 && s.def.x0 < 5000) Assert.Greater(s.def.x0 - sim.cp.pos.x, 150f, "the pack of three stands back from the checkpoint");
+        }
+
+        [Test]
+        public void Tremor_FirstOneStartsWhereTheLevelSays()
+        {
+            var sim = Level(11); sim.scampers.Clear();
+            for (int k = 0; k < 10 / Dt; k++) { sim.Step(Dt, new SimInput()); Assert.IsFalse(sim.Tremor, "none before the van roof"); sim.x = 600; }
+            sim.x = sim.level.tremorFromX + 10; sim.y = 190;
+            sim.Step(Dt, new SimInput());
+            Assert.IsTrue(sim.Tremor, "one starts as he gets there");
         }
 
         [Test]
@@ -349,7 +399,7 @@ namespace Rivet.Tests
         [Test]
         public void Scamper_ShieldStopsTheGrab_AndBurstClearsThePile()
         {
-            var sim = ScamperYard(1); sim.canShield = true; sim.canBurst = true;
+            var sim = ScamperYard(1); sim.canShield = true; sim.canBurst = true; sim.spawnGrace = 0;
             Place(sim, 250, 460);
             bool blocked = false;
             for (int k = 0; k < 6 / Dt && !blocked && sim.Clinging == 0; k++)
@@ -370,7 +420,7 @@ namespace Rivet.Tests
         [Test]
         public void Scamper_FlungIntoACrack_IsGone()
         {
-            var sim = Level(10);
+            var sim = Level(11);
             var s = sim.scampers[0];
             s.state = RivetSim.ScamperState.Thrown; s.x = 1380; s.y = 440; s.vx = 0; s.vy = 0;
             for (int k = 0; k < 2 / Dt; k++) sim.Step(Dt, new SimInput());
@@ -394,7 +444,7 @@ namespace Rivet.Tests
         [Test]
         public void Tremor_DebrisFallsAroundRivet_AndKillsIfHeStandsUnderIt()
         {
-            var sim = Level(10); sim.scampers.Clear();
+            var sim = Level(11); sim.scampers.Clear();
             Place(sim, 3700, 460);
             int loose = 0;
             for (int k = 0; k < 14 / Dt && sim.deaths == 0; k++)
@@ -410,7 +460,7 @@ namespace Rivet.Tests
         [Test]
         public void Tremor_EachChunkHangsAsAWarningBeforeItFalls()
         {
-            var sim = Level(10); sim.scampers.Clear();
+            var sim = Level(11); sim.scampers.Clear();
             Place(sim, 3700, 460);
             for (int k = 0; k < 14 / Dt && sim.chunks.Count == 0; k++) { sim.Step(Dt, new SimInput()); sim.x = 3700; }
             var c = sim.chunks[0];
@@ -425,7 +475,7 @@ namespace Rivet.Tests
         {
             float Run()
             {
-                var sim = Level(10); sim.scampers.Clear(); Place(sim, 3500, 460);
+                var sim = Level(11); sim.scampers.Clear(); Place(sim, 3500, 460);
                 float sum = 0;
                 for (int k = 0; k < 14 / Dt; k++) { sim.Step(Dt, new SimInput { move = k % 400 < 200 ? 1 : -1 }); foreach (var c in sim.chunks) sum += c.x; }
                 return sum;

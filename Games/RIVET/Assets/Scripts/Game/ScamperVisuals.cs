@@ -182,10 +182,11 @@ namespace Rivet.Game
                         // the cling clip claws at a ball 0.17 u in front of it and 0.06 u above its feet: turned side-on
                         // to Rivet, the first one sprawls over his top, the next two grab his sides
                         int k = s.clingers.IndexOf(c);
-                        float side = k == 2 ? -1 : 1;   // which way it faces
+                        float side = k == 2 || (k > 2 && k % 2 == 1) ? -1 : 1;   // which way it faces
                         float px = s.x - side * (k == 0 ? 10 : 17), py = s.y + (k == 0 ? -16 : 6);
+                        if (k > 2) { var o = RivetSim.PileOffset(k); px = s.x + o.x - side * 10; py = s.y + o.y; }   // the rest heap up on top
                         v.root.localPosition = RivetSpace.ToWorld(px, py, k == 0 ? -0.1f : 0.02f * k);
-                        v.root.localRotation = Quaternion.Euler(0, 0, k == 0 ? -45 * side : 0) * Quaternion.Euler(0, -90 * side, 0);
+                        v.root.localRotation = Quaternion.Euler(0, 0, k == 0 || k > 2 ? -45 * side : 0) * Quaternion.Euler(0, -90 * side, 0);
                         v.yaw = -50 * side;
                     }
                     int want2 = c.state switch

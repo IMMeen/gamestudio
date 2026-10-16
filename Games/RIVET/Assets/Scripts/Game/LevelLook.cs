@@ -32,8 +32,8 @@ namespace Rivet.Game
             8 => new LevelLook { skyFromAbove = 0.8f, exposure = 1.0f },                                      // Rusted Stack
             9 => new LevelLook { skyFromAbove = 1.2f, exposure = 1.15f, temperature = 8 },                   // Chain Tower: near-daylight at the top
             // Act Two, The Devastation: smoky dusk, warmer and darker as the fires get closer
-            10 => new LevelLook { temperature = 14, saturation = -18, exposure = 1.5f, filter = new Color(1f, 0.93f, 0.86f) },  // Broken Streets
-            11 => new LevelLook { temperature = 18, saturation = -14, exposure = 1.5f, filter = new Color(1f, 0.9f, 0.82f) }, // Fallen Overpass
+            10 => new LevelLook { temperature = 14, saturation = -18, exposure = 1.5f, filter = new Color(1f, 0.93f, 0.86f) },  // Fallen Overpass
+            11 => new LevelLook { temperature = 18, saturation = -14, exposure = 1.5f, filter = new Color(1f, 0.9f, 0.82f) }, // Broken Streets
             12 => new LevelLook { temperature = 24, saturation = -8, exposure = 1.5f, filter = new Color(1f, 0.86f, 0.76f) },   // Burning Blocks
             _ => new LevelLook(),
         };
