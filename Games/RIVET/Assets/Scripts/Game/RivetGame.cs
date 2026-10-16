@@ -214,7 +214,7 @@ namespace Rivet.Game
         {
             if (def.fixedPowers || builtinIndex < 0) return Challenges.NewSim(def, wallet);
             var (magnet, dbl) = Levels.PowersBefore(builtinIndex);
-            return new RivetSim(def, wallet, magnet, dbl, Levels.GlideBefore(builtinIndex));
+            return new RivetSim(def, wallet, magnet, dbl, Levels.GlideBefore(builtinIndex)) { canBurst = def.powerBurst || Levels.BurstFrom(builtinIndex) };
         }
 
         void PlayCustomLevel(int k)
@@ -315,7 +315,7 @@ namespace Rivet.Game
             BuildRivet();
             // the test powers and their threats (sandbox)
             powerFx = def.powerWallJump || def.powerGlide || def.powerShield || def.powerBurst || def.zappers.Count + def.turrets.Count + def.bots.Count > 0
-                    || sim.canGlide || def.cubby?.grants == "glide"
+                    || sim.canGlide || sim.canBurst || def.cubby?.grants == "glide"
                 ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
             SetupCameraAndLights();
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights

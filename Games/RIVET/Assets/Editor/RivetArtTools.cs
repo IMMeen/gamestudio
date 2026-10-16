@@ -71,6 +71,10 @@ namespace Rivet.EditorTools
             ["City_Interior"] = new(new Color(0.015f, 0.014f, 0.013f), 0f, 0f),
             ["City_Glass"] = new(new Color(0.12f, 0.14f, 0.14f), 0f, 0.85f),
             ["City_Ember"] = new(new Color(0.6f, 0.18f, 0.04f), 0f, 0.2f, new Color(1f, 0.32f, 0.06f) * 2f),
+            // Corrupted Robot Scamper (Tools/Blender/build_corrupted_scamper.py): body is white under its baked albedo
+            // (assign Assets/Art/Textures/CorruptedRobot_Scamper_Albedo.png as _BaseMap); the eye is driven by the game
+            ["Scamper_Body"] = new(Color.white, 0.1f, 0.1f),
+            ["Scamper_Sensor"] = new(new Color(0.557f, 0.62f, 0.212f), 0f, 0.12f, new Color(0.557f, 0.62f, 0.212f) * 1.6f),
         };
 
         [MenuItem("RIVET/Remap Model Materials")]

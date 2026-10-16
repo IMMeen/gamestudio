@@ -29,10 +29,10 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-# Concept review first (2026-10-16): Matt signs off the look before it is rigged, animated and exported. While
+# Concept review first (2026-10-16; Matt approved concept v0.2 the same day, so EXPORT is now True). While
 # EXPORT is False the script builds the static, unrigged mesh only, keeps the baked texture outside Assets and writes
 # no FBX. Set it True after sign-off (then run anim_corrupted_scamper.py).
-EXPORT = False
+EXPORT = True
 HEIGHT = 0.50            # metres = Unity units (game px / 100), floor to the top of the head (antenna stub)
 
 root = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.getcwd()

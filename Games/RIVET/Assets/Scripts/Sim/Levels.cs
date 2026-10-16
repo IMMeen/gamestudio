@@ -50,6 +50,9 @@ namespace Rivet.Sim
             return (magnet, dbl);
         }
 
+        // Act Two: Rivet has his Static Burst from Level 11 on; it's how he frees himself from a pile of Scampers.
+        public static bool BurstFrom(int i) => i >= ActTwoStart;
+
         // Glide is bought in Act Two (the Level 12 Upgrade Chamber).
         public static bool GlideBefore(int i)
         {
@@ -428,7 +431,7 @@ namespace Rivet.Sim
             tremorPeriod = 12, tremorLength = 3.2f, tremorPhase = 0.6f,
             signs = new List<Sign>
             {
-                new(150, 290, "JUMP TO THROW SCAMPERS OFF"),
+                new(150, 290, "PILED ON? F: STATIC BURST", false, "PILED ON? Y: STATIC BURST"),
                 new(150, 335, "LAND ON ONE TO FLATTEN IT"),
                 new(3440, 300, "TREMORS! WATCH ABOVE"),
             },

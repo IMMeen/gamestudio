@@ -242,14 +242,12 @@ namespace Rivet.Sim
                 vy = Mathf.Min(vy, 0) - JumpV + lift * 0.6f; vx += nx * 120;
                 grounded = false; coyote = 0; jumpBuf = 0; jumping = true; onElev = null; power = 1.4f;
                 events.Add(SimEvent.Jump); glideArmed = true; gliding = false;
-                ShakeOffScamper();
             }
             TryWallJump();
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
             {
                 usedDouble = true; jumpBuf = 0; vy = -JumpV * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
                 events.Add(SimEvent.DoubleJump);
-                ShakeOffScamper();
             }
             // magnetism: a magnet press (or, before Double Jump, a jump press) in mid-air energises the field
             bool wantMag = magReq > 0 || (jumpBuf > 0 && !padJump && !canDouble);
@@ -312,7 +310,6 @@ namespace Rivet.Sim
                 if (!was && contactImpact > 350)
                 {
                     events.Add(contactImpact > 800 ? SimEvent.HardLand : SimEvent.Land);
-                    if (contactImpact > 800) ShakeOffScamper();
                     squash = Mathf.Min(1, contactImpact / 1100);
                 }
             }

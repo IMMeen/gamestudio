@@ -13,7 +13,7 @@ namespace Rivet.Tests
         static RivetSim Level(int i, int wallet = 0)
         {
             var (magnet, dbl) = Levels.PowersBefore(i);
-            return new RivetSim(Levels.Get(i), wallet, magnet, dbl, Levels.GlideBefore(i));
+            return new RivetSim(Levels.Get(i), wallet, magnet, dbl, Levels.GlideBefore(i)) { canBurst = Levels.BurstFrom(i) };
         }
 
         static void Place(RivetSim sim, float x, float floorY)
@@ -240,18 +240,31 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Scamper_AJumpThrowsTheTopOneOff()
+        public void Scamper_JumpingDoesntShakeThemOff_TheStaticBurstFlingsThePile()
         {
-            var sim = ScamperYard(2);
+            var sim = ScamperYard(2); sim.canBurst = true;
             Place(sim, 250, 460);
             for (int k = 0; k < 8 / Dt && sim.Clinging < 2 && sim.deaths == 0; k++) sim.Step(Dt, new SimInput());
             Assert.AreEqual(2, sim.Clinging);
             sim.PressJump(); sim.Step(Dt, new SimInput { jumpHeld = true });
-            Assert.AreEqual(1, sim.Clinging, "the jump flings one off");
             for (int k = 0; k < 0.3f / Dt; k++) sim.Step(Dt, new SimInput { jumpHeld = true });
             sim.PressJump(); sim.Step(Dt, new SimInput { jumpHeld = true });
-            Assert.AreEqual(0, sim.Clinging, "the double jump flings off the other");
+            Assert.AreEqual(2, sim.Clinging, "jumps don't shift them (Matt: only the Static Burst frees him)");
+            var pile = new List<RivetSim.Scamper>(sim.clingers);
+            sim.PressBurst(); sim.Step(Dt, new SimInput());
+            Assert.AreEqual(0, sim.Clinging, "the burst flings the whole pile");
+            foreach (var s in pile) Assert.AreEqual(RivetSim.ScamperState.Thrown, s.state);
+            Assert.Less(pile[0].vx * pile[1].vx, 0f, "flung both ways");
+            for (int k = 0; k < 3 / Dt && pile.Exists(s => s.state == RivetSim.ScamperState.Thrown); k++) sim.Step(Dt, new SimInput());
+            foreach (var s in pile) Assert.AreEqual(RivetSim.ScamperState.Down, s.state, "they land and stay down a while");
             Assert.AreEqual(0, sim.deaths);
+        }
+
+        [Test]
+        public void ActTwo_RivetHasStaticBurst()
+        {
+            for (int i = Levels.ActTwoStart; i < Levels.Count; i++) Assert.IsTrue(Level(i).canBurst, $"Level {i + 1}");
+            Assert.IsFalse(Levels.BurstFrom(Levels.ActTwoStart - 1), "not in Act 1");
         }
 
         [Test]

@@ -6,9 +6,9 @@ namespace Rivet.Sim
     // Corrupted Robots, the Scampers (Act Two). Small humanoid robots that run in packs and overwhelm by piling on.
     // Each keeps to its pack's strip of street. When it senses Rivet (an energy source, like the Loader does) it runs
     // at him and, once close, leaps. Any touch grabs on: a clinging Scamper rides on top of Rivet and weighs him down
-    // (slower rolling, lower jumps). A third one on the pile overwhelms him. Every jump (and double or wall jump) and
-    // every hard landing flings the top one off; landing on one from above knocks it flat and bounces Rivet up.
-    // Shield throws them off and stops them grabbing; a Static Burst throws them off and disables those in reach.
+    // (slower rolling, lower jumps). A third one on the pile overwhelms him. Jumping doesn't shake them: Rivet frees
+    // himself with his Static Burst (Matt, 2026-10-16), which flings the whole pile off, flailing, and disables any in
+    // reach. Landing on one from above knocks it flat and bounces Rivet up; Shield stops them grabbing.
     // Small enough for a single jump to clear (Matt's sizing rule for the smaller robots).
     public partial class RivetSim
     {
@@ -26,7 +26,7 @@ namespace Rivet.Sim
         {
             public ScamperDef def;
             public ScamperState state;
-            public float x, y, vx, vy, t, legT, leapCool, runDist, clock;
+            public float x, y, vx, vy, t, legT, leapCool, runDist, clock, downFor;
             public int dir, hits, burstSeen;
             public bool moving, pausing;
             public bool Active => state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap;
@@ -118,7 +118,7 @@ namespace Rivet.Sim
 
                     case ScamperState.Thrown:
                         s.t += dt;
-                        if (Fly(s, dt, keepToStrip: false)) { s.state = ScamperState.Down; s.t = SCAMPER_DOWN; }
+                        if (Fly(s, dt, keepToStrip: false)) { s.state = ScamperState.Down; s.t = s.downFor; }
                         break;
 
                     case ScamperState.Down:
@@ -208,34 +208,30 @@ namespace Rivet.Sim
             return false;
         }
 
-        void Throw(Scamper s, int dir)
+        // Off the pile (or bounced off the shield), flying until it lands, then down for downFor seconds.
+        void Throw(Scamper s, int dir, float speed = 240, float up = 330, float downFor = SCAMPER_DOWN)
         {
             clingers.Remove(s);
-            s.state = ScamperState.Thrown; s.t = 0; s.hits++;
-            s.vx = dir * 240; s.vy = -330;
+            s.state = ScamperState.Thrown; s.t = 0; s.hits++; s.downFor = downFor;
+            s.vx = dir * speed; s.vy = -up;
             s.y = Mathf.Min(s.y, y - R);
         }
 
-        // Every jump, double jump and wall jump flings the top Scamper off the pile.
-        void ShakeOffScamper()
-        {
-            if (clingers.Count == 0) return;
-            var top = clingers[^1];
-            Throw(top, clingers.Count == 2 ? -1 : clingers.Count == 3 ? 1 : (facingRight ? -1 : 1));
-            events.Add(SimEvent.ScamperShaken);
-        }
-
-        void ShakeOffAll()
-        {
-            for (int k = clingers.Count - 1; k >= 0; k--) Throw(clingers[k], k == 1 ? -1 : 1);
-        }
-
-        bool facingRight => vx >= 0;
-
-        // Static Burst: the pile is blown off and every Scamper in reach is disabled.
+        // Static Burst: the pile is flung off, the robots flailing through the air (each its own way, and down for
+        // the full disable once they land), and every other Scamper in reach is disabled.
         void BurstScampers(float reach)
         {
-            if (clingers.Count > 0) { ShakeOffAll(); events.Add(SimEvent.ScamperShaken); }
+            if (clingers.Count > 0)
+            {
+                for (int k = clingers.Count - 1; k >= 0; k--)
+                {
+                    var c = clingers[k];
+                    int dir = k == 1 ? -1 : 1;   // top one up and to the right, the shoulders either way
+                    c.burstSeen = burstNo;
+                    Throw(c, dir, k == 0 ? 170 : 330 + 40 * k, 470 + 50 * k, BOT_DOWN_TIME);
+                }
+                events.Add(SimEvent.ScamperShaken);
+            }
             foreach (var s in scampers)
             {
                 if (s.state == ScamperState.Gone || s.burstSeen == burstNo) continue;

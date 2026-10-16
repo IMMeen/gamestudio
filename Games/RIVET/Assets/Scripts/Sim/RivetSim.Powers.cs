@@ -122,7 +122,6 @@ namespace Rivet.Sim
             jumpBuf = 0; jumping = true; usedDouble = false; glideArmed = true; gliding = false;
             wallT = 0; wallLock = WALL_LOCK; power = 1.4f; squash = 0.3f;
             events.Add(SimEvent.WallJump);
-            ShakeOffScamper();
             return true;
         }
 
