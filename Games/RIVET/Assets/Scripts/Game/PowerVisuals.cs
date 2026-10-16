@@ -44,7 +44,7 @@ namespace Rivet.Game
         readonly List<Light> turretFlash = new();
         readonly List<Transform> boltPool = new();
         Material boltMat;
-        class BotView { public Transform t; public Material eye; public Light light; public bool drone, was; public ShockOutline shock; }
+        class BotView { public Transform t; public Material eye; public Light light; public bool drone, was; public int hits; public ShockOutline shock; }
         readonly List<BotView> bots = new();
 
         public static PowerVisuals Build(Transform parent, System.Func<RivetSim> sim, Transform rivet, LevelEffects fx)
@@ -196,6 +196,29 @@ namespace Rivet.Game
             if (fx) fx.Spray(at, 14, Static, 1f, 2.6f, 0);
         }
 
+        // The burst stays live while it shows, so enemies can be hit after the press (walking into it, or Rivet
+        // rolling up to them): give each new one an arc, from a spare slot or by swinging a free strike onto it.
+        void TargetNewHits(RivetSim s)
+        {
+            float justDown = RivetSim.BOT_DOWN_TIME - 0.1f;
+            for (int i = 0; i < s.bots.Count; i++) if (s.bots[i].downT > justDown) Target(i, -1, s);
+            for (int i = 0; i < s.loaders.Count; i++) if (s.loaders[i].downT > justDown) Target(-1, i, s);
+        }
+
+        void Target(int bot, int loader, RivetSim s)
+        {
+            Arc slot = null;
+            foreach (var a in arcs)
+            {
+                if (a.used && a.bot == bot && a.loader == loader) return;   // already has one
+                if (!a.used) slot ??= a;
+            }
+            if (slot == null) foreach (var a in arcs) if (a.bot < 0 && a.loader < 0) { slot = a; break; }
+            if (slot == null) return;
+            slot.used = true; slot.blink = false; slot.bot = bot; slot.loader = loader;
+            if (fx) fx.Spray(End(slot, Centre(), s), 8, ArcWhite, 0.6f, 2.2f, 0.3f);
+        }
+
         void Free(Arc a, float deg, float len)
         {
             var d = new Vector3(Mathf.Cos(deg * Mathf.Deg2Rad), Mathf.Sin(deg * Mathf.Deg2Rad), 0);
@@ -284,6 +307,7 @@ namespace Rivet.Game
             bool restrike = bursting && restrikeT <= 0;
             if (restrike) restrikeT = RestrikeEvery;
             var rc = Centre();
+            if (bursting) TargetNewHits(s);
             foreach (var a in arcs)
             {
                 if (restrike && a.used) a.blink = k > 0.45f && Random.value < 0.35f;
@@ -298,7 +322,10 @@ namespace Rivet.Game
                 Stroke(a.core, a.glow, start, end, a.jag);
                 var fFrom = pts[a.forkAt];
                 var fDir = Quaternion.Euler(0, 0, a.forkTurn) * d.normalized;
-                Stroke(a.fork, a.forkGlow, fFrom, fFrom + fDir * a.forkLen, a.forkJag);
+                // keep the fork's tip inside the reach, so nothing it touches is out of the burst's range
+                float fLen = a.forkLen, reach = (RivetSim.BURST_REACH + RivetSim.R) / 100f;
+                while (fLen > 0.02f && Vector3.Distance(fFrom + fDir * fLen, rc) > reach) fLen *= 0.85f;
+                Stroke(a.fork, a.forkGlow, fFrom, fFrom + fDir * fLen, a.forkJag);
 
                 float b = Mathf.Sqrt(fade) * a.flick * punch;
                 a.core.sharedMaterial.SetColor("_BaseColor", BoltCore * b);
@@ -363,7 +390,8 @@ namespace Rivet.Game
             {
                 var v = bots[i]; var b = s.bots[i];
                 bool down = b.Down;
-                if (down && !v.was) v.shock.Strike(v.t); else if (!down && v.was) v.shock.Stop();
+                if (b.hits != v.hits) v.shock.Strike(v.t); else if (!down && v.was) v.shock.Stop();   // a hit, or struck again while down
+                v.hits = b.hits;
                 v.was = down;
                 bool rigid = down && v.shock.Rigid, slumped = down && !rigid;
                 v.t.localPosition = RivetSpace.ToWorld(b.pos, 0);

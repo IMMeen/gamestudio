@@ -266,6 +266,55 @@ namespace Rivet.Tests
             Assert.IsFalse(sim.loaders[1].Alert);
         }
 
+        // Matt (2026-10-16): the burst looked like it struck enemies without harming them. It stays live as long as its
+        // arcs show, so anything that comes into reach during it is hit, and a disabled enemy it strikes is disabled afresh.
+        [Test]
+        public void StaticBurst_HitsAnEnemyThatComesIntoReachWhileItShows()
+        {
+            var sim = At(15900, 460);
+            var bot = sim.bots[0];   // the lone crawler; it patrols, so Rivet is placed against where it is
+            float reach = RivetSim.BURST_REACH + RivetSim.R + RivetSim.BOT_R;
+            sim.Step(Dt, new SimInput());
+            sim.x = bot.pos.x - reach - 20;
+            sim.PressBurst(); sim.Step(Dt, new SimInput());
+            Assert.IsFalse(bot.Down, "Out of reach at the press");
+            sim.x = bot.pos.x - reach + 20;   // a moment later they're in reach
+            sim.Step(Dt, new SimInput());
+            Assert.IsTrue(bot.Down, "Hit while the burst still shows");
+            Assert.AreEqual(1, bot.hits);
+            for (int i = 0; i < 0.4f / Dt; i++) sim.Step(Dt, new SimInput());
+            Assert.AreEqual(1, bot.hits, "One burst hits it once");
+        }
+
+        [Test]
+        public void StaticBurst_AfterItFadesDoesNothing()
+        {
+            var sim = At(15900, 460);
+            var bot = sim.bots[0];
+            float reach = RivetSim.BURST_REACH + RivetSim.R + RivetSim.BOT_R;
+            sim.Step(Dt, new SimInput());
+            sim.x = bot.pos.x - reach - 40;
+            sim.PressBurst();
+            for (int i = 0; i < (RivetSim.BURST_TIME + 0.05f) / Dt; i++) { sim.x = bot.pos.x - reach - 40; sim.Step(Dt, new SimInput()); }
+            Assert.IsFalse(bot.Down);
+            sim.x = bot.pos.x - 60;
+            sim.Step(Dt, new SimInput());
+            Assert.IsFalse(bot.Down, "Once the arcs are gone, so is the burst");
+        }
+
+        [Test]
+        public void StaticBurst_StrikingADisabledLoader_DisablesItAfresh()
+        {
+            var sim = At(18900, 460);
+            var l = sim.loaders[1];
+            sim.PressBurst(); sim.Step(Dt, new SimInput());
+            for (int i = 0; i < 2f / Dt; i++) sim.Step(Dt, new SimInput());
+            Assert.Less(l.downT, RivetSim.BOT_DOWN_TIME - 1.5f);
+            sim.x = l.x - 100; sim.PressBurst(); sim.Step(Dt, new SimInput());
+            Assert.AreEqual(2, l.hits);
+            Assert.Greater(l.downT, RivetSim.BOT_DOWN_TIME - 0.1f, "The second strike restarts its 5 s");
+        }
+
         // Matt: the Loader is the big one, so it takes a double jump to get over (the smaller robots will take one).
         [TestCase(false, TestName = "Loader: a single jump can't clear it")]
         [TestCase(true, TestName = "Loader: a double jump clears it")]

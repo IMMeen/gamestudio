@@ -28,7 +28,7 @@ namespace Rivet.Game
             public List<Material> sensors = new();
             public Light light;
             public float yaw, glow, slump;
-            public ShockOutline shock; public bool was;
+            public ShockOutline shock; public bool was; public int hits;
         }
         readonly List<View> views = new();
         LoaderArt art;
@@ -141,7 +141,8 @@ namespace Rivet.Game
 
                 // hit by a burst: it locks rigid mid-pose in a crackle of lightning, its optic overloaded, then slumps
                 // dark and sparks for a couple of seconds (ShockOutline)
-                if (l.Down && !v.was) v.shock.Strike(v.root); else if (!l.Down && v.was) v.shock.Stop();
+                if (l.hits != v.hits) v.shock.Strike(v.root); else if (!l.Down && v.was) v.shock.Stop();   // a hit, or struck again while down
+                v.hits = l.hits;
                 v.was = l.Down;
                 bool rigid = l.Down && v.shock.Rigid;
                 if (rigid)

@@ -14,8 +14,10 @@ namespace Rivet.Sim
         public const float GLIDE_TIME = 3f, GLIDE_FALL = 70;
         // Shield: hold for a forcefield lasting up to SHIELD_TIME, then SHIELD_COOL before it can come on again
         public const float SHIELD_TIME = 2f, SHIELD_COOL = 1f;
-        // Static Burst: a ring of static that disables enemies within 3 ft (0.914 m = 91 px) of Rivet's shell
-        public const float BURST_REACH = 91, BURST_COOL = 1.5f, BOT_DOWN_TIME = 5f, BOT_R = 14, BOLT_R = 5;
+        // Static Burst: lightning that disables enemies within 3 ft (0.914 m = 91 px) of Rivet's shell. It stays live
+        // for BURST_TIME (as long as the arcs show), so an enemy that moves into reach during it is hit too, and a
+        // disabled one it strikes again is disabled afresh.
+        public const float BURST_REACH = 91, BURST_TIME = 0.35f, BURST_COOL = 1.5f, BOT_DOWN_TIME = 5f, BOT_R = 14, BOLT_R = 5;
 
         public bool canWallJump, canGlide, canShield, canBurst;
 
@@ -32,8 +34,9 @@ namespace Rivet.Sim
         public float shieldT, shieldCool, burstCool, burstT;
         public bool ShieldOn => shieldT > 0;
         bool shieldWasHeld, shieldNeedsRelease, burstReq;
+        int burstNo;   // which burst is live, so each one hits an enemy at most once
 
-        public class Bot { public BotDef def; public float u, dir = 1, downT; public Vector2 pos; public bool Down => downT > 0; }
+        public class Bot { public BotDef def; public float u, dir = 1, downT; public Vector2 pos; public int hits, burstSeen; public bool Down => downT > 0; }
         public class Bolt { public Vector2 pos; public float vx, life; }
         public readonly List<Bot> bots = new();
         public readonly List<Bolt> bolts = new();
@@ -86,14 +89,24 @@ namespace Rivet.Sim
                 burstReq = false;
                 if (burstCool <= 0 && exiting <= 0)
                 {
-                    burstCool = BURST_COOL; burstT = 0.35f; events.Add(SimEvent.Burst);
-                    float reach = BURST_REACH + R;
-                    foreach (var b in bots)
-                        if (!b.Down && Vector2.Distance(b.pos, new Vector2(x, y)) < reach + BOT_R) { b.downT = BOT_DOWN_TIME; events.Add(SimEvent.BotDown); }
-                    BurstLoaders(reach);
-                    bolts.RemoveAll(o => Vector2.Distance(o.pos, new Vector2(x, y)) < reach);
+                    burstCool = BURST_COOL; burstT = BURST_TIME; burstNo++; events.Add(SimEvent.Burst);
                 }
             }
+            if (burstT > 0) BurstHits();
+        }
+
+        // Every step the burst is live: disable whatever is in reach of Rivet now (once per burst each, even if
+        // already disabled) and clear bolts.
+        void BurstHits()
+        {
+            float reach = BURST_REACH + R;
+            foreach (var b in bots)
+                if (b.burstSeen != burstNo && Vector2.Distance(b.pos, new Vector2(x, y)) < reach + BOT_R)
+                {
+                    b.burstSeen = burstNo; b.downT = BOT_DOWN_TIME; b.hits++; events.Add(SimEvent.BotDown);
+                }
+            BurstLoaders(reach);
+            bolts.RemoveAll(o => Vector2.Distance(o.pos, new Vector2(x, y)) < reach);
         }
 
         // Wall jump, tried before the double jump so a press against a wall always pushes off it.

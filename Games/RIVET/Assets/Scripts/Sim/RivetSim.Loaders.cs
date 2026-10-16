@@ -25,6 +25,7 @@ namespace Rivet.Sim
             public LoaderState state;
             public float x, t, legT, downT, senseCool, walkDist, idleClock;
             public int dir, target = -2, idles;   // target: -1 Rivet, 0.. an orb, -2 none
+            public int hits, burstSeen;           // times a Static Burst has struck it; the burst that last did
             public bool struck, moving;
             public bool Down => downT > 0;
             public bool Alert => !Down && (state == LoaderState.Sense || state == LoaderState.Converge || state == LoaderState.Attack);
@@ -81,11 +82,15 @@ namespace Rivet.Sim
             return !o.got && !o.smashed && Mathf.Abs(o.pos.x - l.x) < LOADER_LOSE;
         }
 
-        // Static Burst: disables any loader whose body is within reach of Rivet.
+        // Static Burst: disables any loader whose body is within reach of Rivet (once per burst, even if already down).
         void BurstLoaders(float reach)
         {
             foreach (var l in loaders)
-                if (!l.Down && DistToBody(l) < reach) { l.downT = BOT_DOWN_TIME; l.state = LoaderState.Wander; l.target = -2; l.t = 0; events.Add(SimEvent.LoaderDown); }
+                if (l.burstSeen != burstNo && DistToBody(l) < reach)
+                {
+                    l.burstSeen = burstNo; l.downT = BOT_DOWN_TIME; l.state = LoaderState.Wander; l.target = -2; l.t = 0; l.hits++;
+                    events.Add(SimEvent.LoaderDown);
+                }
         }
 
         float DistToBody(Loader l)
