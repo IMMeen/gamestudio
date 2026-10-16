@@ -322,7 +322,7 @@ namespace Rivet.Game
             // Corrupted Robots (sandbox section 9); after SurfaceMatte, since they keep per-robot sensor materials
             loaderFx = def.loaders.Count > 0 ? LoaderVisuals.Build(levelRoot.transform, () => sim, fx) : null;
             // Act Two: the ruined city (wrecks, ruins, fires, tremor debris) and the Scampers
-            cityFx = city ? CityVisuals.Build(def, levelRoot.transform, () => sim, fx) : null;
+            cityFx = city ? CityVisuals.Build(def, levelRoot.transform, () => sim, fx, StreetMat()) : null;
             scamperFx = def.scampers.Count > 0 ? ScamperVisuals.Build(levelRoot.transform, () => sim, fx) : null;
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);

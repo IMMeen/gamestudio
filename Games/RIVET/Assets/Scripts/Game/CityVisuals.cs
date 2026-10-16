@@ -22,7 +22,7 @@ namespace Rivet.Game
         readonly Dictionary<RivetSim.Chunk, (Transform t, Transform shadow)> chunkViews = new();
         readonly List<RivetSim.Chunk> seen = new();
 
-        public static CityVisuals Build(LevelDef def, Transform parent, System.Func<RivetSim> sim, LevelEffects fx)
+        public static CityVisuals Build(LevelDef def, Transform parent, System.Func<RivetSim> sim, LevelEffects fx, Material ground = null)
         {
             var go = new GameObject("City");
             go.transform.SetParent(parent, false);
@@ -31,6 +31,7 @@ namespace Rivet.Game
             v.kit = new PropKit(Resources.Load<GameObject>(KitPath));
             v.MakeMaterials();
             v.Vehicles(def);
+            v.Ground(def, ground);
             v.Ruins(def);
             v.Fires(def);
             v.Light(def);
@@ -73,6 +74,20 @@ namespace Rivet.Game
             }
         }
 
+        // ---------------- the street running back behind the play strip ----------------
+        // The terrain is only 1.6 u deep, so the ruins behind it had nothing under them (Matt: decoration floating in
+        // midair). Each street block carries on back to z 5.6, so ruins stand on ground and cracks and pits run back too.
+        void Ground(LevelDef def, Material mat)
+        {
+            if (!mat) mat = ruinMat;
+            int n = 0;
+            foreach (var poly in def.polys)
+            {
+                var go = LevelBuilder.Extrude($"Back Street {n++}", poly, mat, transform, 3f);
+                go.transform.localPosition = new Vector3(0, -0.004f, LevelBuilder.Depth * 0.5f + LevelBuilder.Depth * 1.5f - 0.01f);
+            }
+        }
+
         // ---------------- skeletal ruins behind the street ----------------
         void Ruins(LevelDef def)
         {
@@ -82,10 +97,15 @@ namespace Rivet.Game
             {
                 string p = pieces[rng.Next(pieces.Length)];
                 float z = p == "Street_Lamp" || p == "Ruin_Column" ? 1.2f + (float)rng.NextDouble() * 0.4f : 1.9f + (float)rng.NextDouble() * 1.6f;
-                float baseY = LevelDressing.TopBelow(def, x + 150, 300);
-                if (baseY > 700) baseY = 460;   // over a crack: stand on the far side's level, the ruins are behind it anyway
-                var at = RivetSpace.ToWorld(x, baseY + 6, z);
-                var go = kit.Spawn(p, transform, at, new Vector3(rng.NextDouble() < 0.5 ? 1 : -1, 1, 1));
+                bool flip = rng.NextDouble() < 0.5;
+                float w = p.StartsWith("Ruin_Facade") ? 410 : 60, x0 = flip ? x - w : x, x1 = flip ? x : x + w;
+                // only on level street: the whole footprint must stand on the same ground, never over a crack or pit
+                float baseY = LevelDressing.TopBelow(def, x0, 300);
+                bool flat = baseY < 700;
+                for (float sx = x0; sx <= x1 && flat; sx += 40) flat = Mathf.Abs(LevelDressing.TopBelow(def, sx, 300) - baseY) < 3;
+                if (!flat) continue;
+                var at = RivetSpace.ToWorld(x, baseY + 2, z);
+                var go = kit.Spawn(p, transform, at, new Vector3(flip ? -1 : 1, 1, 1));
                 if (!go) go = RuinStandIn(x, baseY, z, rng);
                 foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
             }

@@ -166,6 +166,49 @@ namespace Rivet.Tests
             Assert.Less(sim.x, 6300f);
         }
 
+        // Matt found an orb inside a wrecked van in Level 11: no orb may sit inside terrain or a vehicle.
+        [Test]
+        public void ActTwo_NoOrbIsInsideTerrainOrAVehicle()
+        {
+            for (int i = Levels.ActTwoStart; i < Levels.Count; i++)
+            {
+                var def = Levels.Get(i);
+                var solids = new List<Vector2[]>(def.polys);
+                foreach (var v in def.vehicles) solids.Add(v.Points);
+                foreach (var o in def.cells)
+                    foreach (var poly in solids)
+                    {
+                        Assert.IsFalse(Inside(poly, o), $"Level {i + 1}: orb {o} is inside a solid");
+                        for (int k = 0; k < poly.Length; k++)
+                            Assert.Greater(DistToSeg(o, poly[k], poly[(k + 1) % poly.Length]), 12f, $"Level {i + 1}: orb {o} is buried in an edge");
+                    }
+            }
+        }
+
+        // Matt: every level has one or two orbs to spare, so a missed one never blocks a purchase.
+        [Test]
+        public void ActTwo_TheGlideChamberLeavesOrbsToSpare()
+        {
+            int before = Levels.Get(10).cells.Count;
+            var l12 = Levels.Get(11);
+            foreach (var o in l12.cells) if (!(o.y < 200 && o.x > 3850 && o.x < 4650)) before++;   // the deck's orbs come after Glide
+            Assert.GreaterOrEqual(before - l12.cubby.cost, 2);
+        }
+
+        static bool Inside(Vector2[] p, Vector2 q)
+        {
+            bool c = false;
+            for (int i = 0, j = p.Length - 1; i < p.Length; j = i++)
+                if ((p[i].y > q.y) != (p[j].y > q.y) && q.x < (p[j].x - p[i].x) * (q.y - p[i].y) / (p[j].y - p[i].y) + p[i].x) c = !c;
+            return c;
+        }
+
+        static float DistToSeg(Vector2 q, Vector2 a, Vector2 b)
+        {
+            var d = b - a; float t = Mathf.Clamp01(Vector2.Dot(q - a, d) / Mathf.Max(1e-4f, d.sqrMagnitude));
+            return Vector2.Distance(q, a + d * t);
+        }
+
         [Test]
         public void ActTwo_EveryOrbCanBeCollected()
         {
