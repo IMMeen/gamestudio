@@ -13,8 +13,8 @@ Writes:
 Design (Matt): "small humanoid robots who travel in packs and overwhelm enemies by piling atop them". A scrappy little
 0.50 m Corrupted Robot, small enough for Rivet to clear with a single jump: hunched torso, a big head with one
 oversized cracked sensor eye glowing sickly olive (material Scamper_Sensor, the Loader optic's colours), long grabbing
-arms ending in three-fingered claws that hang to its shins, short digitigrade legs on toe claws, corroded grey-brown
-plating with rust, a torn chest panel spilling wires and a snapped antenna. Built for the silhouette: at gameplay
+arms ending in three-fingered claws that hang to its shins, short digitigrade legs on toe claws, corroded
+plating (concept v0.2: oxide red rusted through, small worn grey spots), a torn chest panel spilling wires and a snapped antenna. Built for the silhouette: at gameplay
 distance it is ~50 px tall, so the read is "big eye, hunch, long arms".
 
 Faces the camera along Blender -Y, up +Z, feet on z = 0, centred on x. One skinned mesh, rigidly weighted. Objects:
@@ -68,19 +68,24 @@ def material(name, hexcol, metallic=0.1, rough=0.85, emit=None, strength=0.0):
 
 
 # palette: the concept sheet's family swatches; the Scamper's plating is a dirty grey-brown (service grey gone brown)
-PLATE = material("Scamper_Plate", "766D61", 0.15, 0.8)
+PLATE = material("Scamper_Plate", "7A2E1C", 0.15, 0.85)      # v0.2: oxide red, rusted through (not the Loader's grey)
 FRAME = material("Scamper_Frame", "2C2F33", 0.3, 0.75)
-STEEL = material("Scamper_Steel", "767B81", 0.3, 0.7)
+STEEL = material("Scamper_Steel", "54575C", 0.3, 0.75)
 RUBBER = material("Scamper_Rubber", "1B1B1D", 0.0, 0.9)
 CAVITY = material("Scamper_Cavity", "120F0D", 0.0, 0.95)
-HAZ_Y = material("Scamper_HazardYellow", "C9952F", 0.1, 0.8)
+HAZ_Y = material("Scamper_HazardYellow", "8F6A2A", 0.1, 0.85)   # a dull ochre scrap, not hazard yellow
 HAZ_K = material("Scamper_HazardBlack", "1A1816", 0.0, 0.85)
 COPPER = material("Scamper_Copper", "C76B38", 0.3, 0.6)
 WIRE_R = material("Scamper_WireRed", "8E3A2A", 0.0, 0.8)
 WIRE_K = material("Scamper_WireBlack", "1C1C1E", 0.0, 0.8)
 SENSOR = material("Scamper_Sensor", "8E9E36", 0.0, 0.5, emit="8E9E36", strength=2.5)
 
-RUSTABLE = {PLATE: 0.9, FRAME: 0.6, STEEL: 0.65, RUBBER: 0.0, HAZ_Y: 0.8, HAZ_K: 0.7}
+RUSTABLE = {PLATE: 0.45, FRAME: 0.75, STEEL: 0.9, RUBBER: 0.0, HAZ_Y: 0.9, HAZ_K: 0.8}
+# Concept v0.2 (Matt: "focus more on the rusty red and less on the grey"): the plating IS the rust. Its noise patches are
+# small worn spots of bare grey metal instead of rust, it is mottled with brick-rust bloom, and every crevice goes a
+# dark rust-brown. Frame, steel and the scrap plate keep ordinary rust patches.
+WORN_HEX, BRICK_HEX, CREVICE_HEX = "6D6A66", "9C4A2C", "3B1A0E"
+WORN = {PLATE}
 RUST_HEX, RUST_DEEP_HEX, RUST_BLOOM_HEX, GRIME_HEX = "8A3A17", "4A1C0B", "B4582A", "2A1D15"
 TEX = 1024
 NK = 2.6                 # noise scale factor vs the Loader: the Scamper is ~1/3 its size, so rust patches shrink with it
@@ -516,6 +521,10 @@ def rust_shader(m, amount):
     bloom = ramp(noise_tex(obj, 28.0 * NK, 3.0), 0.52, 0.62)
     rust_col = mixc(bloom, (*srgb(RUST_HEX), 1), (*srgb(RUST_BLOOM_HEX), 1))
     rust_col = mixc(deep_m, rust_col, (*srgb(RUST_DEEP_HEX), 1))
+    if m in WORN:   # patches are worn bare metal, and the red base is mottled with brick rust
+        rust_col = mixc(deep_m, (*srgb(WORN_HEX), 1), (*srgb("57534F"), 1))
+        mott = ramp(noise_tex(obj, 9.0 * NK, 4.0), 0.42, 0.68)
+        base = mixc(mott, base, (*srgb(BRICK_HEX), 1))
     vor = N.new("ShaderNodeTexVoronoi")
     vor.inputs["Scale"].default_value = 90.0 * NK
     L.new(obj, vor.inputs["Vector"])
@@ -531,7 +540,7 @@ def rust_shader(m, amount):
     ao.samples = 16
     ao.inputs["Distance"].default_value = 0.03
     dark = math_("MULTIPLY", ramp(ao.outputs["AO"], 0.85, 0.35), 0.55 * max(0.4, amount))
-    col = mixc(dark, col, (*srgb("15100C"), 1))
+    col = mixc(dark, col, (*srgb(CREVICE_HEX), 1))
     L.new(col, bsdf.inputs["Base Color"])
 
 

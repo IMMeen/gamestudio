@@ -1,4 +1,4 @@
-﻿param([string]$Src, [string]$Out = "C:\Users\RedGhost\RIVET\Art\Concept\Scamper_Concept_v0.1.png", [string]$Version = "0.1")
+﻿param([string]$Src, [string]$Out = "C:\Users\RedGhost\RIVET\Art\Concept\Scamper_Concept_v0.2.png", [string]$Version = "0.2")
 # Composes the Scamper concept sheet (for Matt's sign-off, before rigging) from the views made by
 # render_corrupted_scamper.py (same look as compose_corrupted_loader.ps1).
 Add-Type -AssemblyName System.Drawing
@@ -42,7 +42,8 @@ Text $g "Scamper  ·  concept for review v$Version  (blockout, not rigged)" (Fon
 Text $g ("Small scrap humanoids that travel in packs and overwhelm by piling on top of their target. 0.50 u tall, so Rivet " +
     "clears one with a single jump. Silhouette in three reads: one oversized cracked sensor eye in a big low head, a hunched " +
     "torso with a hump, and long arms whose three-fingered claws hang to its shins, over short digitigrade legs on toe claws. " +
-    "Corroded grey-brown plating, rust, a torn chest panel spilling wires, a snapped antenna.") (Font "Segoe UI" 19) $GREY 58 192 800
+    "v0.2 colour: rusted red right through (oxide red mottled with brick rust, dark rust-brown in the crevices), grey only in " +
+    "small worn spots and the dark frame and joints: no Loader yellow-and-grey. Torn chest panel spilling wires, snapped antenna.") (Font "Segoe UI" 19) $GREY 58 192 800
 
 Img $g "q34" 40 330 820 930 @(260, 250, 580, 700)
 Text $g "HERO VIEW  ·  3/4 front" (Font "Segoe UI" 19 "Bold") $GREY 40 1268 820 "Center"
@@ -63,9 +64,9 @@ Text $g "Scamper 0.50 u tall (50 game px), 0.29 u wide: well under Rivet's singl
 Text $g "DESIGN NOTES" (Font "Segoe UI" 18 "Bold") $ORANGE 1910 66
 $specs = @(
     @("Height", "0.50 u  (50 game px)"), @("Width", "0.29 u  ·  depth 0.25 u"),
-    @("Eye", "one sensor, ~0.06 u across"), @("", "  sickly olive, flares on sense"),
+    @("Eye", "one sensor, ~0.06 u across"), @("", "  olive, kept: pops on the red"),
     @("Hands", "2 hooked claws + thumb"), @("", "  hang to the shins: grabbers"),
-    @("Legs", "short, digitigrade, toe claws"), @("Plating", "grey-brown, rusted, wires"),
+    @("Legs", "short, digitigrade, toe claws"), @("Plating", "oxide red, rusted through"),
     @("Triangles", "~14,700 (blockout)"), @("Next", "rig + 5 clips after sign-off")
 )
 $yy = 100
@@ -75,8 +76,9 @@ foreach ($s in $specs) {
     $yy += 27
 }
 Text $g "PALETTE" (Font "Segoe UI" 18 "Bold") $ORANGE 1910 390
-$pal = @(@("766D61", "Scamper plate"), @("2C2F33", "Frame"), @("8A3A17", "Rust"), @("4A1C0B", "Deep rust"),
-         @("C76B38", "Copper wiring"), @("C9952F", "Hazard (scrap)"), @("8E9E36", "Eye idle"), @("C9DA55", "Eye sensing"))
+$pal = @(@("7A2E1C", "Oxide red plate"), @("9C4A2C", "Brick rust"), @("3B1A0E", "Crevice rust"), @("6D6A66", "Worn metal spots"),
+         @("2C2F33", "Frame / joints"), @("54575C", "Claws (gunmetal)"), @("8F6A2A", "Ochre scrap"), @("C76B38", "Copper wiring"),
+         @("8E9E36", "Eye idle"), @("C9DA55", "Eye sensing"))
 for ($k = 0; $k -lt $pal.Count; $k++) {
     $x = 1910 + ($k % 2) * 225; $y = 426 + [math]::Floor($k / 2) * 46
     $g.FillRectangle((New-Object System.Drawing.SolidBrush((C $pal[$k][0]))), $x, $y, 34, 34)
@@ -84,10 +86,10 @@ for ($k = 0; $k -lt $pal.Count; $k++) {
     Text $g $pal[$k][1] (Font "Segoe UI" 16 "Bold") $WHITE ($x + 44) ($y - 1)
     Text $g ("#" + $pal[$k][0]) (Font "Consolas" 12) $DIM ($x + 44) ($y + 18)
 }
-Text $g "DETAIL  ·  sensor eye" (Font "Segoe UI" 18 "Bold") $ORANGE 1910 620
-$g.FillRectangle((New-Object System.Drawing.SolidBrush((C "1E2126"))), 1910, 654, 440, 400)
-Img $g "face" 1910 654 440 400
-$g.DrawRectangle((New-Object System.Drawing.Pen((C "454B54"), 1)), 1910, 654, 440, 400)
+Text $g "DETAIL  ·  sensor eye" (Font "Segoe UI" 18 "Bold") $ORANGE 1910 668
+$g.FillRectangle((New-Object System.Drawing.SolidBrush((C "1E2126"))), 1910, 700, 440, 356)
+Img $g "face" 1910 700 440 356
+$g.DrawRectangle((New-Object System.Drawing.Pen((C "454B54"), 1)), 1910, 700, 440, 356)
 Text $g "GAMEPLAY SIZE  ·  50 px, as on a 720p screen" (Font "Segoe UI" 18 "Bold") $ORANGE 1910 1074
 $g.FillRectangle((New-Object System.Drawing.SolidBrush((C "1A1C20"))), 1910, 1108, 440, 200)
 # actual-size thumbnails: the scale shot scaled so the Scamper is 50 px tall (0.50 u = 684 px in the 1300 px, 0.95 u wide ortho render)

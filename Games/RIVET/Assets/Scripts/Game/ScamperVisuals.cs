@@ -7,13 +7,14 @@ namespace Rivet.Game
 {
     // How the Scampers look. Until Matt signs off the concept (Art/Concept/Scamper_Concept_v0.1.png) and the rigged
     // model is made, each is a block figure built to the concept: 0.5 u tall, hunched, one big sensor eye in the
-    // Loader's olive, long arms with claws, short legs, rusty grey-brown. Posed procedurally from the sim's state:
+    // Loader's olive, long arms with claws, short legs, rusty red. Posed procedurally from the sim's state:
     // scuttling (legs and arms swing with distance run), the twitch when it senses Rivet, the leap, curled and
     // clawing on the pile, and flat on its back when knocked down. Reads the sim; never changes it.
     public class ScamperVisuals : MonoBehaviour
     {
         static readonly Color Idle = new(0.557f, 0.62f, 0.212f), Sensing = new(0.788f, 0.855f, 0.333f);   // the Loader's optic
-        static readonly Color Plate = new(0.46f, 0.43f, 0.38f), Frame = new(0.17f, 0.17f, 0.2f), RustC = new(0.55f, 0.24f, 0.09f);
+        // rusty red over all (Matt, 2026-10-16: grey read too close to the Heavy Loader), dark frame, deep rust accents
+        static readonly Color Plate = new(0.52f, 0.17f, 0.08f), Frame = new(0.15f, 0.12f, 0.11f), RustC = new(0.3f, 0.11f, 0.05f);
 
         System.Func<RivetSim> sim;
         LevelEffects fx;
