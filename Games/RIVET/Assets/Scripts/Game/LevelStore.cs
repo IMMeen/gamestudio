@@ -24,7 +24,7 @@ namespace Rivet.Game
                 if (MiniJson.Parse(File.ReadAllText(path)) is not Dictionary<string, object> root) return;
                 if (root.TryGetValue("edits", out var e) && e is Dictionary<string, object> ed)
                     foreach (var kv in ed)
-                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc && i >= 0 && i < Levels.Count)
+                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc && i >= 0 && i <= SandboxSlot)
                             edits[i] = LevelDoc.FromObject(doc);
                 if (root.TryGetValue("custom", out var c) && c is List<object> cl)
                     foreach (var doc in cl) if (doc is Dictionary<string, object> dd) Custom.Add(LevelDoc.FromObject(dd));
@@ -48,13 +48,17 @@ namespace Rivet.Game
             catch (Exception ex) { Debug.LogWarning($"RIVET: couldn't save levels: {ex.Message}"); }
         }
 
+        // Built-in slots 0-9 are Act 1's levels; slot 10 is the Sandbox.
+        public static int SandboxSlot => Levels.Count;
+        public static LevelDef Original(int i) => i == SandboxSlot ? Sandbox.Level() : Levels.Get(i);
+
         public bool IsEdited(int i) => edits.ContainsKey(i);
 
         // The level to play for built-in slot i: the saved edit if there is one, otherwise the original.
-        public LevelDef LevelFor(int i) => edits.TryGetValue(i, out var d) ? d.ToLevel() : Levels.Get(i);
+        public LevelDef LevelFor(int i) => edits.TryGetValue(i, out var d) ? d.ToLevel() : Original(i);
 
         // A working copy of a built-in level's document (the edit if there is one).
-        public LevelDoc DocFor(int i) => edits.TryGetValue(i, out var d) ? d.Clone() : LevelDoc.FromLevel(Levels.Get(i));
+        public LevelDoc DocFor(int i) => edits.TryGetValue(i, out var d) ? d.Clone() : LevelDoc.FromLevel(Original(i));
 
         public void SetEdit(int i, LevelDoc d) { edits[i] = d.Clone(); Save(); }
         public void ResetEdit(int i) { if (edits.Remove(i)) Save(); }

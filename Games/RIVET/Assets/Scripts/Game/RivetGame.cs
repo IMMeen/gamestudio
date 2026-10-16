@@ -264,7 +264,7 @@ namespace Rivet.Game
         void PlaySandbox()
         {
             mode = Mode.Sandbox; challengeIndex = -1; levelIndex = -1;
-            var def = Sandbox.Level();
+            var def = store != null ? store.LevelFor(LevelStore.SandboxSlot) : Sandbox.Level();   // the editor can change it too
             BuildWorld(def, Challenges.NewSim(def), "Sandbox");
             levelLabel = "SANDBOX";
             Play();

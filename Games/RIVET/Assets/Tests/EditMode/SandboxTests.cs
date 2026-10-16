@@ -200,13 +200,13 @@ namespace Rivet.Tests
             Assert.AreEqual(1, sim.deaths);
         }
 
-        // ---- 9 Corrupted Robots: the Heavy Loaders (section x 18450-22000; the first one starts at x 19000) ----
+        // ---- 9 Corrupted Robots: the Heavy Loaders (section x 18450-22000; loaders[1] starts at x 19000; loaders[0] is the quick-test one by the start) ----
 
         [Test]
         public void Loader_SensesRivet_ConvergesAndTheSmashKills()
         {
             var sim = At(18720, 460);
-            var l = sim.loaders[0];
+            var l = sim.loaders[1];
             bool sensed = false; var lastState = l.state; float lastT = 0;
             Run(sim, 12, s =>
             {
@@ -223,7 +223,7 @@ namespace Rivet.Tests
         public void Loader_WindUpGivesRivetTimeToEscape()
         {
             var sim = At(18720, 460);
-            var l = sim.loaders[0];
+            var l = sim.loaders[1];
             bool fled = false; float rolled = 0;
             Run(sim, 14, s =>
             {
@@ -238,7 +238,7 @@ namespace Rivet.Tests
         public void Loader_SmashesAnOrbItSenses()
         {
             var sim = At(18530, 460);          // Rivet sits at the checkpoint, out of its range
-            sim.loaders[0].x = 19250;          // close enough to sense the orb at x 19500
+            sim.loaders[1].x = 19250;          // close enough to sense the orb at x 19500
             int orb = sim.orbs.FindIndex(o => Mathf.Approximately(o.pos.x, 19500));
             Run(sim, 20, _ => new SimInput(), s => s.orbs[orb].smashed, "smashing the orb");
             Assert.AreEqual(0, sim.deaths);
@@ -251,7 +251,7 @@ namespace Rivet.Tests
         public void Shield_BlocksTheSmash()
         {
             var sim = At(18720, 460);
-            var l = sim.loaders[0];
+            var l = sim.loaders[1];
             Run(sim, 14, s => new SimInput { shieldHeld = l.state == RivetSim.LoaderState.Attack && l.t > 0.6f },
                 s => s.deaths > 0 || l.struck, "shielding the smash");
             Assert.AreEqual(0, sim.deaths);
@@ -262,8 +262,8 @@ namespace Rivet.Tests
         {
             var sim = At(18900, 460);
             sim.PressBurst(); sim.Step(Dt, new SimInput());
-            Assert.IsTrue(sim.loaders[0].Down);
-            Assert.IsFalse(sim.loaders[0].Alert);
+            Assert.IsTrue(sim.loaders[1].Down);
+            Assert.IsFalse(sim.loaders[1].Alert);
         }
 
         // Matt: the Loader is the big one, so it takes a double jump to get over (the smaller robots will take one).
@@ -272,7 +272,7 @@ namespace Rivet.Tests
         public void Loader_NeedsADoubleJumpToGetOver(bool dbl)
         {
             var sim = At(18600, 460);
-            var l = sim.loaders[0]; l.downT = 100;   // parked (disabled), so it just stands there as an obstacle
+            var l = sim.loaders[1]; l.downT = 100;   // parked (disabled), so it just stands there as an obstacle
             bool jumped = false, doubled = false;
             for (int i = 0; i < 4 / Dt; i++)
             {
@@ -291,6 +291,32 @@ namespace Rivet.Tests
             // apex rise of a full single jump: v^2 / 2g on Rivet's centre
             float rise = RivetSim.JUMP * RivetSim.JUMP / (2 * RivetSim.G);
             Assert.Greater(RivetSim.LOADER_H, rise, "a single jump lifts Rivet's underside less than the Loader's height");
+        }
+
+        [Test]
+        public void QuickTestLoader_StandsOnTheFlatNearTheStart()
+        {
+            var sim = At(60, 460);
+            var l = sim.loaders[0];
+            Assert.Less(l.x, 2500, "near the start of the level");
+            Assert.AreEqual(460, l.def.y);
+        }
+
+        // The editor can open the Sandbox: its document must carry the test powers and every threat through a save.
+        [Test]
+        public void SandboxSurvivesTheEditorRoundTrip()
+        {
+            var orig = Sandbox.Level();
+            var back = LevelDoc.FromJson(LevelDoc.FromLevel(orig).ToJson()).ToLevel();
+            Assert.AreEqual(orig.loaders.Count, back.loaders.Count);
+            Assert.AreEqual(orig.bots.Count, back.bots.Count);
+            Assert.AreEqual(orig.turrets.Count, back.turrets.Count);
+            Assert.AreEqual(orig.zappers.Count, back.zappers.Count);
+            Assert.AreEqual(orig.roof, back.roof);
+            Assert.AreEqual(orig.id, back.id);
+            Assert.IsTrue(back.fixedPowers && back.powerWallJump && back.powerGlide && back.powerShield && back.powerBurst);
+            Assert.AreEqual(orig.loaders[1].x1, back.loaders[1].x1);
+            Assert.AreEqual(orig.zappers[1].phase, back.zappers[1].phase, 1e-4f);
         }
     }
 }

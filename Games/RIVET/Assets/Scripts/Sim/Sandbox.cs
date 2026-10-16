@@ -7,7 +7,7 @@ namespace Rivet.Sim
     // at its start and a sign naming the power and its controls. Rivet starts with every power. Played from the title
     // menu's Sandbox button; it never touches the story wallet or progress.
     //
-    //   1 Roll          x     0-2300   ramps, a ramp-launched pit, a hill
+    //   1 Roll          x     0-2300   ramps, a ramp-launched pit, a hill, then a Heavy Loader on the flat (quick test)
     //   2 Jump          x  2300-4700   crate steps, pits, a raised block, a long gap, catwalk stairs
     //   3 Magnetism     x  4700-6650   chains over acid: evenly spaced, a rest pillar, then wider and shorter
     //   4 Double Jump   x  6650-8900   a tall step, a 400 px gap, a high ledge across a void
@@ -124,7 +124,7 @@ namespace Rivet.Sim
             },
             cells = new List<Vector2>
             {
-                new(350, 400), new(720, 380), new(1220, 330), new(1750, 330),
+                new(350, 400), new(720, 380), new(1220, 330), new(1750, 330), new(2270, 420),
                 new(2590, 340), new(2960, 380), new(3400, 300), new(3620, 250), new(3850, 320), new(4460, 90),
                 new(5050, 250), new(5390, 250), new(5880, 240), new(6230, 230),
                 new(7200, 200), new(7500, 200), new(7800, 250), new(8030, 150), new(8250, 90),
@@ -142,6 +142,7 @@ namespace Rivet.Sim
             exit = new Vector2(21850, 460),
             loaders = new List<LoaderDef>
             {
+                new(2050, 460, 2030, 2300, 1),                        // 1: one near the start, on the flat after the hill, for a quick test
                 new(19000, 460, 18850, 19750, 1),                     // easy: one Loader, wandering towards two orbs
                 new(20200, 460, 20150, 20690, 1, 0.3f),               // hard: a pair either side of the pallet orb
                 new(21300, 460, 20810, 21350, -1, 0.6f),

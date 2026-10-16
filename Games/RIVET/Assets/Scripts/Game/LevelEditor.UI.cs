@@ -161,7 +161,7 @@ namespace Rivet.Game
         {
             Clear(toolbarRow);
             SmallButton(toolbarRow, "< Exit", () => { Leave(); host.EditorExit(); }, 70);
-            var name = RivetUI.Label(toolbarRow, $"{(IsCustom ? "Custom" : "L" + (builtin + 1))}: {(string.IsNullOrEmpty(doc.name) ? "Untitled" : doc.name)}", 13, Amber, FontStyles.Normal, 26);
+            var name = RivetUI.Label(toolbarRow, $"{(IsCustom ? "Custom" : builtin == LevelStore.SandboxSlot ? "Sandbox" : "L" + (builtin + 1))}: {(string.IsNullOrEmpty(doc.name) ? "Untitled" : doc.name)}", 13, Amber, FontStyles.Normal, 26);
             name.GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 200; ((RectTransform)name.transform).sizeDelta = new Vector2(200, 26);
             name.alignment = TextAlignmentOptions.MidlineLeft;
             SmallButton(toolbarRow, "Undo", Undo, 60);
@@ -219,13 +219,17 @@ namespace Rivet.Game
             Cycle("Background", new[] { ("warehouse", "Warehouse"), ("vats", "Warehouse + tanks"), ("tower", "Stacked floors (shaft)") }, doc.backdrop, v => doc.backdrop = v);
             if (!doc.vertical) { Field("Camera ceiling (Y)"); Input(inspector, (doc.camMin ?? -40).ToString("0"), 24, onEnd: s => NumSet(s, v => doc.camMin = v == -40 ? null : v), numeric: true); }
             Cycle("Exit locked until Rivet has", new[] { ("", "Nothing (always open)"), ("jump", "Jump"), ("magnet", "Magnetism"), ("double", "Double jump") }, doc.requires ?? "", v => doc.requires = v);
-            if (IsCustom)
+            if (IsCustom || doc.powers != null)
             {
                 RivetUI.Label(inspector, "Rivet starts with", 12, Dim, FontStyles.Normal, 18).alignment = TextAlignmentOptions.BottomLeft;
                 doc.powers ??= new LevelDoc.Powers { jump = !doc.noJump };
                 Toggle("Jump", doc.powers.jump, v => doc.powers.jump = v);
                 Toggle("Magnetism", doc.powers.magnet, v => doc.powers.magnet = v);
                 Toggle("Double jump", doc.powers.@double, v => doc.powers.@double = v);
+                Toggle("Wall jump", doc.powers.wallJump, v => doc.powers.wallJump = v);
+                Toggle("Glide", doc.powers.glide, v => doc.powers.glide = v);
+                Toggle("Shield", doc.powers.shield, v => doc.powers.shield = v);
+                Toggle("Static burst", doc.powers.burst, v => doc.powers.burst = v);
             }
             RivetUI.Label(inspector, "Pick a tool on the left to add things, or click anything in the level to edit it.", 11, Dim, FontStyles.Normal, 44);
         }
@@ -311,7 +315,7 @@ namespace Rivet.Game
             if (!store.IsEdited(builtin)) { Status("This level has no edits."); return; }
             PushUndo();
             store.ResetEdit(builtin);
-            doc = LevelDoc.FromLevel(Levels.Get(builtin)); sel = default;
+            doc = LevelDoc.FromLevel(LevelStore.Original(builtin)); sel = default;
             Rebuild(); RefreshAll();
             Status("Level reset to its original layout. Undo brings your edits back.");
         }
@@ -370,7 +374,7 @@ namespace Rivet.Game
             pickers.SetActive(true); Clear(pickerContent);
             RivetUI.Label(pickerContent, "EDIT", 40, Amber, FontStyles.Bold, 48).characterSpacing = 10;
             RivetUI.Label(pickerContent, "Choose a level to edit, or build a new one", 13, Dim, FontStyles.Normal, 20);
-            var grid = Grid(pickerContent, 5, 132, 44, 100);
+            var grid = Grid(pickerContent, 5, 132, 44, 148);
             UnityEngine.UI.Button first = null;
             for (int i = 0; i < Levels.Count; i++)
             {
@@ -378,6 +382,8 @@ namespace Rivet.Game
                 var b = RivetUI.MakeButton(grid, $"<size=14>Level {i + 1}{(store.IsEdited(i) ? " • edited" : "")}</size>\n<size=10>{Levels.Get(i).name}</size>", 12, 44, () => Enter(idx, -1));
                 first ??= b;
             }
+            int sb = LevelStore.SandboxSlot;
+            RivetUI.MakeButton(grid, $"<size=14>Sandbox{(store.IsEdited(sb) ? " • edited" : "")}</size>\n<size=10>Every power, every threat</size>", 12, 44, () => Enter(sb, -1));
             if (store.Custom.Count > 0)
             {
                 RivetUI.Label(pickerContent, "YOUR LEVELS", 11, Dim, FontStyles.Normal, 18);

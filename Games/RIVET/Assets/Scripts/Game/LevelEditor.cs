@@ -28,7 +28,7 @@ namespace Rivet.Game
     public partial class LevelEditor : MonoBehaviour
     {
         // ---------------- the element types (prototype ED_TYPES) ----------------
-        public enum Shape { Rect, Ramp, Span, W, Lift, Chain, Beam, Exit, Bay, Sign, Poly, Pt }
+        public enum Shape { Rect, Ramp, Span, W, Lift, Chain, Beam, Exit, Bay, Sign, Poly, Pt, Thing }   // Thing: the sandbox's threats
         public enum PropKind { Bool, Num, Text, Select }
         public class Prop
         {
@@ -72,9 +72,19 @@ namespace Rivet.Game
             new("exit", "Exit", "Flow", C(90,255,150), Shape.Exit, "E", "Click to move the exit field.", floor: true),
             new("bay", "Charging bay", "Flow", C(150,230,255), Shape.Bay, "H", "Click to place the charging bay (one per level).",
                 props: new[] { new Prop("grants", "Grants", PropKind.Select, Skills), new Prop("cost", "Cost (orbs)", PropKind.Num) }),
+            new("loader", "Heavy Loader", "Threats", C(235,185,60), Shape.Thing, "R", "Click a floor to place a Heavy Loader (Corrupted Robot). Set the strip it wanders in the panel; keep it on flat floor.", floor: true,
+                props: new[] { new Prop("x0", "Wanders from (X)", PropKind.Num), new Prop("x1", "Wanders to (X)", PropKind.Num),
+                    new Prop("dir", "Starts facing", PropKind.Select, new (object, string)[] { (1, "Right"), (-1, "Left") }), new Prop("phase", "Timing offset (0-1)", PropKind.Num) }),
+            new("bot", "Patrol bot", "Threats", C(255,95,80), Shape.Thing, "U", "Click to place a crawler on the floor. Set where it patrols to; the same X with a different Y makes a hovering drone.", floor: true,
+                props: new[] { new Prop("x1", "Patrols to (X)", PropKind.Num), new Prop("y1", "Patrols to (Y)", PropKind.Num), new Prop("speed", "Speed (px/s)", PropKind.Num), new Prop("phase", "Timing offset (0-1)", PropKind.Num) }),
+            new("zapper", "Zapper", "Threats", C(150,210,255), Shape.Thing, "Z", "Click to place a zapper arc from the floor up. Period 0 keeps it always on.",
+                props: new[] { new Prop("yTop", "Top (Y)", PropKind.Num), new Prop("period", "Cycle (seconds, 0 = always on)", PropKind.Num), new Prop("onFrac", "Fraction of the cycle on (0-1)", PropKind.Num), new Prop("phase", "Timing offset (0-1)", PropKind.Num) }),
+            new("turret", "Turret", "Threats", C(255,140,90), Shape.Thing, "Y", "Click to mount a turret on a wall. It fires bolts the way it faces.",
+                props: new[] { new Prop("dir", "Fires", PropKind.Select, new (object, string)[] { (-1, "Left"), (1, "Right") }), new Prop("interval", "Seconds between shots", PropKind.Num),
+                    new Prop("speed", "Bolt speed (px/s)", PropKind.Num), new Prop("range", "Range (px)", PropKind.Num), new Prop("phase", "Timing offset (0-1)", PropKind.Num) }),
             new("terrain", "Shaped terrain", null, C(150,150,150), Shape.Poly, null, null),
         };
-        static readonly string[] PickOrder = { "terrain", "ground", "beam", "pit", "acid", "ramp", "crate", "lift", "gantry", "chain", "bay", "exit", "checkpoint", "barrel", "lamp", "sign", "orb" };
+        static readonly string[] PickOrder = { "terrain", "ground", "beam", "pit", "acid", "ramp", "crate", "lift", "gantry", "chain", "bay", "exit", "checkpoint", "barrel", "lamp", "sign", "zapper", "turret", "bot", "loader", "orb" };
         static readonly string[] DragTools = { "ground", "crate", "ramp", "pit", "acid" };
         public static ToolType T(string id) => Array.Find(Types, t => t.id == id);
 
@@ -120,7 +130,8 @@ namespace Rivet.Game
             doc = custom >= 0 ? store.Custom[custom].Clone() : store.DocFor(builtin);
             Active = true;
             sel = default; hover = default; drag = null; panStart = null; placeA = null; undo.Clear();
-            if (!keepCam) { camX = -100; camY = doc.vertical ? 40 : (doc.camMin ?? -40); }
+            // a very high camera ceiling (the Sandbox's shafts) would open the view on empty roof, so start level with the floor
+            if (!keepCam) { camX = -100; camY = doc.vertical ? 40 : doc.camMin is float cm && cm < -200 ? -40 : (doc.camMin ?? -40); }
             HidePickers();
             ui.SetActive(true);
             Rebuild();
@@ -170,6 +181,7 @@ namespace Rivet.Game
             "ground" => doc.ground, "ramp" => doc.ramps, "pit" => doc.pits, "acid" => doc.toxic, "gantry" => doc.catwalks,
             "lift" => doc.elevators, "chain" => doc.chains, "crate" => doc.crates, "barrel" => doc.barrels, "sign" => doc.signs,
             "orb" => doc.cells, "lamp" => doc.lamps, "beam" => doc.skylights, "checkpoint" => doc.checkpoints, "terrain" => doc.polys,
+            "loader" => doc.loaders, "bot" => doc.bots, "zapper" => doc.zappers, "turret" => doc.turrets,
             _ => null,
         };
 
@@ -196,6 +208,15 @@ namespace Rivet.Game
                 case Shape.Exit: { var p = (LevelDoc.Pt)o; return new Rect(p.x - 12, p.y - 132, 96, 134); }
                 case Shape.Bay: { var b = (LevelDoc.Bay)o; return new Rect(b.x0, b.top, b.x1 - b.x0, b.floor - b.top); }
                 case Shape.Sign: { var s = (LevelDoc.SignItem)o; return new Rect(s.x - 4, s.y - 15, (s.text?.Length ?? 0) * 13 + 8, 30); }
+                case Shape.Thing:
+                    switch (o)
+                    {
+                        case LevelDoc.LoaderItem l: return new Rect(l.x - RivetSim.LOADER_HW, l.y - 145, RivetSim.LOADER_HW * 2, 145);
+                        case LevelDoc.BotItem b: return Rect.MinMaxRect(Mathf.Min(b.x0, b.x1) - 16, Mathf.Min(b.y0, b.y1) - 16, Mathf.Max(b.x0, b.x1) + 16, Mathf.Max(b.y0, b.y1) + 16);
+                        case LevelDoc.ZapperItem z: return new Rect(z.x - 12, z.yTop, 24, Mathf.Max(20, z.yBottom - z.yTop));
+                        case LevelDoc.TurretItem tu: return new Rect(tu.x - 16, tu.y - 16, 32, 32);
+                    }
+                    return default;
                 case Shape.Poly:
                 {
                     float a = 1e9f, b = 1e9f, c = -1e9f, e = -1e9f;
@@ -232,6 +253,15 @@ namespace Rivet.Game
                 case Shape.Ramp: { var r = (LevelDoc.RampItem)o; r.x += dx; r.y += dy; break; }
                 case Shape.W: { var g = (LevelDoc.Gantry)o; g.x += dx; g.y += dy; break; }
                 case Shape.Sign: { var s = (LevelDoc.SignItem)o; s.x += dx; s.y += dy; break; }
+                case Shape.Thing:
+                    switch (o)
+                    {
+                        case LevelDoc.LoaderItem l: l.x += dx; l.x0 += dx; l.x1 += dx; l.y += dy; break;
+                        case LevelDoc.BotItem b: b.x0 += dx; b.x1 += dx; b.y0 += dy; b.y1 += dy; break;
+                        case LevelDoc.ZapperItem z: z.x += dx; z.yTop += dy; z.yBottom += dy; break;
+                        case LevelDoc.TurretItem tu: tu.x += dx; tu.y += dy; break;
+                    }
+                    break;
                 default: { var p = (LevelDoc.Pt)o; p.x += dx; p.y += dy; break; }
             }
         }
@@ -323,6 +353,10 @@ namespace Rivet.Game
                 case "lift": o = new LevelDoc.LiftItem { x = Snap(wx - 60), w = 120, y0 = Y, y1 = Y + 200, T = 5 }; break;
                 case "chain": o = new LevelDoc.ChainItem { x = X, ay = Y, len = 250 }; break;
                 case "beam": o = new LevelDoc.Beam { x = Snap(wx - 55) }; break;
+                case "loader": { float fl = OnFloor(X, wy); o = new LevelDoc.LoaderItem { x = X, y = fl, x0 = X - 200, x1 = X + 200 }; break; }
+                case "bot": { float by = OnFloor(X, wy) - RivetSim.BOT_R; o = new LevelDoc.BotItem { x0 = X, y0 = by, x1 = X + 300, y1 = by }; break; }
+                case "zapper": { float fl = OnFloor(X, wy); o = new LevelDoc.ZapperItem { x = X, yTop = Mathf.Min(Y, fl - 120), yBottom = fl }; break; }
+                case "turret": o = new LevelDoc.TurretItem { x = X, y = Y }; break;
                 case "start":
                     doc.checkpoints[0] = new LevelDoc.Pt { x = X, y = OnFloor(X, wy) };
                     sel = new Sel { t = "checkpoint", o = doc.checkpoints[0] }; return;
@@ -613,6 +647,8 @@ namespace Rivet.Game
                     RectLines(b, col);
                     if (isSel) { RectLines(new Rect(b.x - 2, b.y - 2, b.width + 4, b.height + 4), col); Handles(t, b, col); }
                     if (o is LevelDoc.ChainItem c) Line(c.x, c.ay, c.x, c.ay + c.len, col);
+                    if (o is LevelDoc.LoaderItem ld) { Line(ld.x0, ld.y - 4, ld.x1, ld.y - 4, col); Line(ld.x0, ld.y - 14, ld.x0, ld.y + 6, col); Line(ld.x1, ld.y - 14, ld.x1, ld.y + 6, col); }
+                    if (o is LevelDoc.BotItem bt) Line(bt.x0, bt.y0, bt.x1, bt.y1, col);
                 }
             }
             // player start marker
