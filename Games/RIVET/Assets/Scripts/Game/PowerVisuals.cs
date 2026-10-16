@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 namespace Rivet.Game
 {
     // How the test powers and their threats look (sandbox level): Rivet's shield bubble, glide ring and static-burst
-    // ring, plus zappers, turrets and their bolts, and patrol bots. Built with a level that has any of them, removed
+    // lightning, plus zappers, turrets and their bolts, and patrol bots. Built with a level that has any of them, removed
     // with it; reads the sim each frame and never changes it.
     public class PowerVisuals : MonoBehaviour
     {
@@ -18,7 +18,26 @@ namespace Rivet.Game
         LevelEffects fx;
 
         Transform shield; Material shieldMat; float shieldFlash;
-        LineRenderer glideRing, burstRing; float burstAge = 99; Vector3 burstAt;
+        LineRenderer glideRing;
+
+        // Static Burst: forked lightning arcs that strike out to the 3 ft reach, a flash of light at Rivet and at each
+        // arc's tip, and a glow round him. An arc goes to every enemy the burst disabled, one strikes out the way he
+        // faces, and a couple more fork off elsewhere so the burst still reads as all round him.
+        const float BurstTime = 0.35f, RestrikeEvery = 1 / 30f;
+        const int ArcSlots = 6, ArcPoints = 17, ForkPoints = 9;   // 2^n + 1 points, for midpoint displacement
+        static readonly Color BoltCore = new(2.6f, 3f, 3.6f), BoltGlow = new(0.35f, 0.65f, 1.6f);
+        class Arc
+        {
+            public LineRenderer core, glow, fork, forkGlow; public Light tip;
+            public Vector3 dir; public float len; public int bot = -1, loader = -1; public bool used, blink;
+            // the current stroke's shape, kept between re-strikes so it follows Rivet as he moves
+            public readonly float[] jag = new float[ArcPoints], forkJag = new float[ForkPoints];
+            public int forkAt; public float forkTurn, forkLen, flick = 1;
+        }
+        readonly Arc[] arcs = new Arc[ArcSlots];
+        readonly Vector3[] pts = new Vector3[ArcPoints];
+        Light burstLight; Transform burstGlow; Material burstGlowMat;
+        float burstAge = 99, restrikeT, facing = 1;
 
         class ZapperView { public ZapperDef def; public LineRenderer arc; public Light light; public bool was; }
         readonly List<ZapperView> zappers = new();
@@ -66,6 +85,18 @@ namespace Rivet.Game
             return lr;
         }
 
+        // A lightning stroke: the soft dot is sampled down its middle column only, so the line is soft across its
+        // width but doesn't fade towards its ends.
+        LineRenderer Bolt(string name, int points, float width)
+        {
+            var lr = Line(name, points, width, Color.white);
+            lr.textureMode = LineTextureMode.Stretch;
+            lr.sharedMaterial.SetTextureScale("_BaseMap", new Vector2(0, 1));
+            lr.sharedMaterial.SetTextureOffset("_BaseMap", new Vector2(0.5f, 0));
+            lr.numCapVertices = 2;
+            return lr;
+        }
+
         static Light PointLight(Transform parent, Vector3 pos, Color c, float range, float intensity)
         {
             var l = new GameObject("Light").AddComponent<Light>();
@@ -85,8 +116,22 @@ namespace Rivet.Game
             shield.gameObject.SetActive(false);
             glideRing = Line("Glide Ring", 33, 0.02f, GlideBlue);
             glideRing.loop = true;
-            burstRing = Line("Static Burst", 49, 0.05f, Static);
-            burstRing.loop = true;
+            for (int i = 0; i < ArcSlots; i++)
+            {
+                var a = arcs[i] = new Arc
+                {
+                    glow = Bolt("Burst Arc Glow", ArcPoints, 0.16f), core = Bolt("Burst Arc", ArcPoints, 0.035f),
+                    forkGlow = Bolt("Burst Fork Glow", ForkPoints, 0.09f), fork = Bolt("Burst Fork", ForkPoints, 0.02f),
+                };
+                a.tip = PointLight(transform, Vector3.zero, new Color(0.6f, 0.8f, 1f), 1.8f, 0);
+                a.tip.enabled = false;
+            }
+            burstLight = PointLight(transform, Vector3.zero, new Color(0.7f, 0.85f, 1f), 4.5f, 0);
+            burstLight.enabled = false;
+            burstGlowMat = LevelEffects.Additive();
+            burstGlow = Prim(PrimitiveType.Quad, "Burst Glow", transform, Vector3.zero, Vector3.one, burstGlowMat).transform;
+            burstGlow.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            burstGlow.gameObject.SetActive(false);
 
             // zappers: an emitter at each end and an arc between them
             var housing = Lit(new Color(0.18f, 0.19f, 0.21f), 0.3f);
@@ -135,7 +180,81 @@ namespace Rivet.Game
         }
 
         // Event hooks from RivetGame
-        public void OnBurst(Vector3 at) { burstAge = 0; burstAt = at; if (fx) fx.Spray(at, 30, Static, 1.2f, 3f, 0); }
+        public void OnBurst(Vector3 at)
+        {
+            var s = sim(); if (s == null || rivet == null) return;
+            burstAge = 0; restrikeT = 0;
+            foreach (var a in arcs) { a.used = false; a.blink = false; a.bot = -1; a.loader = -1; }
+            float reach = (RivetSim.BURST_REACH + RivetSim.R) / 100f, justDown = RivetSim.BOT_DOWN_TIME - 0.1f;
+            int n = 0;
+            // an arc to each enemy this burst disabled (keeping two slots for the free strikes)
+            for (int i = 0; i < s.bots.Count && n < ArcSlots - 2; i++)
+                if (s.bots[i].downT > justDown) { arcs[n].bot = i; arcs[n++].used = true; }
+            for (int i = 0; i < s.loaders.Count && n < ArcSlots - 2; i++)
+                if (s.loaders[i].downT > justDown) { arcs[n].loader = i; arcs[n++].used = true; }
+            // the main strike, the way he faces and a little upward, then forks off elsewhere, kept off the floor
+            float tilt = Random.Range(-8f, 22f), main = facing > 0 ? tilt : 180 - tilt;
+            int extra = n > 0 ? 1 : 2;
+            Free(arcs[n++], main, reach);
+            for (int k = 1; k <= extra; k++)
+            {
+                float u = main + k * (extra == 1 ? 180 : 120) * facing + Random.Range(-25f, 25f);
+                Free(arcs[n++], u, reach * Random.Range(0.75f, 1f));
+            }
+            var c = Centre();
+            foreach (var a in arcs) if (a.used && fx) fx.Spray(End(a, c, s), 8, ArcWhite, 0.6f, 2.2f, 0.3f);
+            if (fx) fx.Spray(at, 14, Static, 1f, 2.6f, 0);
+        }
+
+        void Free(Arc a, float deg, float len)
+        {
+            var d = new Vector3(Mathf.Cos(deg * Mathf.Deg2Rad), Mathf.Sin(deg * Mathf.Deg2Rad), 0);
+            if (d.y < -0.3f) d.y = -d.y * 0.5f;   // a strike aimed at the floor bends up off it instead
+            a.dir = d.normalized; a.len = len; a.used = true;
+        }
+
+        Vector3 Centre() { var c = rivet.position; c.z = BoltZ; return c; }
+        const float BoltZ = -0.9f;   // in front of the terrain faces, so the floor never hides a bolt
+
+        // Where an arc ends: on the enemy it struck (the near side of a Loader's body), or out at its own reach.
+        Vector3 End(Arc a, Vector3 c, RivetSim s)
+        {
+            if (a.bot >= 0 && a.bot < s.bots.Count) return RivetSpace.ToWorld(s.bots[a.bot].pos, BoltZ);
+            if (a.loader >= 0 && a.loader < s.loaders.Count)
+            {
+                var l = s.loaders[a.loader];
+                float x = Mathf.Clamp(s.x, l.x - RivetSim.LOADER_HW + 14, l.x + RivetSim.LOADER_HW - 14);
+                float y = Mathf.Clamp(s.y, l.def.y - RivetSim.LOADER_H + 20, l.def.y - 25);
+                return RivetSpace.ToWorld(x, y, BoltZ);
+            }
+            return c + a.dir * a.len;
+        }
+
+        // New random shape for an arc: a midpoint-displaced main stroke and one fork branching off it.
+        static void Restrike(Arc a, float len)
+        {
+            Jag(a.jag, len * 0.2f);
+            a.forkAt = Random.Range(4, 11);
+            a.forkTurn = Random.Range(25f, 55f) * (Random.value < 0.5f ? -1 : 1);
+            a.forkLen = len * Random.Range(0.3f, 0.5f);
+            Jag(a.forkJag, a.forkLen * 0.25f);
+            a.flick = Random.Range(0.65f, 1.15f);
+        }
+
+        static void Jag(float[] o, float amp)
+        {
+            int n = o.Length; o[0] = o[n - 1] = 0;
+            for (int step = n - 1; step > 1; step /= 2, amp *= 0.55f)
+                for (int i = step / 2; i < n - 1; i += step)
+                    o[i] = (o[i - step / 2] + o[i + step / 2]) / 2 + Random.Range(-amp, amp);
+        }
+
+        void Stroke(LineRenderer core, LineRenderer glow, Vector3 from, Vector3 to, float[] jag)
+        {
+            var d = to - from; var side = new Vector3(-d.y, d.x, 0).normalized;
+            for (int i = 0; i < jag.Length; i++) pts[i] = Vector3.Lerp(from, to, i / (jag.Length - 1f)) + side * jag[i];
+            core.SetPositions(pts); glow.SetPositions(pts);
+        }
         public void OnShieldBlock(Vector3 at) { shieldFlash = 1; if (fx) fx.Spray(at, 12, ShieldBlue, 0.6f, 2f); }
         public void OnBotDown(Vector3 at) { if (fx) fx.Spray(at, 16, Static, 0.5f, 1.8f); }
         public void OnTurretFire(int i) { if (i >= 0 && i < turretFlash.Count) turretFlash[i].intensity = 3; }
@@ -174,20 +293,51 @@ namespace Rivet.Game
                 if (fx && Random.value < dt * 30) fx.Spray(c, 1, GlideBlue, 0.1f, 0.4f, 0.6f);
             }
 
-            // static burst: a ring racing out to the 3 ft reach and fading
+            // static burst: the arcs re-strike 30 times a second, white-hot at first, then flicker out
+            if (Mathf.Abs(s.vx) > 20) facing = Mathf.Sign(s.vx);
             burstAge += dt;
-            burstRing.enabled = burstAge < 0.35f;
-            if (burstRing.enabled)
+            bool bursting = burstAge < BurstTime && rivet.gameObject.activeSelf;
+            float k = Mathf.Clamp01(burstAge / BurstTime), fade = 1 - k, punch = k < 0.15f ? 1.6f : 1f;
+            restrikeT -= dt;
+            bool restrike = bursting && restrikeT <= 0;
+            if (restrike) restrikeT = RestrikeEvery;
+            var rc = Centre();
+            foreach (var a in arcs)
             {
-                float k = burstAge / 0.35f, r = Mathf.Lerp(0.2f, (RivetSim.BURST_REACH + RivetSim.R) / 100f, Mathf.Sqrt(k));
-                for (int i = 0; i < burstRing.positionCount; i++)
-                {
-                    float u = i * Mathf.PI * 2 / burstRing.positionCount;
-                    float jag = 1 + 0.06f * Mathf.Sin(u * 7 + Time.time * 40);
-                    burstRing.SetPosition(i, new Vector3(burstAt.x + Mathf.Cos(u) * r * jag, burstAt.y + Mathf.Sin(u) * r * jag, -0.9f)); // in front of the terrain faces, so the floor never hides its lower half
-                }
-                burstRing.sharedMaterial.SetColor("_BaseColor", new Color(Static.r, Static.g, Static.b, 1 - k));
-                burstRing.widthMultiplier = Mathf.Lerp(0.12f, 0.03f, k);
+                if (restrike && a.used) a.blink = k > 0.45f && Random.value < 0.35f;
+                bool arcOn = bursting && a.used && !a.blink;
+                a.core.enabled = a.glow.enabled = a.fork.enabled = a.forkGlow.enabled = arcOn;
+                a.tip.enabled = arcOn;
+                if (!arcOn) continue;
+                var end = End(a, rc, s);
+                var d = end - rc;
+                var start = rc + d.normalized * (RivetSim.R / 100f);   // from his shell
+                if (restrike) Restrike(a, d.magnitude);
+                Stroke(a.core, a.glow, start, end, a.jag);
+                var fFrom = pts[a.forkAt];
+                var fDir = Quaternion.Euler(0, 0, a.forkTurn) * d.normalized;
+                Stroke(a.fork, a.forkGlow, fFrom, fFrom + fDir * a.forkLen, a.forkJag);
+
+                float b = Mathf.Sqrt(fade) * a.flick * punch;
+                a.core.sharedMaterial.SetColor("_BaseColor", BoltCore * b);
+                a.glow.sharedMaterial.SetColor("_BaseColor", BoltGlow * b);
+                a.fork.sharedMaterial.SetColor("_BaseColor", BoltCore * b * 0.7f);
+                a.forkGlow.sharedMaterial.SetColor("_BaseColor", BoltGlow * b * 0.7f);
+                a.core.widthMultiplier = 0.035f * (1 - 0.4f * k);
+                a.fork.widthMultiplier = 0.02f * (1 - 0.4f * k);
+                a.tip.transform.position = new Vector3(end.x, end.y, -1.1f);   // gameplay lights sit in front of the walls
+                a.tip.intensity = 4.5f * b;
+            }
+            // the flash: a burst of light round Rivet and a glow that swells and dies away
+            burstLight.enabled = bursting;
+            burstLight.intensity = 8 * fade * fade * punch;
+            burstLight.transform.position = new Vector3(rc.x, rc.y, -1.2f);
+            burstGlow.gameObject.SetActive(bursting);
+            if (bursting)
+            {
+                burstGlow.position = new Vector3(rc.x, rc.y, BoltZ - 0.02f);
+                burstGlow.localScale = Vector3.one * Mathf.Lerp(1f, 2.4f, Mathf.Sqrt(k));
+                burstGlowMat.SetColor("_BaseColor", new Color(0.35f, 0.55f, 1f) * (fade * fade * punch));
             }
 
             // zappers: a jagged arc when on; a stutter of sparks just before switching on
