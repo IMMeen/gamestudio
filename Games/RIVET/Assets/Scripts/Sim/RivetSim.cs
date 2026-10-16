@@ -6,7 +6,8 @@ namespace Rivet.Sim
 {
     public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen,
         WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire,
-        LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed }
+        LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed,
+        ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -98,7 +99,7 @@ namespace Rivet.Sim
         int holdDir; float holdT, dudCool, bayMsgCool;
         bool contactGround; float contactNx, contactNy = -1, contactImpact, contactBonk; Lift contactElev;
 
-        public RivetSim(LevelDef def, int startingWallet, bool canMagnet = false, bool canDouble = false)
+        public RivetSim(LevelDef def, int startingWallet, bool canMagnet = false, bool canDouble = false, bool canGlide = false)
         {
             level = def;
             wallet = startingWallet;
@@ -113,6 +114,7 @@ namespace Rivet.Sim
             canJump = !def.noJump;
             this.canMagnet = canMagnet;
             this.canDouble = canDouble;
+            this.canGlide = canGlide;
             cp = checkpoints[0]; cp.active = true;
             SpawnAt(cp);
             // nothing to pay for: no bay, a free one, or a power Rivet already has
@@ -126,6 +128,7 @@ namespace Rivet.Sim
         {
             var polys = new List<Vector2[]>(level.polys);
             foreach (var r in level.ramps) polys.Add(r.Points);
+            foreach (var v in level.vehicles) polys.Add(v.Points);
             foreach (var c in level.crates)
                 polys.Add(new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) });
             foreach (var pts in polys)
@@ -142,7 +145,7 @@ namespace Rivet.Sim
                 }
         }
 
-        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, _ => true };
+        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, "glide" => canGlide, _ => true };
         public bool ExitLocked => !string.IsNullOrEmpty(level.requires) && !HasSkill(level.requires);
 
         public void SpawnAt(Checkpoint c)
@@ -192,7 +195,7 @@ namespace Rivet.Sim
                 if (infuse <= 0)
                 {
                     infuse = 0;
-                    if (cubby.grants == "magnet") canMagnet = true; else if (cubby.grants == "double") canDouble = true; else canJump = true;
+                    if (cubby.grants == "magnet") canMagnet = true; else if (cubby.grants == "double") canDouble = true; else if (cubby.grants == "glide") canGlide = true; else canJump = true;
                     skillName = cubby.grants; cubbyUsed = true; skillMsg = 4.5f; events.Add(SimEvent.SkillUnlocked);
                 }
             }
@@ -236,15 +239,17 @@ namespace Rivet.Sim
             if (canJump && jumpBuf > 0 && coyote > 0)
             {
                 float lift = onElev != null ? Mathf.Min(0, onElev.dy / dt) : 0;
-                vy = Mathf.Min(vy, 0) - JUMP + lift * 0.6f; vx += nx * 120;
+                vy = Mathf.Min(vy, 0) - JumpV + lift * 0.6f; vx += nx * 120;
                 grounded = false; coyote = 0; jumpBuf = 0; jumping = true; onElev = null; power = 1.4f;
                 events.Add(SimEvent.Jump); glideArmed = true; gliding = false;
+                ShakeOffScamper();
             }
             TryWallJump();
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
             {
-                usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
+                usedDouble = true; jumpBuf = 0; vy = -JumpV * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
                 events.Add(SimEvent.DoubleJump);
+                ShakeOffScamper();
             }
             // magnetism: a magnet press (or, before Double Jump, a jump press) in mid-air energises the field
             bool wantMag = magReq > 0 || (jumpBuf > 0 && !padJump && !canDouble);
@@ -263,11 +268,13 @@ namespace Rivet.Sim
             if (grounded)
             {
                 float tx = -ny, ty = nx; float vt = vx * tx + (onElev != null ? 0 : vy * ty);
+                float slow = ScamperSpeedMul;   // Scampers on the pile weigh Rivet down
                 if (input != 0)
                 {
-                    float cap = MAXV + (MAXV_HELD - MAXV) * Mathf.Min(1, holdT / HOLD_FULL);
+                    float cap = (MAXV + (MAXV_HELD - MAXV) * Mathf.Min(1, holdT / HOLD_FULL)) * slow;
                     float sp = input * vt;
-                    float a = sp < 0 ? ACC * 1.8f : sp < MAXV ? ACC_START : sp < cap ? ACC_CREEP : 0;
+                    float a = sp < 0 ? ACC * 1.8f : sp < MAXV * slow ? ACC_START : sp < cap ? ACC_CREEP : 0;
+                    if (slow < 1 && sp > cap) a = -FRIC;
                     float uphill = -ty * input; if (uphill > 0 && sp >= 0 && sp < cap) a += G * uphill * 0.95f;
                     vx += tx * input * a * dt; vy += ty * input * a * dt;
                 }
@@ -277,7 +284,7 @@ namespace Rivet.Sim
                     vx += tx * dv; vy += ty * dv;
                 }
             }
-            else if (input != 0 && input * vx < MAXV && wallLock <= 0) vx += input * AIR * dt;
+            else if (input != 0 && input * vx < MAXV * ScamperSpeedMul && wallLock <= 0) vx += input * AIR * dt;
 
             vy = Mathf.Min(vy + G * dt, 1150);
             GlideAndSlide(dt, input, inp);
@@ -305,6 +312,7 @@ namespace Rivet.Sim
                 if (!was && contactImpact > 350)
                 {
                     events.Add(contactImpact > 800 ? SimEvent.HardLand : SimEvent.Land);
+                    if (contactImpact > 800) ShakeOffScamper();
                     squash = Mathf.Min(1, contactImpact / 1100);
                 }
             }
@@ -341,7 +349,7 @@ namespace Rivet.Sim
             {
                 exiting = EXIT_T; chain = null; events.Add(SimEvent.ExitStart); return;
             }
-            if (UpdateThreats(dt) || UpdateLoaders(dt)) return;
+            if (UpdateThreats(dt) || UpdateLoaders(dt) || UpdateScampers(dt) || UpdateTremors(dt)) return;
             foreach (var t in level.toxic)
                 if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
             if (y > DEATH_Y) Die(false);

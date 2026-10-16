@@ -15,7 +15,8 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 10;
+        public static int Count => 13;
+        public const int ActTwoStart = 10;   // Levels 11-13: Act Two, The Devastation
 
         public static LevelDef Get(int i) => i switch
         {
@@ -29,6 +30,9 @@ namespace Rivet.Sim
             7 => StairwellShaft(),
             8 => RustedStack(),
             9 => ChainTower(),
+            10 => BrokenStreets(),
+            11 => FallenOverpass(),
+            12 => BurningBlocks(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
@@ -44,6 +48,13 @@ namespace Rivet.Sim
                 if (c.grants == "double") dbl = true;
             }
             return (magnet, dbl);
+        }
+
+        // Glide is bought in Act Two (the Level 12 Upgrade Chamber).
+        public static bool GlideBefore(int i)
+        {
+            for (int k = 0; k < i; k++) if (Get(k).cubby?.grants == "glide") return true;
+            return false;
         }
 
         static Vector3 Acid(float x0, float x1) => new(x0, x1, RivetSim.TOX);
@@ -368,6 +379,128 @@ namespace Rivet.Sim
             exit = new Vector2(5705, 350),
             skylights = new List<Vector2Int> { new(180,0), new(820,1), new(1460,0), new(2100,1), new(2740,0), new(3380,1), new(4020,0), new(4660,1), new(5300,0), new(5680,1) },
             lamps = new List<Vector2> { new(2500, 170), new(4300, 180) },
+        };
+
+        // ================= Act Two: The Devastation =================
+        // The ruined city streets. Street level is y 460. Deep cracks are gaps with jagged walls (a fall is fatal),
+        // toxic pits are gaps holding waste at y 500, wrecked vehicles are climbed over (VehicleDef profiles), Scampers
+        // keep to their pack's strip of street, and tremors shake debris loose from the ruins over the debris stretches.
+
+        const float Street = 460, Waste = 500;
+
+        // The left end of a street block: a jagged crack wall going down from (x, 460).
+        static IEnumerable<Vector2> CrackLeft(float x) { yield return new(x, FB); yield return new(x - 8, 690); yield return new(x + 9, 600); yield return new(x - 6, 520); yield return new(x, Street); }
+        // The right end of a street block.
+        static IEnumerable<Vector2> CrackRight(float x) { yield return new(x, Street); yield return new(x + 10, 505); yield return new(x - 7, 585); yield return new(x + 8, 680); yield return new(x, FB); }
+
+        static Vector2[] Concat(IEnumerable<Vector2> a, IEnumerable<Vector2> b) { var l = new List<Vector2>(a); l.AddRange(b); return l.ToArray(); }
+
+        // A pack of n Scampers spread across the strip x0..x1.
+        static IEnumerable<ScamperDef> Pack(float x0, float x1, int n, float y = Street)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                float x = Mathf.Lerp(x0 + 40, x1 - 40, n == 1 ? 0.5f : i / (float)(n - 1));
+                yield return new ScamperDef(x, y, x0, x1, (i * 0.37f) % 1);
+            }
+        }
+
+        static List<ScamperDef> Packs(params IEnumerable<ScamperDef>[] packs) { var l = new List<ScamperDef>(); foreach (var p in packs) l.AddRange(p); return l; }
+
+        // Level 11: the first street. Cars to climb, two cracks, a toxic pit, a lone Scamper, then packs of two and
+        // three; tremors shake debris off the ruins over the middle and over the bus.
+        static LevelDef BrokenStreets() => new LevelDef
+        {
+            name = "The Broken Streets",
+            xMax = 7200,
+            backdrop = "city",
+            polys = new List<Vector2[]>
+            {
+                Concat(P(-300,FB, -300,-300, -60,-300, -60,Street), CrackRight(1300)),
+                Concat(CrackLeft(1460), P(1900,Street, 1900,FB)),
+                Concat(P(2080,FB, 2080,Street), CrackRight(4100)),
+                Concat(CrackLeft(4380), P(7120,Street, 7120,-300, 7400,-300, 7400,FB)),
+            },
+            toxic = new List<Vector3> { new(1900, 2080, Waste) },
+            vehicles = new List<VehicleDef> { new("car", 560), new("van", 2700, flip: true), new("car", 5000), new("bus", 5480) },
+            scampers = Packs(Pack(1000, 1280, 1), Pack(2150, 2650, 2), Pack(4450, 4950, 3)),
+            debris = new List<DebrisDef> { new(3380, 4080), new(5500, 6450) },
+            tremorPeriod = 12, tremorLength = 3.2f, tremorPhase = 0.6f,
+            signs = new List<Sign>
+            {
+                new(150, 300, "SCAMPERS PILE ON. JUMP TO THROW THEM OFF."),
+                new(150, 345, "LAND ON ONE TO KNOCK IT FLAT."),
+                new(3440, 300, "TREMORS SHAKE THE RUINS. WATCH ABOVE."),
+            },
+            cells = Pts(300,410, 745,280, 1380,340, 1700,410, 1990,370, 2350,410, 2560,410, 2780,300, 3150,160, 3600,410,
+                        3850,410, 4240,330, 4700,410, 5185,270, 5700,140, 6100,140, 6650,410, 6750,410),
+            checkpoints = Pts(60,460, 1520,460, 3420,460, 4440,460, 6560,460),
+            exit = new Vector2(6900, Street),
+            fires = Pts(745,325, 2300,460, 3900,460, 5900,190, 6950,460),
+        };
+
+        // Level 12: the fallen overpass. Its broken deck hangs over the street with the exit on top, out of reach.
+        // The street runs on under it, past Scamper packs and a toxic pit, up a rubble slope onto a rooftop where the
+        // Upgrade Chamber sells Glide. Then Rivet jumps off the roof edge and glides back over the street to the deck.
+        static LevelDef FallenOverpass() => new LevelDef
+        {
+            name = "The Fallen Overpass",
+            xMax = 6400,
+            backdrop = "city",
+            requires = "glide",
+            polys = new List<Vector2[]>
+            {
+                Concat(P(-300,FB, -300,-300, -60,-300, -60,Street), CrackRight(1150)),
+                Concat(CrackLeft(1350), P(2500,Street, 2500,FB)),
+                Concat(P(2720,FB, 2720,Street), CrackRight(3300)),
+                Concat(CrackLeft(3560), P(4760,Street, 4760,FB)),
+                P(4940,FB, 4940,Street, 5100,Street, 5700,160, 6300,160, 6300,92, 6220,92, 6220,-300, 6600,-300, 6600,FB),
+                P(3900,195, 3900,160, 4600,160, 4600,195),   // the overpass deck
+            },
+            toxic = new List<Vector3> { new(2500, 2720, Waste), new(4760, 4940, Waste) },
+            vehicles = new List<VehicleDef> { new("car", 600), new("van", 1700, flip: true), new("car", 2760, flip: true) },
+            scampers = Packs(Pack(1400, 1650, 2), Pack(3600, 4600, 3), Pack(4960, 5100, 1)),
+            debris = new List<DebrisDef> { new(3600, 4600, 200), new(4960, 5600) },
+            tremorPeriod = 10, tremorLength = 3f, tremorPhase = 0.35f,
+            cubby = new Cubby { x0 = 6220, x1 = 6300, top = 92, floor = 160, grants = "glide", cost = 35 },
+            signs = new List<Sign>
+            {
+                new(150, 300, "THE OVERPASS IS DOWN."),
+                new(5980, 30, "UPGRADE CHAMBER ▶"),
+                new(5880, 75, "GLIDE: JUMP, THEN HOLD G", true, "GLIDE: JUMP, THEN HOLD RT"),
+            },
+            cells = Pts(350,410, 785,280, 1250,330, 1520,410, 1835,220, 2100,160, 2610,370, 2960,280, 3430,330, 3700,410,
+                        3950,410, 4850,370, 4500,410, 5030,410, 5300,320, 5550,240, 5900,120, 6100,120, 4150,120, 4300,120),
+            checkpoints = Pts(60,460, 1400,460, 2780,460, 3620,460, 5900,160),
+            exit = new Vector2(4000, 160),
+            fires = Pts(785,325, 2150,210, 3000,460, 4300,460, 5400,330),
+        };
+
+        // Level 13: glide put to work. A crevasse too wide to jump, a toxic lake, debris over the middle blocks and a
+        // long glide off a van's roof over a second crevasse, with three packs of Scampers along the way.
+        static LevelDef BurningBlocks() => new LevelDef
+        {
+            name = "The Burning Blocks",
+            xMax = 7600,
+            backdrop = "city",
+            polys = new List<Vector2[]>
+            {
+                Concat(P(-300,FB, -300,-300, -60,-300, -60,Street), CrackRight(1000)),
+                Concat(CrackLeft(1700), P(3000,Street, 3000,FB)),
+                Concat(P(3800,FB, 3800,Street), CrackRight(5500)),
+                Concat(CrackLeft(6400), P(7500,Street, 7500,-300, 7800,-300, 7800,FB)),
+            },
+            toxic = new List<Vector3> { new(3000, 3800, Waste) },
+            vehicles = new List<VehicleDef> { new("car", 2500), new("van", 4800, flip: true) },
+            scampers = Packs(Pack(1850, 2450, 3), Pack(4000, 4700, 3), Pack(6550, 7100, 3)),
+            debris = new List<DebrisDef> { new(3900, 5100), new(6500, 7200) },
+            tremorPeriod = 9, tremorLength = 3.5f, tremorPhase = 0.5f,
+            signs = new List<Sign> { new(150, 300, "TOO FAR TO JUMP? GLIDE: HOLD G", false, "TOO FAR TO JUMP? GLIDE: HOLD RT") },
+            cells = Pts(500,410, 1200,300, 1450,300, 1900,410, 2200,410, 2685,280, 3200,380, 3400,380, 3600,380, 3950,410,
+                        4300,410, 4600,410, 4880,300, 5100,160, 5700,250, 5950,195, 6250,300, 6600,410, 6900,410, 7150,410),
+            checkpoints = Pts(60,460, 1760,460, 3860,460, 6460,460),
+            exit = new Vector2(7300, Street),
+            fires = Pts(2685,325, 3400,500, 4500,460, 5200,210, 7000,460),
         };
     }
 }

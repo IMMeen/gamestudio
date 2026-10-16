@@ -45,6 +45,61 @@ namespace Rivet.Sim
         public List<TurretDef> turrets = new();
         public List<BotDef> bots = new();
         public List<LoaderDef> loaders = new();   // Corrupted Robots: Heavy Loaders
+
+        // Act Two, The Devastation (outdoor city streets)
+        public List<ScamperDef> scampers = new();  // Corrupted Robots: Scampers (small, in packs)
+        public List<VehicleDef> vehicles = new();  // burnt-out wrecks: solid, climbed over
+        public List<DebrisDef> debris = new();     // stretches under ruins where tremors shake chunks loose
+        public float tremorPeriod, tremorLength = 3f, tremorPhase; // tremor every period s (0 = none), lasting length s
+        public List<Vector2> fires = new();        // long-burning fires (x, ground y): smoke columns and firelight, no harm
+    }
+
+    // A Scamper standing on flat floor at y, starting at x, that keeps to the strip x0..x1 (its pack's patch of street).
+    // phase (0..1) staggers its pacing so a pack doesn't move in lockstep.
+    public struct ScamperDef
+    {
+        public float x, y, x0, x1, phase;
+        public ScamperDef(float x, float y, float x0, float x1, float phase = 0) { this.x = x; this.y = y; this.x0 = x0; this.x1 = x1; this.phase = phase; }
+    }
+
+    // A wrecked vehicle standing on the ground at y with its rear end at x (flip: facing left, rear at the right end).
+    // Its collision is the side profile of the matching CityProps model (VehicleDef.Profile), so it's climbed like terrain.
+    public struct VehicleDef
+    {
+        public string kind; public float x, y; public bool flip;
+        public VehicleDef(string kind, float x, float y = 460, bool flip = false) { this.kind = kind; this.x = x; this.y = y; this.flip = flip; }
+
+        // Side profiles in px (x from the rear, height above the ground), matching Tools/Blender/build_city_props.py.
+        public static Vector2[] Profile(string kind) => kind switch
+        {
+            "van" => new Vector2[] { new(0, 0), new(0, 250), new(450, 250), new(450, 190), new(560, 190), new(600, 120), new(640, 110), new(640, 0) },
+            "bus" => new Vector2[] { new(0, 0), new(0, 270), new(1000, 270), new(1000, 0) },
+            _ => new Vector2[] { new(0, 0), new(0, 80), new(80, 82), new(120, 135), new(250, 135), new(310, 88), new(420, 82), new(420, 0) },   // car
+        };
+        public float Length => Profile(kind)[^1].x;
+
+        // The collision polygon in level px (y down); the base sinks a little into the street so no seam shows.
+        public Vector2[] Points
+        {
+            get
+            {
+                var prof = Profile(kind); float L = Length;
+                var pts = new Vector2[prof.Length];
+                for (int i = 0; i < prof.Length; i++)
+                {
+                    float px = flip ? L - prof[i].x : prof[i].x;
+                    pts[i] = new Vector2(x + px, y - prof[i].y + (prof[i].y == 0 ? 4 : 0));
+                }
+                return pts;
+            }
+        }
+    }
+
+    // A stretch of street x0..x1 under ruins: during a tremor, chunks shaken loose fall from y top near Rivet.
+    public struct DebrisDef
+    {
+        public float x0, x1, top;
+        public DebrisDef(float x0, float x1, float top = 80) { this.x0 = x0; this.x1 = x1; this.top = top; }
     }
 
     // A vertical electric arc at x between yTop and yBottom. On for onFrac of each period (s), offset by phase (0..1);

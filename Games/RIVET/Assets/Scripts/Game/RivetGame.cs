@@ -65,7 +65,7 @@ namespace Rivet.Game
 
         static readonly Dictionary<string, Color> PowerColors = new()
         {
-            ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f),
+            ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f), ["glide"] = new Color(0.55f, 1f, 0.75f),
         };
 
         enum State { Title, Playing, Cleared, End, Cutscene, Editor }
@@ -204,7 +204,7 @@ namespace Rivet.Game
         {
             if (def.fixedPowers || builtinIndex < 0) return Challenges.NewSim(def, wallet);
             var (magnet, dbl) = Levels.PowersBefore(builtinIndex);
-            return new RivetSim(def, wallet, magnet, dbl);
+            return new RivetSim(def, wallet, magnet, dbl, Levels.GlideBefore(builtinIndex));
         }
 
         void PlayCustomLevel(int k)
@@ -978,6 +978,7 @@ namespace Rivet.Game
                             "jump" => ("JUMP ONLINE", "Space / Up / W / (A)  -  hold for higher"),
                             "magnet" => ("MAGNETISM ONLINE", "X / Shift / (X) in mid-air near a chain"),
                             "double" => ("DOUBLE JUMP ONLINE", "Jump again in mid-air"),
+                            "glide" => ("GLIDE ONLINE", "After a jump, hold G / right trigger to glide"),
                             _ => (sim.skillName.ToUpper() + " ONLINE", ""),
                         };
                         ui.Banner(title, how, 4.5f);

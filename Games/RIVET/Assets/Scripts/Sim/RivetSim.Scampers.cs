@@ -1,0 +1,266 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Rivet.Sim
+{
+    // Corrupted Robots, the Scampers (Act Two). Small humanoid robots that run in packs and overwhelm by piling on.
+    // Each keeps to its pack's strip of street. When it senses Rivet (an energy source, like the Loader does) it runs
+    // at him and, once close, leaps. Any touch grabs on: a clinging Scamper rides on top of Rivet and weighs him down
+    // (slower rolling, lower jumps). A third one on the pile overwhelms him. Every jump (and double or wall jump) and
+    // every hard landing flings the top one off; landing on one from above knocks it flat and bounces Rivet up.
+    // Shield throws them off and stops them grabbing; a Static Burst throws them off and disables those in reach.
+    // Small enough for a single jump to clear (Matt's sizing rule for the smaller robots).
+    public partial class RivetSim
+    {
+        public const float SCAMPER_H = 50, SCAMPER_HW = 13;                       // body box from its feet up
+        public const float SCAMPER_WALK = 45, SCAMPER_RUN = 150;                   // px/s; Scamper_Run is authored at 150
+        public const float SCAMPER_SENSE = 380, SCAMPER_SENSE_DY = 150, SCAMPER_LOSE = 560;
+        public const float SCAMPER_LEAP_RANGE = 135, SCAMPER_LEAP_VX = 290, SCAMPER_LEAP_VY = 470, SCAMPER_LEAP_COOL = 0.9f;
+        public const int SCAMPER_OVERWHELM = 3;                                    // this many on the pile and Rivet is lost
+        public const float SCAMPER_SLOW = 0.22f, SCAMPER_JUMP_LOSS = 0.12f;        // per clinging Scamper: speed and jump lost
+        public const float SCAMPER_DOWN = 2.2f, SCAMPER_STOMP_DOWN = 2.8f, SCAMPER_STOMP_BOUNCE = 520;
+        const float SCAMPER_PACE = 2.2f, SCAMPER_PAUSE = 1.1f, SCAMPER_SENSE_T = 0.35f;
+
+        public enum ScamperState { Wander, Sense, Chase, Leap, Cling, Thrown, Down, Gone }
+        public class Scamper
+        {
+            public ScamperDef def;
+            public ScamperState state;
+            public float x, y, vx, vy, t, legT, leapCool, runDist, clock;
+            public int dir, hits, burstSeen;
+            public bool moving, pausing;
+            public bool Active => state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap;
+            public bool Alert => state is ScamperState.Sense or ScamperState.Chase or ScamperState.Leap or ScamperState.Cling;
+            public Vector2 Centre => new(x, y - SCAMPER_H / 2);
+        }
+        public readonly List<Scamper> scampers = new();
+        public readonly List<Scamper> clingers = new();     // the pile on Rivet, bottom first
+        public int Clinging => clingers.Count;
+
+        // Rivet's rolling speed and jump, weighed down by the pile
+        public float ScamperSpeedMul => Mathf.Max(0.3f, 1 - SCAMPER_SLOW * clingers.Count);
+        public float JumpV => JUMP * (1 - SCAMPER_JUMP_LOSS * clingers.Count);
+
+        void InitScampers(LevelDef def)
+        {
+            foreach (var d in def.scampers) scampers.Add(new Scamper { def = d });
+            ResetScampers();
+        }
+
+        void ResetScampers()
+        {
+            clingers.Clear();
+            foreach (var s in scampers)
+            {
+                s.x = s.def.x; s.y = s.def.y; s.vx = s.vy = 0; s.state = ScamperState.Wander; s.t = 0;
+                s.legT = s.def.phase * SCAMPER_PACE; s.leapCool = 0; s.pausing = false;
+                s.dir = ((int)(s.def.x / 37)) % 2 == 0 ? 1 : -1;
+            }
+        }
+
+        bool OnStrip(Scamper s) => s.x >= s.def.x0 - 4 && s.x <= s.def.x1 + 4 && Mathf.Abs(s.y - s.def.y) < 6;
+
+        bool CanSenseRivet(Scamper s, float range) =>
+            RivetSensable && Mathf.Abs(x - s.x) < range && Mathf.Abs(y - (s.def.y - SCAMPER_H * 0.6f)) < SCAMPER_SENSE_DY;
+
+        // Returns true if Rivet was overwhelmed this step.
+        bool UpdateScampers(float dt)
+        {
+            if (scampers.Count == 0) return false;
+            var me = new Vector2(x, y);
+            foreach (var s in scampers)
+            {
+                s.moving = false; s.clock += dt;
+                s.leapCool = Mathf.Max(0, s.leapCool - dt);
+                switch (s.state)
+                {
+                    case ScamperState.Wander:
+                        if (CanSenseRivet(s, SCAMPER_SENSE)) { s.state = ScamperState.Sense; s.t = 0; s.dir = x >= s.x ? 1 : -1; events.Add(SimEvent.ScamperSense); break; }
+                        s.legT += dt;
+                        if (s.pausing) { if (s.legT >= SCAMPER_PAUSE) { s.pausing = false; s.legT = 0; } }
+                        else
+                        {
+                            Scurry(s, s.dir * SCAMPER_WALK * dt);
+                            if (s.x <= s.def.x0) s.dir = 1; else if (s.x >= s.def.x1) s.dir = -1;
+                            if (s.legT >= SCAMPER_PACE) { s.pausing = true; s.legT = 0; if (((int)(s.clock * 3)) % 3 == 0) s.dir = -s.dir; }
+                        }
+                        break;
+
+                    case ScamperState.Sense:   // a twitch toward the energy, then it runs
+                        s.t += dt;
+                        if (s.t >= SCAMPER_SENSE_T) { s.state = ScamperState.Chase; s.t = 0; }
+                        break;
+
+                    case ScamperState.Chase:
+                    {
+                        if (!CanSenseRivet(s, SCAMPER_LOSE)) { s.state = ScamperState.Wander; s.legT = 0; break; }
+                        float dx = x - s.x;
+                        if (Mathf.Abs(dx) > 4) s.dir = dx > 0 ? 1 : -1;
+                        bool level = y > s.def.y - SCAMPER_H - 90;   // Rivet low enough to jump at
+                        if (Mathf.Abs(dx) < SCAMPER_LEAP_RANGE && level && s.leapCool <= 0)
+                        {
+                            s.state = ScamperState.Leap; s.t = 0;
+                            s.vx = s.dir * Mathf.Min(SCAMPER_LEAP_VX, Mathf.Abs(dx) * 2.6f + 60); s.vy = -SCAMPER_LEAP_VY;
+                            events.Add(SimEvent.ScamperLeap);
+                            break;
+                        }
+                        Scurry(s, s.dir * SCAMPER_RUN * dt);
+                        break;
+                    }
+
+                    case ScamperState.Leap:
+                        s.t += dt;
+                        if (Fly(s, dt, keepToStrip: true)) { s.state = ScamperState.Chase; s.leapCool = SCAMPER_LEAP_COOL; }
+                        break;
+
+                    case ScamperState.Cling:
+                        break;   // placed on the pile below
+
+                    case ScamperState.Thrown:
+                        s.t += dt;
+                        if (Fly(s, dt, keepToStrip: false)) { s.state = ScamperState.Down; s.t = SCAMPER_DOWN; }
+                        break;
+
+                    case ScamperState.Down:
+                        s.t -= dt;
+                        if (s.vy != 0 || !OnGround(s)) Fly(s, dt, keepToStrip: false);
+                        if (s.t <= 0)
+                        {
+                            // back up: rejoin its pack if it's still on its patch of street, otherwise it scurries off into the ruins
+                            if (OnStrip(s)) { s.state = ScamperState.Wander; s.legT = 0; s.leapCool = 0.5f; s.y = s.def.y; }
+                            else { s.state = ScamperState.Gone; events.Add(SimEvent.ScamperFlee); }
+                        }
+                        break;
+                }
+            }
+
+            if (exiting > 0 || gone) return false;
+
+            // the pile rides on Rivet
+            for (int k = 0; k < clingers.Count; k++)
+            {
+                var c = clingers[k];
+                var off = PileOffset(k);
+                c.x = x + off.x; c.y = y + off.y; c.vx = vx; c.vy = vy;
+            }
+
+            // touches: stomp from above, or a grab
+            foreach (var s in scampers)
+            {
+                if (!s.Active) continue;
+                float cx = Mathf.Clamp(x, s.x - SCAMPER_HW, s.x + SCAMPER_HW), cy = Mathf.Clamp(y, s.y - SCAMPER_H, s.y);
+                if ((me - new Vector2(cx, cy)).sqrMagnitude >= R * R) continue;
+                bool fromAbove = vy > 60 && y < s.y - SCAMPER_H + 6 && prevY < y;
+                if (fromAbove)
+                {
+                    s.state = ScamperState.Down; s.t = SCAMPER_STOMP_DOWN; s.vx = 0; s.vy = 0; s.hits++;
+                    vy = -SCAMPER_STOMP_BOUNCE; jumping = false; usedDouble = false; glideArmed = true;
+                    events.Add(SimEvent.ScamperStomp);
+                    continue;
+                }
+                if (ShieldOn)
+                {
+                    Throw(s, s.x >= x ? 1 : -1);
+                    events.Add(SimEvent.ShieldBlock);
+                    continue;
+                }
+                s.state = ScamperState.Cling; s.t = 0; clingers.Add(s);
+                events.Add(SimEvent.ScamperCling);
+                if (clingers.Count >= SCAMPER_OVERWHELM)
+                {
+                    events.Add(SimEvent.Overwhelmed);
+                    Die(false);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Where the k-th Scamper on the pile rides, relative to Rivet's centre: on top, then either shoulder.
+        public static Vector2 PileOffset(int k) => k switch
+        {
+            0 => new Vector2(0, -R + 6),
+            1 => new Vector2(-R + 2, -R + 14),
+            _ => new Vector2(R - 2, -R + 14),
+        };
+
+        // Walk along its strip of flat street.
+        void Scurry(Scamper s, float dx)
+        {
+            float nx = Mathf.Clamp(s.x + dx, s.def.x0, s.def.x1);
+            s.runDist += Mathf.Abs(nx - s.x);
+            s.moving = Mathf.Abs(nx - s.x) > 1e-4f;
+            s.x = nx; s.y = s.def.y;
+        }
+
+        bool OnGround(Scamper s) => Mathf.Abs(FloorBelow(s.x, s.y - 2) - s.y) < 1f;
+
+        // Ballistic flight (a leap, or flung off the pile). Returns true on landing; falling out of the level loses it.
+        bool Fly(Scamper s, float dt, bool keepToStrip)
+        {
+            s.vy = Mathf.Min(s.vy + G * dt, 1150);
+            float nx = s.x + s.vx * dt;
+            if (keepToStrip) nx = Mathf.Clamp(nx, s.def.x0, s.def.x1);
+            float floor = FloorBelow(nx, s.y - 2);
+            s.x = nx; s.y += s.vy * dt;
+            if (s.vy > 0 && s.y >= floor) { s.y = floor; s.vy = 0; s.vx = 0; return true; }
+            if (s.y > DEATH_Y) { s.state = ScamperState.Gone; s.vy = 0; }
+            return false;
+        }
+
+        void Throw(Scamper s, int dir)
+        {
+            clingers.Remove(s);
+            s.state = ScamperState.Thrown; s.t = 0; s.hits++;
+            s.vx = dir * 240; s.vy = -330;
+            s.y = Mathf.Min(s.y, y - R);
+        }
+
+        // Every jump, double jump and wall jump flings the top Scamper off the pile.
+        void ShakeOffScamper()
+        {
+            if (clingers.Count == 0) return;
+            var top = clingers[^1];
+            Throw(top, clingers.Count == 2 ? -1 : clingers.Count == 3 ? 1 : (facingRight ? -1 : 1));
+            events.Add(SimEvent.ScamperShaken);
+        }
+
+        void ShakeOffAll()
+        {
+            for (int k = clingers.Count - 1; k >= 0; k--) Throw(clingers[k], k == 1 ? -1 : 1);
+        }
+
+        bool facingRight => vx >= 0;
+
+        // Static Burst: the pile is blown off and every Scamper in reach is disabled.
+        void BurstScampers(float reach)
+        {
+            if (clingers.Count > 0) { ShakeOffAll(); events.Add(SimEvent.ScamperShaken); }
+            foreach (var s in scampers)
+            {
+                if (s.state == ScamperState.Gone || s.burstSeen == burstNo) continue;
+                if (Vector2.Distance(s.Centre, new Vector2(x, y)) < reach + SCAMPER_HW)
+                {
+                    s.burstSeen = burstNo; s.hits++;
+                    if (s.state != ScamperState.Thrown) { s.state = ScamperState.Down; s.vx = 0; }
+                    s.t = BOT_DOWN_TIME;
+                    events.Add(SimEvent.BotDown);
+                }
+            }
+        }
+
+        // The nearest walkable surface at or below (px, py): the top of any terrain segment under that x.
+        public float FloorBelow(float px, float py)
+        {
+            float best = float.MaxValue;
+            foreach (var s in segs)
+            {
+                float lo = Mathf.Min(s.ax, s.bx), hi = Mathf.Max(s.ax, s.bx);
+                if (hi - lo < 0.01f || px < lo || px > hi) continue;
+                float yy = Mathf.Lerp(s.ay, s.by, (px - s.ax) / (s.bx - s.ax));
+                if (yy >= py && yy < best) best = yy;
+            }
+            return best;
+        }
+    }
+}

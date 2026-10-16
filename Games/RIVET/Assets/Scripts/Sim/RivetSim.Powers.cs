@@ -45,10 +45,12 @@ namespace Rivet.Sim
 
         void InitPowers(LevelDef def)
         {
-            canWallJump = def.powerWallJump; canGlide = def.powerGlide; canShield = def.powerShield; canBurst = def.powerBurst;
+            canWallJump = def.powerWallJump; canGlide |= def.powerGlide; canShield = def.powerShield; canBurst = def.powerBurst;
             foreach (var b in def.bots) bots.Add(new Bot { def = b, u = b.phase, pos = Vector2.Lerp(b.A, b.B, b.phase) });
             foreach (var t in def.turrets) turretT.Add(t.phase * t.interval);
             InitLoaders(def);
+            InitScampers(def);
+            InitTremors(def);
         }
 
         void ResetPowers()
@@ -57,6 +59,8 @@ namespace Rivet.Sim
             shieldT = 0; shieldCool = 0; shieldNeedsRelease = false; burstT = 0;
             bolts.Clear();
             ResetLoaders();
+            ResetScampers();
+            ResetTremors();
         }
 
         // Called on the frame the Static Burst button goes down.
@@ -106,6 +110,7 @@ namespace Rivet.Sim
                     b.burstSeen = burstNo; b.downT = BOT_DOWN_TIME; b.hits++; events.Add(SimEvent.BotDown);
                 }
             BurstLoaders(reach);
+            BurstScampers(reach);
             bolts.RemoveAll(o => Vector2.Distance(o.pos, new Vector2(x, y)) < reach);
         }
 
@@ -117,6 +122,7 @@ namespace Rivet.Sim
             jumpBuf = 0; jumping = true; usedDouble = false; glideArmed = true; gliding = false;
             wallT = 0; wallLock = WALL_LOCK; power = 1.4f; squash = 0.3f;
             events.Add(SimEvent.WallJump);
+            ShakeOffScamper();
             return true;
         }
 
