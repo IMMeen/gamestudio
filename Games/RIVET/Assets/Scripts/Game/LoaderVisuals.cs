@@ -28,6 +28,7 @@ namespace Rivet.Game
             public List<Material> sensors = new();
             public Light light;
             public float yaw, glow, slump;
+            public ShockOutline shock; public bool was;
         }
         readonly List<View> views = new();
         LoaderArt art;
@@ -56,6 +57,7 @@ namespace Rivet.Game
                 v.light.transform.localPosition = new Vector3(0, 1.2f, -1.0f);   // in front of the terrain faces so it lights the wall
                 v.light.type = LightType.Point; v.light.color = Idle; v.light.range = 1.6f; v.light.intensity = 0.6f; v.light.shadows = LightShadows.None;
                 v.yaw = -Yaw * (l.def.dir >= 0 ? 1 : -1);
+                v.shock = ShockOutline.Make(transform, fx);
                 views.Add(v);
             }
         }
@@ -137,6 +139,20 @@ namespace Rivet.Game
                 var v = views[i]; var l = s.loaders[i];
                 v.root.localPosition = RivetSpace.ToWorld(l.x, l.def.y, 0);
 
+                // hit by a burst: it locks rigid mid-pose in a crackle of lightning, its optic overloaded, then slumps
+                // dark and sparks for a couple of seconds (ShockOutline)
+                if (l.Down && !v.was) v.shock.Strike(v.root); else if (!l.Down && v.was) v.shock.Stop();
+                v.was = l.Down;
+                bool rigid = l.Down && v.shock.Rigid;
+                if (rigid)
+                {
+                    v.root.localPosition += (Vector3)(Random.insideUnitCircle * 0.008f);   // a shiver, nothing more
+                    var over = new Color(0.7f, 0.9f, 1f);
+                    foreach (var m in v.sensors) m.SetColor("_EmissionColor", over * Random.Range(3f, 6f));
+                    v.light.color = over; v.light.intensity = Random.Range(1.5f, 3f);
+                    continue;   // pose, turn and slump all hold
+                }
+
                 // turn towards where it's heading (60 degrees, so the optic still reads), slowly: it's heavy
                 float yawTo = -Yaw * l.dir;
                 v.yaw = Mathf.MoveTowards(v.yaw, yawTo, TurnRate * dt);
@@ -154,7 +170,6 @@ namespace Rivet.Game
                 foreach (var m in v.sensors) m.SetColor("_EmissionColor", col * k * flick);
                 v.light.color = col; v.light.intensity = l.Down ? 0 : Mathf.Lerp(0.6f, 2.2f, v.glow);
                 v.light.range = Mathf.Lerp(1.6f, 2.6f, v.glow);
-                if (l.Down && fx && Random.value < dt * 2) fx.Spray(v.root.position + new Vector3(0, 1.1f, -0.4f), 3, new Color(0.75f, 0.9f, 1f), 0.2f, 0.8f);
 
                 if (!v.graph.IsValid()) continue;
                 // which clip: walking (wander/converge while moving), idle (standing, disabled), sense, attack

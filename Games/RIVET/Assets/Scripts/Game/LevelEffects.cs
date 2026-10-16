@@ -223,6 +223,9 @@ namespace Rivet.Game
         public void Spray(Vector3 at, int n, Color c, float vMin = 0.4f, float vMax = 1.6f, float gravity = 0.4f) =>
             Burst(at, n, c, vMin, vMax, 0.2f, 0.5f, 0.02f, 0.05f, gravity: gravity);
 
+        // Electrical sparks off something shorting out: bigger and longer-lived than a spray, and they fall.
+        public void Sparks(Vector3 at, int n, Color c) => Burst(at, n, c, 0.5f, 2f, 0.3f, 0.7f, 0.03f, 0.07f, gravity: 1.3f);
+
         // An orb drained from Rivet: a cyan cell of light streaming from him to the top of the meter's fill.
         public void OrbToMeter(Vector3 from, Vector3 meterTop, float time)
         {

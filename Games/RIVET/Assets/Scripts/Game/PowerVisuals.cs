@@ -44,7 +44,7 @@ namespace Rivet.Game
         readonly List<Light> turretFlash = new();
         readonly List<Transform> boltPool = new();
         Material boltMat;
-        class BotView { public Transform t; public Material eye; public Light light; public bool drone; }
+        class BotView { public Transform t; public Material eye; public Light light; public bool drone, was; public ShockOutline shock; }
         readonly List<BotView> bots = new();
 
         public static PowerVisuals Build(Transform parent, System.Func<RivetSim> sim, Transform rivet, LevelEffects fx)
@@ -85,17 +85,7 @@ namespace Rivet.Game
             return lr;
         }
 
-        // A lightning stroke: the soft dot is sampled down its middle column only, so the line is soft across its
-        // width but doesn't fade towards its ends.
-        LineRenderer Bolt(string name, int points, float width)
-        {
-            var lr = Line(name, points, width, Color.white);
-            lr.textureMode = LineTextureMode.Stretch;
-            lr.sharedMaterial.SetTextureScale("_BaseMap", new Vector2(0, 1));
-            lr.sharedMaterial.SetTextureOffset("_BaseMap", new Vector2(0.5f, 0));
-            lr.numCapVertices = 2;
-            return lr;
-        }
+        LineRenderer Bolt(string name, int points, float width) => Lightning.Line(transform, name, points, width);
 
         static Light PointLight(Transform parent, Vector3 pos, Color c, float range, float intensity)
         {
@@ -175,7 +165,7 @@ namespace Rivet.Game
                 else Prim(PrimitiveType.Cube, "Treads", root, new Vector3(0, -0.08f, 0), new Vector3(0.32f, 0.06f, 0.26f), tread);
                 var eye = Lit(BotRed, 0, 0.1f, BotRed * 2.5f);
                 Prim(PrimitiveType.Sphere, "Eye", root, new Vector3(0, 0.03f, -0.13f), Vector3.one * 0.07f, eye);
-                bots.Add(new BotView { t = root, eye = eye, drone = drone, light = PointLight(root, new Vector3(0, 0, -0.6f), BotRed, 1.2f, 0.8f) });
+                bots.Add(new BotView { t = root, eye = eye, drone = drone, light = PointLight(root, new Vector3(0, 0, -0.6f), BotRed, 1.2f, 0.8f), shock = ShockOutline.Make(transform, fx) });
             }
         }
 
@@ -233,20 +223,12 @@ namespace Rivet.Game
         // New random shape for an arc: a midpoint-displaced main stroke and one fork branching off it.
         static void Restrike(Arc a, float len)
         {
-            Jag(a.jag, len * 0.2f);
+            Lightning.Jag(a.jag, len * 0.2f);
             a.forkAt = Random.Range(4, 11);
             a.forkTurn = Random.Range(25f, 55f) * (Random.value < 0.5f ? -1 : 1);
             a.forkLen = len * Random.Range(0.3f, 0.5f);
-            Jag(a.forkJag, a.forkLen * 0.25f);
+            Lightning.Jag(a.forkJag, a.forkLen * 0.25f);
             a.flick = Random.Range(0.65f, 1.15f);
-        }
-
-        static void Jag(float[] o, float amp)
-        {
-            int n = o.Length; o[0] = o[n - 1] = 0;
-            for (int step = n - 1; step > 1; step /= 2, amp *= 0.55f)
-                for (int i = step / 2; i < n - 1; i += step)
-                    o[i] = (o[i - step / 2] + o[i + step / 2]) / 2 + Random.Range(-amp, amp);
         }
 
         void Stroke(LineRenderer core, LineRenderer glow, Vector3 from, Vector3 to, float[] jag)
@@ -375,17 +357,21 @@ namespace Rivet.Game
             }
             foreach (var l in turretFlash) l.intensity = Mathf.Max(0, l.intensity - dt * 12);
 
-            // bots: follow the sim; a disabled bot slumps, its eye goes dark and it spits the odd spark
+            // bots: follow the sim. A burst locks a bot rigid in a crackle of lightning, its eye overloaded white,
+            // then it slumps with its eye dark, sparking for a couple of seconds (ShockOutline)
             for (int i = 0; i < bots.Count && i < s.bots.Count; i++)
             {
                 var v = bots[i]; var b = s.bots[i];
-                v.t.localPosition = RivetSpace.ToWorld(b.pos, 0);
                 bool down = b.Down;
-                v.eye.SetColor("_EmissionColor", down ? Color.black : BotRed * (2f + 0.5f * Mathf.Sin(Time.time * 6 + i)));
+                if (down && !v.was) v.shock.Strike(v.t); else if (!down && v.was) v.shock.Stop();
+                v.was = down;
+                bool rigid = down && v.shock.Rigid, slumped = down && !rigid;
+                v.t.localPosition = RivetSpace.ToWorld(b.pos, 0);
+                if (rigid) v.t.localPosition += (Vector3)(Random.insideUnitCircle * 0.006f);   // a shiver, nothing more
+                v.eye.SetColor("_EmissionColor", slumped ? Color.black : rigid ? ArcWhite * Random.Range(2.5f, 5f) : BotRed * (2f + 0.5f * Mathf.Sin(Time.time * 6 + i)));
                 v.light.intensity = down ? 0 : 0.8f;
-                v.t.localRotation = Quaternion.Euler(0, b.dir > 0 ? 25 : -25, down ? (v.drone ? 0 : 12) : 0);
-                if (v.drone) v.t.localPosition += new Vector3(0, down ? -0.05f : 0.01f * Mathf.Sin(Time.time * 8 + i), 0);
-                if (down && fx && Random.value < dt * 2) fx.Spray(v.t.position + new Vector3(0, 0.08f, -0.1f), 3, Static, 0.2f, 0.8f);
+                v.t.localRotation = Quaternion.Euler(0, b.dir > 0 ? 25 : -25, slumped ? (v.drone ? 0 : 12) : 0);
+                if (v.drone) v.t.localPosition += new Vector3(0, slumped ? -0.05f : rigid ? 0 : 0.01f * Mathf.Sin(Time.time * 8 + i), 0);
             }
         }
     }
