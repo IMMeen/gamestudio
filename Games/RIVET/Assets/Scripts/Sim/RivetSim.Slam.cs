@@ -1,0 +1,55 @@
+using UnityEngine;
+
+namespace Rivet.Sim
+{
+    // Ground Slam (minimum version, 2026-10-17): in mid-air, press down and Rivet drives straight down; when he hits the
+    // ground a shockwave runs SLAM_REACH either way along it. Like a Static Burst it destroys any Scamper it reaches
+    // (minor enemies die to one hit) and takes one red hexagon off a Heavy Loader. Slamming down onto a Scamper
+    // destroys it too, and he carries on down. Rivet has it wherever he has his Static Burst (Act Two, the sandbox).
+    public partial class RivetSim
+    {
+        public const float SLAM_VY = 1150, SLAM_REACH = 130, SLAM_DY = 70;
+
+        public bool canSlam;
+        public bool SlamAvailable => canSlam || canBurst;
+        public bool slamming;
+        bool slamReq;
+
+        // Called on the frame down (S / Down / d-pad down) goes down.
+        public void PressSlam() { if (SlamAvailable) slamReq = true; }
+
+        // Before gravity: start the dive.
+        void SlamStart()
+        {
+            if (!slamReq) return;
+            slamReq = false;
+            if (slamming || grounded || coyote > 0 || chain != null || infuse > 0 || exiting > 0) return;
+            slamming = true; vy = SLAM_VY; vx *= 0.25f;
+            jumping = false; gliding = false; glideArmed = false; power = 1.5f;
+            events.Add(SimEvent.Slam);
+        }
+
+        // After collision: hold the dive until he lands, then the shockwave.
+        void SlamStep()
+        {
+            if (!slamming) return;
+            if (!grounded) { vy = Mathf.Max(vy, SLAM_VY * 0.9f); vx *= 0.9f; return; }
+            slamming = false; squash = 1; power = 1.6f;
+            events.Add(SimEvent.SlamLand);
+            float feet = y + R;
+            foreach (var s in scampers)
+                if (s.state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap or ScamperState.Down
+                    && Mathf.Abs(s.x - x) < SLAM_REACH + SCAMPER_HW && Mathf.Abs(s.y - feet) < SLAM_DY)
+                    DestroyScamper(s);
+            foreach (var l in loaders)
+            {
+                if (l.destroyed) continue;
+                float gap = Mathf.Max(0, Mathf.Abs(l.x - x) - LOADER_HW);
+                if (gap < SLAM_REACH && Mathf.Abs(l.def.y - feet) < SLAM_DY) HitLoader(l);
+            }
+            foreach (var b in bots)
+                if (Vector2.Distance(b.pos, new Vector2(x, feet)) < SLAM_REACH)
+                { b.downT = BOT_DOWN_TIME; b.hits++; events.Add(SimEvent.BotDown); }
+        }
+    }
+}

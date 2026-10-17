@@ -16,6 +16,7 @@ namespace Rivet.Sim
         public const float LOADER_SENSE_T = 1.2f, LOADER_ATTACK_T = 1.8f, LOADER_IMPACT_T = 0.85f;
         public const float LOADER_REACH = 95;                                 // start the swing when the target is this close in front
         public const float LOADER_SMASH_X0 = 20, LOADER_SMASH_X1 = 135, LOADER_SMASH_H = 120;   // the hit zone, in front of its centre
+        public const int BOSS_HEX = 3;                                        // the Heavy Loader is a boss: three red hexagons
         const float LOADER_LEG = 6f, LOADER_IDLE = 3f, LOADER_SENSE_COOL = 1.5f;
 
         public enum LoaderState { Wander, Idle, Sense, Converge, Attack }
@@ -27,7 +28,9 @@ namespace Rivet.Sim
             public int dir, target = -2, idles;   // target: -1 Rivet, 0.. an orb, -2 none
             public int hits, burstSeen;           // times a Static Burst has struck it; the burst that last did
             public bool struck, moving;
-            public bool Down => downT > 0;
+            public int hp = BOSS_HEX, hpMax = BOSS_HEX;   // red hexagons; each Static Burst or Ground Slam hit takes one
+            public bool destroyed;                    // out of hexagons: a dead wreck, no longer solid
+            public bool Down => downT > 0 || destroyed;
             public bool Alert => !Down && (state == LoaderState.Sense || state == LoaderState.Converge || state == LoaderState.Attack);
             public Vector2 Centre => new(x, def.y - LOADER_H / 2);
         }
@@ -44,6 +47,7 @@ namespace Rivet.Sim
         {
             foreach (var l in loaders)
             {
+                if (resetAll) { l.hp = l.hpMax; l.destroyed = false; }
                 l.x = l.def.x; l.dir = l.def.dir >= 0 ? 1 : -1; l.state = LoaderState.Wander; l.t = 0;
                 l.legT = l.def.phase * LOADER_LEG; l.downT = 0; l.senseCool = 0; l.target = -2; l.struck = false; l.idles = 0;
             }
@@ -86,11 +90,21 @@ namespace Rivet.Sim
         void BurstLoaders(float reach)
         {
             foreach (var l in loaders)
-                if (l.burstSeen != burstNo && DistToBody(l) < reach)
+                if (!l.destroyed && l.burstSeen != burstNo && DistToBody(l) < reach)
                 {
-                    l.burstSeen = burstNo; l.downT = BOT_DOWN_TIME; l.state = LoaderState.Wander; l.target = -2; l.t = 0; l.hits++;
-                    events.Add(SimEvent.LoaderDown);
+                    l.burstSeen = burstNo;
+                    HitLoader(l);
                 }
+        }
+
+        // A Static Burst or Ground Slam hit: one red hexagon off, and it's disabled for BOT_DOWN_TIME; the last one
+        // destroys it.
+        void HitLoader(Loader l)
+        {
+            l.hits++; l.hp = Mathf.Max(0, l.hp - 1);
+            l.state = LoaderState.Wander; l.target = -2; l.t = 0;
+            if (l.hp == 0) { l.destroyed = true; l.downT = 0; events.Add(SimEvent.LoaderDestroyed); }
+            else { l.downT = BOT_DOWN_TIME; events.Add(SimEvent.LoaderDown); }
         }
 
         float DistToBody(Loader l)
@@ -105,6 +119,7 @@ namespace Rivet.Sim
             foreach (var l in loaders)
             {
                 l.moving = false;
+                if (l.destroyed) continue;
                 l.idleClock += l.Down ? dt * 0.25f : dt;
                 l.senseCool = Mathf.Max(0, l.senseCool - dt);
                 if (l.Down)
@@ -211,7 +226,7 @@ namespace Rivet.Sim
                 {
                     vx = l.dir * 420; vy = Mathf.Min(vy, -320); events.Add(SimEvent.ShieldBlock);
                 }
-                else { Die(false); return true; }
+                else if (Hurt(LOADER_DAMAGE, l.x)) return true;
             }
             return false;
         }

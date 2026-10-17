@@ -39,7 +39,7 @@ namespace Rivet.Game
         // understanding of the mission (he turns green as he beams out through an exit); red is aggression, for the
         // physical enemies of the later Devastation street levels (not used in Act 1 yet). Add new states here.
         public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
-        Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() ? EyeRed : EyeBlue;
+        Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() || sim.hurtT > 0 ? EyeRed : EyeBlue;
 
         // Act Two: red (aggression) while Scampers are on him or coming for him nearby
         bool Threatened()
@@ -78,7 +78,9 @@ namespace Rivet.Game
             ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f), ["glide"] = new Color(0.55f, 1f, 0.75f),
         };
 
-        enum State { Title, Playing, Cleared, End, Cutscene, Editor }
+        enum State { Title, Playing, Cleared, End, Cutscene, Editor, GameOver }
+        int levelStartWallet;                         // what the wallet held when the level began (Restart level)
+        readonly HashSet<RivetSim.Loader> wreckedLoaders = new();
         enum Mode { Story, Custom, Playtest, Sandbox }
         Mode mode = Mode.Story;
         int customIndex = -1;
@@ -123,6 +125,8 @@ namespace Rivet.Game
             ui.SelectLevel += i => { SelectLevel(i); Play(); };
             ui.Next += AdvanceFromCleared;
             ui.Title += GoTitle;
+            ui.ResumeCheckpoint += ResumeFromCheckpoint;
+            ui.RestartLevel += RestartLevel;
             GoTitle();
         }
 
@@ -214,7 +218,7 @@ namespace Rivet.Game
         {
             if (def.fixedPowers || builtinIndex < 0) return Challenges.NewSim(def, wallet);
             var (magnet, dbl) = Levels.PowersBefore(builtinIndex);
-            return new RivetSim(def, wallet, magnet, dbl, Levels.GlideBefore(builtinIndex)) { canBurst = def.powerBurst || Levels.BurstFrom(builtinIndex) };
+            return new RivetSim(def, wallet, magnet, dbl, Levels.GlideBefore(builtinIndex)) { canBurst = def.powerBurst || Levels.BurstFrom(builtinIndex), HexMax = Levels.HexagonsFor(builtinIndex) };
         }
 
         void PlayCustomLevel(int k)
@@ -302,7 +306,8 @@ namespace Rivet.Game
 
             sim = newSim;
             prevX = sim.x; prevY = sim.y;
-            deathsSeen = sim.deaths; flareT = 0; collapsedFx.Clear();
+            deathsSeen = sim.deaths; flareT = 0; collapsedFx.Clear(); wreckedLoaders.Clear();
+            levelStartWallet = sim.wallet;
 
             levelRoot = new GameObject("Level");
             bool city = def.backdrop == "city";
@@ -332,6 +337,54 @@ namespace Rivet.Game
             foreach (var c in sim.checkpoints) ticks.Add(HeightFraction(c.pos.y));
             ui?.SetLevel(title, def.vertical, ticks);
             ui?.ShowWallet(!def.challenge);
+        }
+
+        // ---------------- health: game over ----------------
+        // Out of hexagons: the screen dims and the game-over menu offers the checkpoint, a restart or the main menu.
+        void OnGameOver()
+        {
+            state = State.GameOver;
+            audioFx.SetHum(false, 0, false);
+            if (fx && sim.y < RivetSim.DEATH_Y) fx.Sparks(RivetSpace.ToWorld(sim.x, sim.y, -0.3f), 26, new Color(1f, 0.55f, 0.3f));
+            ui.ShowGameOver(sim.cpHealth);
+        }
+
+        void ResumeFromCheckpoint()
+        {
+            if (state != State.GameOver) return;
+            sim.ResumeFromCheckpoint();
+            prevX = sim.x; prevY = sim.y; acc = 0;
+            deathsSeen = sim.deaths; wreckedLoaders.Clear(); collapsedFx.Clear();
+            fade = 1;
+            state = State.Playing;
+            ui.ShowGame();
+        }
+
+        void RestartLevel()
+        {
+            if (state != State.GameOver) return;
+            switch (mode)
+            {
+                case Mode.Custom: PlayCustomLevel(customIndex); break;
+                case Mode.Playtest: EditorPlaytest(sim.level); break;
+                case Mode.Sandbox: PlaySandbox(); break;
+                default: LoadLevel(levelIndex, levelStartWallet); Play(); break;
+            }
+        }
+
+        // Rivet's hexagons (top left) and each Heavy Loader's red ones above its head.
+        void UpdateHealthHud()
+        {
+            var h = ui.Health;
+            h.Visible = sim.mortal;
+            h.Set(sim.health, sim.HexMax, sim.Draining, Time.deltaTime);
+            for (int k = 0; k < sim.loaders.Count; k++)
+            {
+                var l = sim.loaders[k];
+                var over = cam.WorldToScreenPoint(RivetSpace.ToWorld(l.x, l.def.y - RivetSim.LOADER_H - 30, 0));
+                h.SetBoss(k, over, l.hp, l.hpMax, !l.destroyed && over.x > -40 && over.x < Screen.width + 40);
+            }
+            h.HideBossesFrom(sim.loaders.Count);
         }
 
         // ---------------- challenge mode ----------------
@@ -884,6 +937,8 @@ namespace Rivet.Game
             bool glideHeld = (kb != null && kb.gKey.isPressed) || (pad != null && pad.rightTrigger.ReadValue() > 0.5f);
             bool shieldHeld = (kb != null && kb.cKey.isPressed) || (pad != null && pad.leftTrigger.ReadValue() > 0.5f);
             bool burstDown = (kb != null && kb.fKey.wasPressedThisFrame) || (pad != null && pad.buttonNorth.wasPressedThisFrame);
+            // Ground Slam: down in mid-air
+            bool downDown = (kb != null && (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame)) || (pad != null && pad.dpad.down.wasPressedThisFrame);
 
             fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
             ui.Fade = fade;
@@ -897,6 +952,7 @@ namespace Rivet.Game
             if (state != State.Playing)
             {
                 audioFx.SetHum(false, 0, false);
+                if (state == State.GameOver) UpdateHealthHud();
                 // menus own the input; the level behind just animates
                 UpdateCamera(Time.deltaTime);
                 UpdateVisuals();
@@ -929,6 +985,7 @@ namespace Rivet.Game
             if (padADown) sim.PressJump(JumpSource.PadA);
             if (magDown) sim.PressMagnet();
             if (burstDown) sim.PressBurst();
+            if (downDown) sim.PressSlam();
 
             acc = Mathf.Min(acc + Time.deltaTime, 0.25f);
             var inp = new SimInput
@@ -964,6 +1021,7 @@ namespace Rivet.Game
             var active = new List<bool>(sim.checkpoints.Count);
             foreach (var c in sim.checkpoints) active.Add(c.active);
             ui.UpdateHud(sim.wallet, !sim.canJump, HeightFraction(sim.y), active);
+            UpdateHealthHud();
         }
 
         bool OnCatwalk() => sim.catwalks.Exists(c => c.state != RivetSim.CatwalkState.Gone && sim.x > c.x && sim.x < c.x + c.w && Mathf.Abs(sim.y + RivetSim.R - (c.y + c.dy)) < 6);
@@ -1027,7 +1085,37 @@ namespace Rivet.Game
                     case SimEvent.BayOpen: shake = 3; if (fx) fx.BayOpened(); break;
                     case SimEvent.NotEnoughOrbs: ui.Banner("NOT ENOUGH ORBS", $"{sim.wallet} / {sim.level.cubby.cost}", 2.5f, new Color(1f, 0.38f, 0.32f)); break;
                     case SimEvent.Orb: break; // the wallet pulses when the orb's spark reaches it (UpdateVisuals)
-                    case SimEvent.Die: case SimEvent.AcidDeath: fade = 1; prevX = sim.x; prevY = sim.y; break;
+                    case SimEvent.Die: case SimEvent.AcidDeath: if (!sim.defeated) fade = 1; prevX = sim.x; prevY = sim.y; break;
+                    case SimEvent.Hurt:
+                        shake = Mathf.Max(shake, 5);
+                        if (fx) fx.Sparks(RivetSpace.ToWorld(sim.x, sim.y, -0.3f), 14, new Color(1f, 0.45f, 0.3f));
+                        break;
+                    case SimEvent.GameOver: OnGameOver(); break;
+                    case SimEvent.SlamLand:
+                        shake = Mathf.Max(shake, 7);
+                        if (fx)
+                        {
+                            var feet = RivetSpace.ToWorld(sim.x, sim.y + RivetSim.R, -0.2f);
+                            fx.Land(RivetSpace.ToWorld(sim.x, sim.y + RivetSim.R), true);
+                            fx.Spray(feet, 26, new Color(0.62f, 0.58f, 0.52f), 0.8f, 3.2f, 0.9f);
+                            fx.Sparks(feet, 12, new Color(0.6f, 0.85f, 1f));
+                        }
+                        break;
+                    case SimEvent.ScamperDestroyed:
+                        if (fx) foreach (var w in sim.wrecked) { var at = RivetSpace.ToWorld(w.x, w.y, -0.3f); fx.Sparks(at, 16, new Color(0.75f, 0.9f, 1f)); fx.Spray(at, 10, new Color(0.55f, 0.22f, 0.12f), 0.6f, 2.4f, 1.2f); }
+                        sim.wrecked.Clear();
+                        break;
+                    case SimEvent.LoaderDestroyed:
+                        shake = Mathf.Max(shake, 6);
+                        foreach (var l in sim.loaders)
+                            if (l.destroyed && wreckedLoaders.Add(l) && fx)
+                            {
+                                var at = RivetSpace.ToWorld(l.x, l.def.y - 90, -0.4f);
+                                fx.Sparks(at, 40, new Color(0.75f, 0.9f, 1f));
+                                fx.Spray(at, 30, new Color(0.55f, 0.4f, 0.15f), 0.6f, 2.8f, 1.2f);
+                                fx.Spray(RivetSpace.ToWorld(l.x, l.def.y, -0.3f), 24, new Color(0.62f, 0.58f, 0.52f), 0.5f, 2.2f, 0.8f);
+                            }
+                        break;
                     case SimEvent.WallJump: if (fx) fx.Spray(RivetSpace.ToWorld(sim.x - sim.wallSide * RivetSim.R, sim.y, -0.1f), 10, new Color(1f, 0.75f, 0.4f)); break;
                     case SimEvent.Burst: if (powerFx) powerFx.OnBurst(RivetSpace.ToWorld(sim.x, sim.y)); break;
                     case SimEvent.ShieldBlock: if (powerFx) powerFx.OnShieldBlock(RivetSpace.ToWorld(sim.x, sim.y, -0.2f)); break;
@@ -1124,6 +1212,12 @@ namespace Rivet.Game
                 case SimEvent.TremorStart: audioFx.Play("tremor"); audioFx.Rumble(0.5f, 0.1f, 2500); break;
                 case SimEvent.DebrisLoose: audioFx.Play("debrisLoose", 0.6f); break;
                 case SimEvent.DebrisCrash: audioFx.Play("debrisCrash"); audioFx.Rumble(0.6f, 0.3f, 160); break;
+                case SimEvent.Hurt: audioFx.Play("hurt"); audioFx.Rumble(0.7f, 0.5f, 200); break;
+                case SimEvent.GameOver: audioFx.Play("gameOver"); audioFx.Rumble(0.8f, 0.4f, 600); break;
+                case SimEvent.Slam: audioFx.Play("slam", 0.7f); break;
+                case SimEvent.SlamLand: audioFx.Play("slamLand"); audioFx.Rumble(0.9f, 0.6f, 220); break;
+                case SimEvent.ScamperDestroyed: audioFx.Play("wreck", 0.7f); break;
+                case SimEvent.LoaderDestroyed: audioFx.Play("wreck"); audioFx.Play("loaderSmash", 0.6f); audioFx.Rumble(0.9f, 0.5f, 400); break;
             }
         }
 
@@ -1154,7 +1248,9 @@ namespace Rivet.Game
         {
             float t = acc / RivetSim.STEP;
             float x = Mathf.Lerp(prevX, sim.x, t), y = Mathf.Lerp(prevY, sim.y, t);
-            rivetRoot.gameObject.SetActive(!sim.gone);
+            // just hit: Rivet blinks through his moment of grace
+            bool blinkOff = sim.hurtT > 0 && state == State.Playing && (int)(sim.hurtT * 14) % 2 == 1;
+            rivetRoot.gameObject.SetActive(!sim.gone && !blinkOff);
             rivetRoot.localPosition = RivetSpace.ToWorld(x, y);
             // teleporting out: Rivet shrinks into the beam, then blinks out at the halfway pop
             float tk = sim.exiting > 0 ? 1 - sim.exiting / RivetSim.EXIT_T : 0;

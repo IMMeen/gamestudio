@@ -26,7 +26,7 @@ namespace Rivet.Game
         static readonly Color Green = new(0.45f, 1f, 0.6f);
         static readonly Color Red = new(1f, 0.38f, 0.32f);
 
-        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels, Sandbox;
+        public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels, Sandbox, ResumeCheckpoint, RestartLevel;
         UnityEngine.UI.Button customButton, editButton;
         TextMeshProUGUI soundLabel;
 
@@ -56,7 +56,8 @@ namespace Rivet.Game
         InputSystemUIInputModule module;
         bool padAwake, reenableModule;
 
-        public bool MenuOpen => titlePanel.activeSelf || clearedPanel.activeSelf || endPanel.activeSelf;
+        public bool MenuOpen => titlePanel.activeSelf || clearedPanel.activeSelf || endPanel.activeSelf || (gameOverPanel.activeSelf && gameOverT >= GameOverDelay);
+        public HealthHud Health { get; private set; }
 
         public static RivetUI Create(Transform parent, int levelCount, Func<int, string> levelName)
         {
@@ -86,6 +87,7 @@ namespace Rivet.Game
             BuildTitle(levelCount, nameOf);
             BuildCleared();
             BuildEnd();
+            BuildGameOver();
 
             // Sound button, top right (M toggles too)
             var sound = MakeButton(root, "Sound: on (M)", 11, 22, () => MuteClicked?.Invoke());
@@ -174,8 +176,9 @@ namespace Rivet.Game
                 "Roll  ← → / A D / left stick        Jump  Space / ↑ / W / (A)  (hold for higher)\n" +
                 "Magnetize in mid-air  X / Shift / (X)        Climb a chain  ↑ ↓        Let go  Space / (A)\n" +
                 "Restart from checkpoint  R / Back        Title  Esc / Start        Pick a level  1-9, 0\n" +
-                "Sandbox only:  Wall jump  jump at a wall        Glide  G / RT        Shield  C / LT        Static burst  F / (Y)",
-                11, Cream, FontStyles.Normal, 70);
+                "Act Two:  Static burst  F / (Y)        Ground slam  ↓ / S in mid-air\n" +
+                "Sandbox only:  Wall jump  jump at a wall        Glide  G / RT        Shield  C / LT",
+                11, Cream, FontStyles.Normal, 84);
             block.alignment = TextAlignmentOptions.Center;
             controlsBlock = block.gameObject;
             controlsBlock.SetActive(false);
@@ -296,18 +299,84 @@ namespace Rivet.Game
             endPanel.SetActive(false);
         }
 
+        // Game over (Matt, 2026-10-17): the screen dims, then a menu asks whether to resume from the last checkpoint
+        // (with the hexagons Rivet had when he reached it), restart the level, or go back to the main menu.
+        GameObject gameOverPanel;
+        UnityEngine.UI.Image gameOverDim;
+        RectTransform gameOverBox;
+        UnityEngine.UI.Button resumeButton, restartButton, menuButton;
+        TextMeshProUGUI gameOverNote;
+        float gameOverT;
+        const float GameOverDelay = 0.9f, GameOverDim = 0.7f;
+
+        void BuildGameOver()
+        {
+            gameOverPanel = new GameObject("GameOver", typeof(RectTransform));
+            var gp = (RectTransform)gameOverPanel.transform; gp.SetParent(root, false); Stretch(gp);
+            gameOverDim = Img("Dim", gp, new Color(0, 0, 0, 0)); Stretch(gameOverDim.rectTransform);
+            gameOverDim.raycastTarget = true;   // the level behind can't be clicked
+            var panel = SteelPanel("Panel", gp);
+            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(400, 236));
+            gameOverBox = panel;
+            var v = Vertical(panel, 6, new RectOffset(24, 24, 18, 16));
+            Label(v, "POWER LOST", 40, Red, FontStyles.Bold, 46).characterSpacing = 10;
+            gameOverNote = Label(v, "", 14, Dim, FontStyles.Normal, 40);
+            resumeButton = MakeButton(v, "Resume from checkpoint", 17, 32, () => ResumeCheckpoint?.Invoke());
+            restartButton = MakeButton(v, "Restart level", 15, 28, () => RestartLevel?.Invoke());
+            menuButton = MakeButton(v, "Main menu", 15, 28, () => Title?.Invoke());
+            UnityEngine.UI.Navigation Nav(UnityEngine.UI.Selectable up, UnityEngine.UI.Selectable down) =>
+                new() { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
+            resumeButton.navigation = Nav(menuButton, restartButton);
+            restartButton.navigation = Nav(resumeButton, menuButton);
+            menuButton.navigation = Nav(restartButton, resumeButton);
+            gameOverPanel.SetActive(false);
+        }
+
+        // hexagonsAtCheckpoint: what resuming gives back, shown under the title.
+        public void ShowGameOver(float hexagonsAtCheckpoint)
+        {
+            clearedPanel.SetActive(false);
+            gameOverPanel.SetActive(true);
+            gameOverT = 0;
+            gameOverBox.gameObject.SetActive(false);
+            gameOverDim.color = new Color(0, 0, 0, 0);
+            float h = Mathf.Round(hexagonsAtCheckpoint * 10) / 10;
+            string hx = h == Mathf.Floor(h) ? $"{h:0}" : $"{h:0.0}";
+            gameOverNote.text = $"Rivet is out of energy.\nThe checkpoint gives him back {hx} hexagon{(h == 1 ? "" : "s")}.";
+            EventSystem.current?.SetSelectedGameObject(null);
+        }
+
+        public void HideGameOver() => gameOverPanel.SetActive(false);
+
+        void UpdateGameOver(float dt)
+        {
+            if (!gameOverPanel.activeSelf) return;
+            bool wasShown = gameOverT >= GameOverDelay;
+            gameOverT += dt;
+            gameOverDim.color = new Color(0, 0, 0, GameOverDim * Mathf.SmoothStep(0, 1, Mathf.Clamp01(gameOverT / GameOverDelay)));
+            if (!wasShown && gameOverT >= GameOverDelay)
+            {
+                gameOverBox.gameObject.SetActive(true);
+                gameOverPopT = 0;
+                Select(resumeButton);
+            }
+            gameOverPopT = Mathf.Min(1, gameOverPopT + dt / 0.15f);
+            gameOverBox.localScale = Vector3.one * Overshoot(gameOverPopT);
+        }
+        float gameOverPopT = 1;
+
         void BuildHud()
         {
             hud = new GameObject("HUD", typeof(RectTransform));
             var h = (RectTransform)hud.transform; h.SetParent(root, false); Stretch(h);
 
             levelName = Label(h, "", 15, Cream, FontStyles.Normal, 22);
-            Corner(levelName.rectTransform, new Vector2(0, 1), new Vector2(16, -10), new Vector2(520, 22));
+            Corner(levelName.rectTransform, new Vector2(0, 1), new Vector2(16, -45), new Vector2(520, 22));
             levelName.alignment = TextAlignmentOptions.TopLeft;
 
             walletGroup = new GameObject("Wallet", typeof(RectTransform)).GetComponent<RectTransform>();
             walletGroup.SetParent(h, false);
-            Corner(walletGroup, new Vector2(0, 1), new Vector2(16, -34), new Vector2(160, 24));
+            Corner(walletGroup, new Vector2(0, 1), new Vector2(16, -69), new Vector2(160, 24));
             // the wallet sits on a small steel plate (art review item 14)
             var plate = Img("Plate", walletGroup, new Color(0.11f, 0.115f, 0.125f, 0.82f));
             plate.sprite = PlateSprite(); plate.type = UnityEngine.UI.Image.Type.Simple;
@@ -324,7 +393,7 @@ namespace Rivet.Game
             wallet.alignment = TextAlignmentOptions.Left;
 
             jumpOffline = Label(h, "Jump: offline", 13, Red, FontStyles.Normal, 20);
-            Corner(jumpOffline.rectTransform, new Vector2(0, 1), new Vector2(36, -64), new Vector2(200, 20));
+            Corner(jumpOffline.rectTransform, new Vector2(0, 1), new Vector2(36, -99), new Vector2(200, 20));
             jumpOffline.alignment = TextAlignmentOptions.TopLeft;
             // a warning triangle in front of it
             var warn = Img("Warning", jumpOffline.rectTransform, Red);
@@ -332,7 +401,7 @@ namespace Rivet.Game
             Corner(warn.rectTransform, new Vector2(0, 1), new Vector2(-20, 1), new Vector2(15, 13));
 
             walletNote = Label(h, "", 12, Amber, FontStyles.Italic, 18);
-            Corner(walletNote.rectTransform, new Vector2(0, 1), new Vector2(16, -80), new Vector2(360, 18));
+            Corner(walletNote.rectTransform, new Vector2(0, 1), new Vector2(16, -115), new Vector2(360, 18));
             walletNote.alignment = TextAlignmentOptions.TopLeft;
 
             bannerBig = Label(h, "", 30, Amber, FontStyles.Bold, 40);
@@ -352,27 +421,31 @@ namespace Rivet.Game
             var goal = Img("Exit", meter, Green).rectTransform;
             goal.anchorMin = goal.anchorMax = new Vector2(0.5f, 1); goal.sizeDelta = new Vector2(15, 4);
             meter.gameObject.SetActive(false);
+
+            // Rivet's health hexagons, top left above everything else, and the bosses' red ones (HealthHud)
+            Health = HealthHud.Create(h);
         }
 
         // ---------------- public API ----------------
         public void ShowTitle()
         {
-            titlePanel.SetActive(true); clearedPanel.SetActive(false); endPanel.SetActive(false);
+            titlePanel.SetActive(true); clearedPanel.SetActive(false); endPanel.SetActive(false); gameOverPanel.SetActive(false);
             hud.SetActive(false);
             Select(startButton);
         }
 
         public void HideAll()
         {
-            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false);
+            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false); gameOverPanel.SetActive(false);
             hud.SetActive(false);
             EventSystem.current?.SetSelectedGameObject(null);
         }
 
         public void ShowGame()
         {
-            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false);
+            titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false); gameOverPanel.SetActive(false);
             hud.SetActive(true);
+            Health.ResetFeedback();
             EventSystem.current?.SetSelectedGameObject(null);
         }
 
@@ -506,6 +579,7 @@ namespace Rivet.Game
             if (clearedBox) clearedBox.localScale = Vector3.one * Overshoot(popT);
             bannerBig.rectTransform.localScale = Vector3.one * Overshoot(bannerPopT);
             UpdateFlights(dt);
+            UpdateGameOver(dt);
             walletPulse = Mathf.Max(0, walletPulse - dt);
             walletGroup.localScale = Vector3.one * (1 + walletPulse * 0.8f);
             bannerTime = Mathf.Max(0, bannerTime - dt);
@@ -616,6 +690,7 @@ namespace Rivet.Game
             if (titlePanel.activeSelf) Select(startButton);
             else if (clearedPanel.activeSelf) Select(nextButton);
             else if (endPanel.activeSelf) Select(endButton);
+            else if (gameOverPanel.activeSelf && gameOverT >= GameOverDelay) Select(resumeButton);
         }
 
         // ---------------- helpers ----------------

@@ -148,12 +148,14 @@ namespace Rivet.Tests
         public void Shield_CarriesRivetThroughTheAlwaysOnZappers()
         {
             var sim = At(14700, 460);
-            Run(sim, 4, s => new SimInput { move = 1, shieldHeld = true }, s => s.x > 15000 || s.deaths > 0, "shielded");
-            Assert.AreEqual(0, sim.deaths);
+            Run(sim, 4, s => new SimInput { move = 1, shieldHeld = true }, s => s.x > 15000 || s.hurts > 0, "shielded");
+            Assert.AreEqual(0, sim.hurts);
 
             var bare = At(14700, 460);
-            Run(bare, 4, s => new SimInput { move = 1 }, s => s.x > 15000 || s.deaths > 0, "unshielded");
-            Assert.AreEqual(1, bare.deaths, "The always-on zapper kills without the shield");
+            Run(bare, 4, s => new SimInput { move = 1 }, s => s.x > 15000 || s.hurts > 0, "unshielded");
+            Assert.AreEqual(1, bare.hurts, "The always-on zapper zaps Rivet without the shield");
+            Assert.AreEqual(bare.HexMax - RivetSim.TRAP_DAMAGE, bare.health, 1e-4f, "a zap costs one hexagon");
+            Assert.AreEqual(0, bare.deaths, "and knocks him back rather than respawning him");
         }
 
         [Test]
@@ -161,10 +163,10 @@ namespace Rivet.Tests
         {
             var sim = At(15250, 460);
             for (int i = 0; i < 1.9f / Dt; i++) sim.Step(Dt, new SimInput { shieldHeld = true });
-            Assert.AreEqual(0, sim.deaths, "Bolts fired at a shielded Rivet are absorbed");
+            Assert.AreEqual(0, sim.hurts, "Bolts fired at a shielded Rivet are absorbed");
             var bare = At(15250, 460);
-            for (int i = 0; i < 4f / Dt && bare.deaths == 0; i++) bare.Step(Dt, new SimInput());
-            Assert.AreEqual(1, bare.deaths, "A bolt kills an unshielded Rivet");
+            for (int i = 0; i < 4f / Dt && bare.hurts == 0; i++) bare.Step(Dt, new SimInput());
+            Assert.AreEqual(1, bare.hurts, "A bolt zaps an unshielded Rivet for a hexagon");
         }
 
         [Test]
@@ -196,8 +198,8 @@ namespace Rivet.Tests
         public void TouchingAnActiveBot_IsFatal()
         {
             var sim = At(15950, 460);
-            Run(sim, 10, _ => new SimInput { move = 1 }, s => s.deaths > 0 || s.x > 16500, "rolling into the crawler");
-            Assert.AreEqual(1, sim.deaths);
+            Run(sim, 10, _ => new SimInput { move = 1 }, s => s.hurts > 0 || s.x > 16500, "rolling into the crawler");
+            Assert.AreEqual(1, sim.hurts);
         }
 
         // ---- 9 Corrupted Robots: the Heavy Loaders (section x 18450-22000; loaders[1] starts at x 19000; loaders[0] is the quick-test one by the start) ----
@@ -213,10 +215,11 @@ namespace Rivet.Tests
                 if (l.state == RivetSim.LoaderState.Sense) sensed = true;
                 lastState = l.state; lastT = l.t;   // (respawning resets the robots, so remember the step before)
                 return new SimInput();
-            }, s => s.deaths > 0, "waiting for the smash");
+            }, s => s.hurts > 0, "waiting for the smash");
             Assert.IsTrue(sensed, "It senses Rivet as an energy source first");
             Assert.AreEqual(RivetSim.LoaderState.Attack, lastState);
-            Assert.GreaterOrEqual(lastT + Dt, RivetSim.LOADER_IMPACT_T - 1e-4f, "Rivet dies on the impact frame, not at the start of the wind-up");
+            Assert.GreaterOrEqual(lastT + Dt, RivetSim.LOADER_IMPACT_T - 1e-4f, "Rivet is hit on the impact frame, not at the start of the wind-up");
+            Assert.AreEqual(sim.HexMax - RivetSim.LOADER_DAMAGE, sim.health, 1e-4f, "a Heavy Loader's smash takes one whole hexagon");
         }
 
         [Test]
@@ -230,8 +233,8 @@ namespace Rivet.Tests
                 if (l.state == RivetSim.LoaderState.Attack) fled = true;   // the moment the swing starts, roll away for half a second
                 if (fled) rolled += Dt;
                 return new SimInput { move = fled && rolled < 0.5f ? -1 : 0 };
-            }, s => s.deaths > 0 || (fled && l.state == RivetSim.LoaderState.Attack && l.t > RivetSim.LOADER_ATTACK_T - 0.05f), "escaping the swing");
-            Assert.AreEqual(0, sim.deaths);
+            }, s => s.hurts > 0 || (fled && l.state == RivetSim.LoaderState.Attack && l.t > RivetSim.LOADER_ATTACK_T - 0.05f), "escaping the swing");
+            Assert.AreEqual(0, sim.hurts);
         }
 
         [Test]

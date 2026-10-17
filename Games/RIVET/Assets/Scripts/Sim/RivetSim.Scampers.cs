@@ -22,14 +22,14 @@ namespace Rivet.Sim
         public const float SCAMPER_DOWN = 2.2f, SCAMPER_STOMP_DOWN = 2.8f, SCAMPER_STOMP_BOUNCE = 520;
         const float SCAMPER_PACE = 2.2f, SCAMPER_PAUSE = 1.1f, SCAMPER_SENSE_T = 0.35f;
 
-        public enum ScamperState { Wander, Sense, Chase, Leap, Cling, Thrown, Down, Gone }
+        public enum ScamperState { Wander, Sense, Chase, Leap, Cling, Thrown, Down, Gone, Destroyed }
         public class Scamper
         {
             public ScamperDef def;
             public ScamperState state;
             public float x, y, vx, vy, t, legT, leapCool, runDist, clock, downFor;
             public int dir, hits, burstSeen;
-            public bool moving, pausing;
+            public bool moving, pausing, doomed;   // doomed: flung by a Static Burst, destroyed when it lands
             public bool Active => state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap;
             public bool Alert => state is ScamperState.Sense or ScamperState.Chase or ScamperState.Leap or ScamperState.Cling;
             public Vector2 Centre => new(x, y - SCAMPER_H / 2);
@@ -55,6 +55,8 @@ namespace Rivet.Sim
             clingers.Clear();
             foreach (var s in scampers)
             {
+                if (s.state == ScamperState.Destroyed && !resetAll) continue;   // destroyed robots stay destroyed until a resume
+                s.doomed = false;
                 s.x = s.def.x; s.y = s.def.y; s.vx = s.vy = 0; s.state = ScamperState.Wander; s.t = 0;
                 s.legT = s.def.phase * SCAMPER_PACE; s.leapCool = 0; s.pausing = false;
                 s.dir = ((int)(s.def.x / 37)) % 2 == 0 ? 1 : -1;
@@ -121,7 +123,11 @@ namespace Rivet.Sim
 
                     case ScamperState.Thrown:
                         s.t += dt;
-                        if (Fly(s, dt, keepToStrip: false)) { s.state = ScamperState.Down; s.t = s.downFor; }
+                        if (Fly(s, dt, keepToStrip: false))
+                        {
+                            if (s.doomed) DestroyScamper(s);
+                            else { s.state = ScamperState.Down; s.t = s.downFor; }
+                        }
                         break;
 
                     case ScamperState.Down:
@@ -139,6 +145,9 @@ namespace Rivet.Sim
 
             if (exiting > 0 || gone) return false;
 
+            Drain(dt);   // each Scamper on him drains his health
+            if (defeated) return true;
+
             // the pile rides on Rivet
             for (int k = 0; k < clingers.Count; k++)
             {
@@ -154,6 +163,7 @@ namespace Rivet.Sim
                 float cx = Mathf.Clamp(x, s.x - SCAMPER_HW, s.x + SCAMPER_HW), cy = Mathf.Clamp(y, s.y - SCAMPER_H, s.y);
                 if ((me - new Vector2(cx, cy)).sqrMagnitude >= R * R) continue;
                 bool fromAbove = vy > 60 && y < s.y - SCAMPER_H + 6 && prevY < y;
+                if (fromAbove && slamming) { DestroyScamper(s); continue; }   // slammed straight through it
                 if (fromAbove)
                 {
                     s.state = ScamperState.Down; s.t = SCAMPER_STOMP_DOWN; s.vx = 0; s.vy = 0; s.hits++;
@@ -229,20 +239,30 @@ namespace Rivet.Sim
                     int dir = k == 1 ? -1 : 1;   // top one up and to the right, the shoulders either way
                     c.burstSeen = burstNo;
                     Throw(c, dir, k == 0 ? 170 : 330 + 40 * k, 470 + 50 * k, BOT_DOWN_TIME);
+                    c.doomed = true;   // minor enemies die to one hit: it flails through the air and breaks up where it lands
                 }
                 events.Add(SimEvent.ScamperShaken);
             }
             foreach (var s in scampers)
             {
-                if (s.state == ScamperState.Gone || s.burstSeen == burstNo) continue;
+                if (s.state is ScamperState.Gone or ScamperState.Destroyed || s.burstSeen == burstNo) continue;
                 if (Vector2.Distance(s.Centre, new Vector2(x, y)) < reach + SCAMPER_HW)
                 {
-                    s.burstSeen = burstNo; s.hits++;
-                    if (s.state != ScamperState.Thrown) { s.state = ScamperState.Down; s.vx = 0; }
-                    s.t = BOT_DOWN_TIME;
-                    events.Add(SimEvent.BotDown);
+                    s.burstSeen = burstNo;
+                    if (s.state == ScamperState.Thrown) s.doomed = true;
+                    else DestroyScamper(s);
                 }
             }
+        }
+
+        // One hit from a Static Burst or Ground Slam: it's destroyed (and stays so until a resume from checkpoint).
+        public readonly System.Collections.Generic.List<Vector2> wrecked = new();   // where robots were destroyed this step (for the visuals)
+        void DestroyScamper(Scamper s)
+        {
+            clingers.Remove(s);
+            s.state = ScamperState.Destroyed; s.hits++; s.vx = s.vy = 0; s.doomed = false;
+            wrecked.Add(s.Centre);
+            events.Add(SimEvent.ScamperDestroyed);
         }
 
         // The nearest walkable surface at or below (px, py): the top of any terrain segment under that x.

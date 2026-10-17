@@ -7,7 +7,8 @@ namespace Rivet.Sim
     public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen,
         WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire,
         LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed,
-        ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash }
+        ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash,
+        Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -120,6 +121,8 @@ namespace Rivet.Sim
             // nothing to pay for: no bay, a free one, or a power Rivet already has
             bayOpen = def.cubby == null || def.cubby.cost <= 0 || HasSkill(def.cubby.grants);
             InitPowers(def);
+            mortal = !def.challenge;   // Challenge Mode is timed, not survived
+            resetAll = false;
         }
 
         static float Frac(float v) => v - Mathf.Floor(v);
@@ -174,8 +177,9 @@ namespace Rivet.Sim
         public void Step(float dt, SimInput inp)
         {
             if (exiting > 0) { ExitStep(dt); return; }
-            if (gone) return;
+            if (gone || defeated) return;
             runTime += dt;
+            hurtT = Mathf.Max(0, hurtT - dt);
             spawnGrace = Mathf.Max(0, spawnGrace - dt);
             UpdateLifts(dt);
             PowerInput(dt, inp);
@@ -251,6 +255,7 @@ namespace Rivet.Sim
                 events.Add(SimEvent.Jump); glideArmed = true; gliding = false;
             }
             TryWallJump();
+            SlamStart();
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
             {
                 usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
@@ -309,6 +314,7 @@ namespace Rivet.Sim
             grounded = contactGround; nx = contactNx; ny = contactNy;
             onElev = contactGround ? contactElev : null;
             AfterContact();
+            SlamStep();
             lastImpact = contactImpact;
             if (onElev != null) vy = 0;
             if (grounded)
@@ -343,7 +349,7 @@ namespace Rivet.Sim
             foreach (var o in orbs)
                 if (!o.got && !o.smashed && Vector2.Distance(new Vector2(x, y), o.pos) < R + 10) { o.got = true; wallet++; events.Add(SimEvent.Orb); }
             foreach (var c in checkpoints)
-                if (!c.active && Mathf.Abs(x - c.pos.x) < 36 && Mathf.Abs(y - (c.pos.y - 30)) < 70) { c.active = true; cp = c; events.Add(SimEvent.Checkpoint); }
+                if (!c.active && Mathf.Abs(x - c.pos.x) < 36 && Mathf.Abs(y - (c.pos.y - 30)) < 70) { c.active = true; cp = c; cpHealth = health; events.Add(SimEvent.Checkpoint); }
 
             float ex = level.exit.x, ey = level.exit.y;
             if (ExitLocked && x > ex - R && x < ex + EXIT_W + R && y > ey - EXIT_H && y < ey)
@@ -356,8 +362,8 @@ namespace Rivet.Sim
             }
             if (UpdateThreats(dt) || UpdateLoaders(dt) || UpdateScampers(dt) || UpdateTremors(dt)) return;
             foreach (var t in level.toxic)
-                if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
-            if (y > DEATH_Y) Die(false);
+                if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Fall(true); return; }
+            if (y > DEATH_Y) Fall(false);
         }
 
         void UpdateLifts(float dt)

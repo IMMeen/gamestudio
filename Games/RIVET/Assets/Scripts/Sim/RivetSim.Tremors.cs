@@ -79,8 +79,9 @@ namespace Rivet.Sim
                 if (exiting <= 0 && !gone && Vector2.Distance(new Vector2(c.x, c.y), me) < R + DEBRIS_R)
                 {
                     if (ShieldOn) { c.landed = true; c.y = y - R - DEBRIS_R; events.Add(SimEvent.ShieldBlock); continue; }
-                    Die(false);
-                    return true;
+                    c.landed = true; c.y = y - R - DEBRIS_R; events.Add(SimEvent.DebrisCrash);
+                    if (Hurt(TRAP_DAMAGE, c.x)) return true;
+                    continue;
                 }
                 if (c.y + DEBRIS_R * 0.5f >= c.floor) { c.y = c.floor - DEBRIS_R * 0.5f; c.landed = true; events.Add(SimEvent.DebrisCrash); }
                 else if (c.y > DEATH_Y) chunks.RemoveAt(i);

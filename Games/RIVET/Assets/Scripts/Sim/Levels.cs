@@ -53,6 +53,9 @@ namespace Rivet.Sim
         // Act Two: Rivet has his Static Burst from Level 11 on; it's how he frees himself from a pile of Scampers.
         public static bool BurstFrom(int i) => i >= ActTwoStart;
 
+        // Rivet's health hexagons: three to start, one more for each act he reaches (Act Two: four).
+        public static float HexagonsFor(int i) => i >= ActTwoStart ? 4 : 3;
+
         // Glide is bought in Act Two (the Level 12 Upgrade Chamber).
         public static bool GlideBefore(int i)
         {

@@ -155,7 +155,7 @@ namespace Rivet.Game
             for (int i = 0; i < views.Count && i < s.scampers.Count; i++)
             {
                 var v = views[i]; var c = s.scampers[i];
-                bool show = c.state != RivetSim.ScamperState.Gone;
+                bool show = c.state != RivetSim.ScamperState.Gone && c.state != RivetSim.ScamperState.Destroyed;
                 if (v.root.gameObject.activeSelf != show) v.root.gameObject.SetActive(show);
                 if (!show) continue;
                 if (c.state != v.last) { v.stateT = 0; if (c.state == RivetSim.ScamperState.Thrown) v.spin = 0; v.last = c.state; } else v.stateT += dt;

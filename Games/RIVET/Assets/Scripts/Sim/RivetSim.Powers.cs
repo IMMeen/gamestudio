@@ -58,6 +58,7 @@ namespace Rivet.Sim
             gliding = false; glideArmed = false; glideFuel = GLIDE_TIME; wallT = 0; wallLock = 0;
             shieldT = 0; shieldCool = 0; shieldNeedsRelease = false; burstT = 0; burstCool = 0;   // the burst is ready on respawn
             bolts.Clear();
+            hurtT = 0; slamming = false; slamReq = false;
             ResetLoaders();
             ResetScampers();
             ResetTremors();
@@ -174,7 +175,7 @@ namespace Rivet.Sim
                         x = b.pos.x + away.x * (R + BOT_R + 1); y = b.pos.y + away.y * (R + BOT_R + 1);
                         vx = away.x * 320; vy = Mathf.Min(vy, away.y * 320 - 120); events.Add(SimEvent.ShieldBlock);
                     }
-                    else { Die(false); return true; }
+                    else if (Hurt(TRAP_DAMAGE, b.pos.x)) return true;
                 }
             }
 
@@ -199,7 +200,7 @@ namespace Rivet.Sim
                 {
                     bolts.RemoveAt(i);
                     if (ShieldOn) events.Add(SimEvent.ShieldBlock);
-                    else { Die(false); return true; }
+                    else if (Hurt(TRAP_DAMAGE, o.pos.x - o.vx)) return true;
                 }
             }
 
@@ -208,7 +209,7 @@ namespace Rivet.Sim
                 foreach (var z in level.zappers)
                     if (ZapperOn(z) && Mathf.Abs(x - z.x) < R + 4 && y + R > z.yTop && y - R < z.yBottom)
                     {
-                        if (!ShieldOn) { Die(false); return true; }
+                        if (!ShieldOn && Hurt(TRAP_DAMAGE, z.x)) return true;
                     }
             return false;
         }

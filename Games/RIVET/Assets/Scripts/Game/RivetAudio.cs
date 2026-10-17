@@ -156,6 +156,12 @@ namespace Rivet.Game
             Add("go", s => { s.Tone(990, 0.35f, Wave.Square, 0.05f); s.Tone(1320, 0.3f, Wave.Triangle, 0.04f, 0, 0.05f); });
             Add("win", s => { float[] f = { 523, 659, 784, 1046 }; for (int i = 0; i < f.Length; i++) s.Tone(f[i], 0.3f, Wave.Triangle, 0.06f, 0, i * 0.13f); });
             Add("splash", s => s.Noise(0.5f, 0.15f, 2800));
+            // health (2026-10-17): a hit costs a hexagon, the run ends when they're gone; Ground Slam; a robot destroyed
+            Add("hurt", s => { s.Noise(0.12f, 0.3f, 1800); s.Tone(420, 0.22f, Wave.Square, 0.04f, -260); s.Tone(180, 0.18f, Wave.Sawtooth, 0.03f, -60, 0.04f); });
+            Add("gameOver", s => { s.Tone(392, 0.5f, Wave.Triangle, 0.05f, -40); s.Tone(311, 0.5f, Wave.Triangle, 0.05f, -30, 0.35f); s.Tone(196, 1.2f, Wave.Sawtooth, 0.04f, -120, 0.7f); s.Noise(0.8f, 0.08f, 600, 0.7f); });
+            Add("slam", s => s.Tone(700, 0.18f, Wave.Sawtooth, 0.03f, -500));
+            Add("slamLand", s => { s.Noise(0.45f, 0.45f, 240); s.Tone(48, 0.45f, Wave.Square, 0.06f, -18); s.Noise(0.2f, 0.2f, 2600, 0.02f); });
+            Add("wreck", s => { s.Noise(0.35f, 0.3f, 3200); s.Tone(1100, 0.3f, Wave.Square, 0.03f, -950); s.Tone(90, 0.3f, Wave.Sawtooth, 0.04f, -50, 0.05f); });
 
             // cutscene images (csSound / roofSound)
             Add("intro1", s => { s.Tone(90, 0.5f, Wave.Sawtooth, 0.03f, -40); s.Noise(0.3f, 0.08f, 900); s.Noise(0.6f, 0.3f, 400, 0.18f); s.Tone(70, 0.6f, Wave.Sawtooth, 0.05f, -35, 0.18f); });

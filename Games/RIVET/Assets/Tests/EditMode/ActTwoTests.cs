@@ -302,7 +302,7 @@ namespace Rivet.Tests
             foreach (var s in pile) Assert.AreEqual(RivetSim.ScamperState.Thrown, s.state);
             Assert.Less(pile[0].vx * pile[1].vx, 0f, "flung both ways");
             for (int k = 0; k < 3 / Dt && pile.Exists(s => s.state == RivetSim.ScamperState.Thrown); k++) sim.Step(Dt, new SimInput());
-            foreach (var s in pile) Assert.AreEqual(RivetSim.ScamperState.Down, s.state, "they land and stay down a while");
+            foreach (var s in pile) Assert.AreEqual(RivetSim.ScamperState.Destroyed, s.state, "minor enemies die to one hit: they break up where they land");
             Assert.AreEqual(0, sim.deaths);
         }
 
@@ -447,14 +447,14 @@ namespace Rivet.Tests
             var sim = Level(11); sim.scampers.Clear();
             Place(sim, 3700, 460);
             int loose = 0;
-            for (int k = 0; k < 14 / Dt && sim.deaths == 0; k++)
+            for (int k = 0; k < 14 / Dt && sim.hurts == 0; k++)
             {
                 sim.events.Clear(); sim.Step(Dt, new SimInput());
                 loose += sim.events.FindAll(e => e == SimEvent.DebrisLoose).Count;
                 sim.x = 3700; sim.vx = 0;   // he just stands there
             }
             Assert.Greater(loose, 0, "a tremor shakes chunks loose");
-            Assert.AreEqual(1, sim.deaths, "standing still under the ruins through a tremor gets him hit");
+            Assert.AreEqual(1, sim.hurts, "standing still under the ruins through a tremor gets him hit");
         }
 
         [Test]

@@ -157,10 +157,12 @@ namespace Rivet.Game
                 // turn towards where it's heading (60 degrees, so the optic still reads), slowly: it's heavy
                 float yawTo = -Yaw * l.dir;
                 v.yaw = Mathf.MoveTowards(v.yaw, yawTo, TurnRate * dt);
-                v.slump = Mathf.MoveTowards(v.slump, l.Down ? 1 : 0, dt * (l.Down ? 4 : 1.5f));
+                // destroyed (out of red hexagons): it keels right over into a dead wreck that smoulders with sparks
+                v.slump = Mathf.MoveTowards(v.slump, l.destroyed ? 2.4f : l.Down ? 1 : 0, dt * (l.Down ? 4 : 1.5f));
+                if (l.destroyed && fx && Random.value < dt * 1.5f) fx.Sparks(RivetSpace.ToWorld(l.x + Random.Range(-30f, 30f), l.def.y - 70, -0.4f), 3, new Color(0.8f, 0.9f, 1f));
                 v.root.localRotation = Quaternion.Euler(0, v.yaw, 0);
                 if (v.model) v.model.localRotation = Quaternion.Euler(v.slump * 12, 0, 0);
-                if (v.model) v.model.localPosition = new Vector3(0, -0.04f * v.slump, 0);
+                if (v.model) v.model.localPosition = new Vector3(0, -0.04f * v.slump - (l.destroyed ? 0.12f * (v.slump - 1) : 0), 0);
 
                 // optic: dim olive wandering, flaring yellow-green when it senses energy, dark when disabled
                 float target = l.Down ? 0 : l.Alert ? 1 : 0.25f;
