@@ -45,6 +45,7 @@ Version numbers: builds use `major.minor.patch` (minor for new features, patch f
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.11 | 2026-10-17 | Matches build v0.5.3. Pages 27-29 rebuilt and six pages added (35 in all): section 16 Open Items (Act Two from Level 14, Flingers planned, Static Burst unlock, editor and Unity-era gaps); section 17 Sandbox with the quick-test Heavy Loader, section 9, the Sandbox in the level editor and Static Burst as lightning with a live hit window; new section 18 Corrupted Robots (Heavy Loader, Static Burst hit reaction, Flingers planned); new section 19 Act Two: The Devastation (city elements, tremors and debris, the Scamper and its pile rules, Levels 11-13, the spare-orb rule, testing). Contents, bookmarks and cover updated. Made with Tools/Docs/spec_v1_11.py and capture_act2.ps1 (act2_goto.cs). |
 | 1.10 | 2026-10-13 | Section 17: the sandbox is opened from the level grid (S tile). Made with Tools/Docs/spec_v1_10.py. |
 | 1.9 | 2026-10-13 | New section 17, Sandbox and Test Powers (pp. 28-29): the sandbox, the four test powers, the threats and the eight sections, with stills; contents and bookmarks updated. Made with Tools/Docs/spec_v1_9.py and capture_sandbox.ps1. |
 | 1.8 | 2026-10-12 | Sealed charging bays with the orb meter (sections 5 and 6, new bay and orb thumbnails); intro crate described with a warning symbol; level, cutscene stills re-captured from build v0.2.9. Made with Tools/Docs/spec_v1_8.py and capture_stills.ps1. |
