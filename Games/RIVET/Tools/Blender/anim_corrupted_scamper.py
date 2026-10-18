@@ -5,6 +5,9 @@ Reads  Art/Blender/CorruptedRobot_Scamper.blend        (the rigged, unanimated m
 Writes Art/Blender/CorruptedRobot_Scamper_Anim.blend   (model + actions)
        Assets/Art/Models/CorruptedRobot_Scamper.fbx    (replaces the static export: same mesh, rig and materials, plus clips)
 
+The Cable.L.01-07 / Cable.R.01-07 and CableTip.L/R bones are never keyed (the FBX bake writes them at rest); the game
+drives them as a spring chain.
+
 Clips (30 fps, keyed every frame, root in place: the Root bone never moves, so game code owns all motion; travel is
 along the model's forward, Unity -Z before the game turns it):
   Scamper_Run     loop 0.5 s   scampering sprint. The stance foot's toe claws slide back at exactly RUN_SPEED (1.5 u/s,
@@ -157,11 +160,18 @@ def rest_feet():
     return {s: (LEG[s]["toe"].copy(), I3) for s in "LR"}
 
 
+# The head cords (concept v0.5; point attribute "cord" = 1) are left out of the floor checks: the
+# game swings them with a spring chain and keeps them off the ground, so the clips (which never key the Cable bones)
+# are posed exactly as before the cords existed.
+_cord = mesh.data.attributes.get("cord")
+BODY_VERTS = [i for i in range(len(mesh.data.vertices)) if not (_cord and _cord.data[i].value)]
+
+
 def lowest_z():
     dg = bpy.context.evaluated_depsgraph_get()
     ev = mesh.evaluated_get(dg)
     me = ev.to_mesh()
-    z = min(v.co.z for v in me.vertices)
+    z = min(me.vertices[i].co.z for i in BODY_VERTS)
     ev.to_mesh_clear()
     return z
 

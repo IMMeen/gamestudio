@@ -56,7 +56,7 @@ namespace Rivet.Sim
         // Rivet's health hexagons: three to start, one more for each act he reaches (Act Two: four).
         public static float HexagonsFor(int i) => i >= ActTwoStart ? 4 : 3;
 
-        // Glide is bought in Act Two (the Level 12 Upgrade Chamber).
+        // Glide is bought in Act Two (the Level 11 Upgrade Chamber).
         public static bool GlideBefore(int i)
         {
             for (int k = 0; k < i; k++) if (Get(k).cubby?.grants == "glide") return true;
@@ -416,6 +416,8 @@ namespace Rivet.Sim
         // Level 12: the broken streets. Cars to climb, two cracks, a toxic pit, a lone Scamper under the signs, then
         // packs of two and three; tremors (from the van roof on) shake debris off the ruins before the second crack
         // and over the bus. Docs/Reviews/Level11_Flow_Review_v1.md fixes 1, 2, 4 and 5 (written when this was Level 11).
+        // Thrown wrecks (Docs/Reviews/ActTwo_Orbs_Vehicles_Review_v1.md): an upturned car bridges the widest crack and
+        // another is tipped up against the bus as a ramp.
         static LevelDef BrokenStreets() => new LevelDef
         {
             name = "The Broken Streets",
@@ -429,9 +431,16 @@ namespace Rivet.Sim
                 Concat(CrackLeft(4380), P(7120,Street, 7120,-300, 7400,-300, 7400,FB)),
             },
             toxic = new List<Vector3> { new(1900, 2080, Waste) },
-            vehicles = new List<VehicleDef> { new("car", 560), new("van", 2700, flip: true), new("car", 5000), new("bus", 5480) },
+            vehicles = new List<VehicleDef>
+            {
+                new("car", 560), new("van", 2700, flip: true),
+                VehicleDef.Thrown("car", 3980, 178, 504),             // upturned across the widest crack, boot and bonnet on the lips: a bridge 90 px up
+                VehicleDef.Thrown("car", 5056, 18),                   // tipped up against the bus: its roof is a ramp to the bus roof
+                new("bus", 5480),
+            },
             // the lone Scamper waits on screen under the signs; the pack of three sits 200 px past the checkpoint
-            scampers = Packs(Pack(400, 540, 1), Pack(2150, 2650, 2), Pack(4640, 4990, 3)),
+            scampers = Packs(Pack(400, 540, 1), Pack(2150, 2650, 4), Pack(4640, 4990, 5)),   // Matt: bigger packs, dropping in from above
+            scampersDrop = true,
             // the first debris ends well before the 280 px crack, so it's never jumped under falling chunks
             debris = new List<DebrisDef> { new(3500, 3900), new(5500, 6450) },
             tremorPeriod = 12, tremorLength = 3.2f, tremorFromX = 3000,   // the first tremor hits as Rivet reaches the van roof
@@ -441,8 +450,8 @@ namespace Rivet.Sim
                 new(1650, 300, "LAND ON ONE TO FLATTEN IT"),
                 new(3050, 100, "TREMORS! WATCH ABOVE"),
             },
-            cells = Pts(300,410, 745,280, 930,330, 1380,340, 1700,410, 1990,370, 2350,410, 2560,410, 2720,300, 3150,160,
-                        3600,410, 3850,410, 4240,330, 4560,410, 4700,410, 5185,270, 5700,140, 6100,140, 6650,410, 6750,410),
+            cells = Pts(300,410, 745,280, 930,330, 1380,340, 1700,410, 1990,370, 2350,410, 2560,410, 2720,300, 2940,162,
+                        3600,410, 3850,410, 4240,322, 4560,410, 4700,410, 5215,228, 5700,140, 6100,140, 6650,410, 6750,410),
             checkpoints = Pts(60,460, 1520,460, 3420,460, 4440,460, 6560,460),
             exit = new Vector2(6900, Street),
             fires = Pts(745,325, 2300,460, 3900,460, 5900,190, 6950,460),
@@ -452,7 +461,8 @@ namespace Rivet.Sim
         // out of reach. The street runs on under it, past Scamper packs and a toxic pit, up a rubble slope onto a
         // rooftop where the Upgrade Chamber sells Glide. Then Rivet jumps off the roof edge and glides back over the
         // street to the deck. Being first, it introduces the Scampers (a lone one under the signs), Static Burst and
-        // the tremors (the first one hits as Rivet reaches the street under the deck).
+        // the tremors (the first one hits as Rivet reaches the street under the deck). Its one thrown wreck, an upturned
+        // car leaning off the van's back across the first toxic pit, teaches that wrecks at odd angles are routes.
         static LevelDef FallenOverpass() => new LevelDef
         {
             name = "The Fallen Overpass",
@@ -470,8 +480,13 @@ namespace Rivet.Sim
                 P(3900,195, 3900,160, 4600,160, 4600,195),   // the overpass deck
             },
             toxic = new List<Vector3> { new(2500, 2720, Waste), new(4760, 4940, Waste) },
-            vehicles = new List<VehicleDef> { new("car", 600), new("van", 1700, flip: true), new("car", 2760, flip: true) },
-            scampers = Packs(Pack(380, 560, 1), Pack(1400, 1650, 2), Pack(3800, 4600, 3), Pack(4960, 5100, 1)),
+            vehicles = new List<VehicleDef>
+            {
+                new("car", 600), new("van", 1700, flip: true),
+                VehicleDef.Thrown("car", 2341, 150, 484),            // upturned, leaning off the van's back across the toxic pit: a ramp down over it
+            },
+            scampers = Packs(Pack(380, 560, 1), Pack(1400, 1650, 3), Pack(3800, 4600, 4), Pack(4960, 5100, 2)),   // the first level: it builds up
+            scampersDrop = true,
             debris = new List<DebrisDef> { new(3600, 4600, 200), new(4960, 5600) },
             tremorPeriod = 10, tremorLength = 3f, tremorFromX = 3600,
             // 18 orbs before the chamber (the deck's two come after Glide): two to spare (Matt: always one or two)
@@ -484,15 +499,16 @@ namespace Rivet.Sim
                 new(5720, -70, "UPGRADE CHAMBER ▶"),
                 new(5720, 10, "GLIDE: JUMP, THEN HOLD G", true, "GLIDE: JUMP, THEN HOLD RT"),
             },
-            cells = Pts(350,410, 785,280, 1250,330, 1520,410, 1835,220, 2100,160, 2610,370, 2960,280, 3430,330, 3700,410,
-                        3950,410, 4850,370, 4500,410, 5030,410, 5300,320, 5550,190, 5900,120, 6100,120, 4150,120, 4300,120),
-            checkpoints = Pts(60,460, 1400,460, 2780,460, 3620,460, 5900,160),
+            cells = Pts(350,410, 785,280, 1250,330, 1520,410, 1835,220, 2100,160, 2520,248, 2690,340, 3430,330, 3700,410,
+                        3950,410, 4850,318, 4500,410, 4985,410, 5300,320, 5550,190, 5800,115, 6100,115, 4150,120, 4300,120),
+            checkpoints = Pts(60,460, 1400,460, 2800,460, 3620,460, 5900,160),
             exit = new Vector2(4000, 160),
             fires = Pts(785,325, 2150,210, 3000,460, 4300,460, 5400,330),
         };
 
         // Level 13: glide put to work. A crevasse too wide to jump, a toxic lake, debris over the middle blocks and a
-        // long glide off a van's roof over a second crevasse, with three packs of Scampers along the way.
+        // long glide off a van's roof over a second crevasse, with three packs of Scampers along the way. Thrown wrecks: a car
+        // dropped nose-down on another at the lake's edge (the launch over it) and one dropped on the van (a higher perch).
         static LevelDef BurningBlocks() => new LevelDef
         {
             name = "The Burning Blocks",
@@ -507,16 +523,23 @@ namespace Rivet.Sim
                 Concat(CrackLeft(6400), P(7500,Street, 7500,-300, 7800,-300, 7800,FB)),
             },
             toxic = new List<Vector3> { new(3000, 3800, Waste) },
-            vehicles = new List<VehicleDef> { new("car", 2500), new("van", 4800, flip: true) },
-            scampers = Packs(Pack(1850, 2450, 3), Pack(4000, 4700, 3), Pack(6550, 7100, 3)),
+            vehicles = new List<VehicleDef>
+            {
+                new("car", 2500),
+                VehicleDef.Thrown("car", 2620, -16, 403),             // dropped nose-down on it, bonnet over the lake: the launch for the glide across
+                new("van", 4800, flip: true),
+                VehicleDef.Thrown("car", 5010, 0, 210),               // dropped on the van's roof: a perch 135 px higher to glide off
+            },
+            scampers = Packs(Pack(1850, 2450, 4), Pack(4000, 4700, 5), Pack(6550, 7100, 5)),
+            scampersDrop = true,
             debris = new List<DebrisDef> { new(3900, 5100), new(6500, 7200) },
             tremorPeriod = 9, tremorLength = 3.5f, tremorPhase = 0.5f,
             signs = new List<Sign> { new(150, 300, "TOO FAR? JUMP, THEN HOLD G", false, "TOO FAR? JUMP, THEN HOLD RT") },
-            cells = Pts(500,410, 1200,300, 1450,300, 1900,410, 2200,410, 2685,280, 3200,380, 3400,380, 3600,380, 3950,410,
-                        4300,410, 4600,410, 4815,300, 5100,160, 5700,250, 5950,195, 6250,300, 6600,410, 6900,410, 7150,410),
+            cells = Pts(500,410, 1180,318, 1450,362, 1900,410, 2200,410, 2830,163, 3200,195, 3420,192, 3640,218, 3950,410,
+                        4300,410, 4600,410, 4815,300, 5195,33, 5650,-2, 5950,50, 6250,95, 6600,410, 6900,410, 7150,410),
             checkpoints = Pts(60,460, 1760,460, 3860,460, 6460,460),
             exit = new Vector2(7300, Street),
-            fires = Pts(2685,325, 3400,500, 4500,460, 5200,210, 7000,460),
+            fires = Pts(2545,378, 3400,500, 4500,460, 5045,133, 7000,460),
         };
     }
 }

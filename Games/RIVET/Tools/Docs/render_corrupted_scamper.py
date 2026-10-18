@@ -5,7 +5,7 @@ Compose with Tools/Docs/compose_corrupted_scamper.ps1.
 Concept v0.3 (head cables): --blend Art/Blender/CorruptedRobot_Scamper_Concept.blend (from build_corrupted_scamper.py
 --cables --concept). When the file has the cable tip empties the views are framed wider for the cables, render-only
 green sparks and glow are added at each tip, and an extra "tip" close-up is shot; compose with
-Tools/Docs/compose_scamper_concept_v0.3.ps1."""
+Tools/Docs/compose_scamper_concept_v0.3.ps1 (built with --armoured) or compose_scamper_concept_v0.4.ps1 (braided cords)."""
 import bpy, math, random, sys, os
 from mathutils import Vector
 
@@ -20,7 +20,20 @@ if "--blend" in args:
 bpy.ops.wm.open_mainfile(filepath=blend)
 sc = bpy.context.scene
 sc.render.engine = "CYCLES"; sc.cycles.samples = int(args[1]) if len(args) > 1 and args[1].isdigit() else 64; sc.cycles.device = "CPU"
-TIPS = [o for o in sc.objects if o.name.startswith("CorruptedRobot_Scamper_CableTip.")]
+# cable tips: the concept empties (v0.3 / v0.4), or the game model's CableTip.L/R bones (head on the emitter, +Y out)
+TIPS = []
+for o in sc.objects:
+    if o.name.startswith("CorruptedRobot_Scamper_CableTip."):
+        TIPS.append(dict(side=o.name[-1], p=o.matrix_world.translation.copy(),
+                         d=(o.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized(),
+                         style=o.parent.get("cable_style", "") if o.parent else ""))
+_rig = sc.objects.get("CorruptedRobot_Scamper_Rig")
+if _rig is not None:
+    for s in "LR":
+        b = _rig.data.bones.get(f"CableTip.{s}")
+        if b is not None:
+            TIPS.append(dict(side=s, p=_rig.matrix_world @ b.head_local,
+                             d=(_rig.matrix_world.to_3x3() @ (b.tail_local - b.head_local)).normalized(), style="game"))
 sc.render.film_transparent = True
 sc.view_settings.view_transform = "Standard"
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
@@ -104,12 +117,11 @@ def halo_mat(name, hexcol, strength):
     return m
 
 
-def sparks_at(tip, seed):
+def sparks_at(tip, seed):   # tip: one of TIPS
     """Render-only VFX stand-in (the game will use a particle effect on the tip empty): ballistic green spark streaks
     spraying out of the emitter, a few loose embers, a glow halo and a small green light."""
     rnd = random.Random(seed)
-    p0 = tip.matrix_world.translation.copy()
-    d = (tip.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized()
+    p0, d = tip["p"].copy(), tip["d"].copy()
     hot, core = emit_mat("fx_spark_hot", "D8FFB0", 28.0), emit_mat("fx_spark", "8CFF3F", 16.0)
     objs = []
     for i in range(18):
@@ -128,10 +140,11 @@ def sparks_at(tip, seed):
         q = p0 + d * rnd.uniform(0.01, 0.05) + Vector((rnd.gauss(0, 0.03), rnd.gauss(0, 0.03), rnd.uniform(-0.07, 0.02)))
         bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=rnd.uniform(0.0012, 0.0022), location=q)
         e = bpy.context.active_object; e.data.materials.append(core); objs.append(e)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=0.026, location=p0 - d * 0.008)
+    big = tip["style"] == "armoured"   # v0.3 plugs were twice the size
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=0.026 if big else 0.016, location=p0 - d * (0.008 if big else 0.006))
     h = bpy.context.active_object; h.data.materials.append(halo_mat("fx_halo", "8CFF3F", 2.2)); h.visible_shadow = False
     objs.append(h)
-    ld = bpy.data.lights.new(f"tipglow{seed}", "POINT"); ld.energy = 1.2; ld.color = (0.45, 1.0, 0.25); ld.shadow_soft_size = 0.01
+    ld = bpy.data.lights.new(f"tipglow{seed}", "POINT"); ld.energy = 1.2 if big else 0.7; ld.color = (0.45, 1.0, 0.25); ld.shadow_soft_size = 0.01
     lo = bpy.data.objects.new(ld.name, ld); sc.collection.objects.link(lo); lo.location = p0 + d * 0.01
     for o in objs:
         o.visible_shadow = False
@@ -149,8 +162,12 @@ if TIPS:   # concept v0.3: framed wider for the cables (they reach 0.59 u up and
     shoot("q34", 35, 10, 0, (0, 0.08, 0.31), (1100, 1200), ortho=False, lens=50, dist=1.55)
     shoot("q34back", 145, 14, 0, (0, 0.08, 0.31), (1100, 1200), ortho=False, lens=50, dist=1.55)
     shoot("face", 15, 6, 0, (0, -0.125, 0.43), (600, 600), ortho=False, lens=85, dist=0.75)
-    t = TIPS[0].matrix_world.translation
-    shoot("tip", 60, 12, 0, (t.x - 0.01, t.y - 0.01, t.z + 0.01), (600, 600), ortho=False, lens=85, dist=0.55)
+    tl = next((o for o in TIPS if o["side"] == "L"), TIPS[0])
+    t = tl["p"]
+    if tl["style"] in ("braid", "game"):   # v0.4 on: the cord resting down the arm
+        shoot("tip", 80, 10, 0, (t.x, t.y, t.z + 0.045), (600, 600), ortho=False, lens=85, dist=0.6)
+    else:
+        shoot("tip", 60, 12, 0, (t.x - 0.01, t.y - 0.01, t.z + 0.01), (600, 600), ortho=False, lens=85, dist=0.55)
     show_rivet(True)
     shoot("scale", 0, 0, 1.10, (-0.15, 0, 0.31), (1300, 900))
     print("SCAMPER_RENDERS_DONE")

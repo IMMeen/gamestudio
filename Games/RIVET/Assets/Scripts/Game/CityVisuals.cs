@@ -74,10 +74,10 @@ namespace Rivet.Game
             foreach (var v in def.vehicles)
             {
                 string name = v.kind switch { "van" => "Wreck_Van", "bus" => "Wreck_Bus", _ => "Wreck_Car" };
-                float L = v.Length;
-                // pivot at the rear, bottom; a flipped wreck faces left, so it's mirrored about its own length
-                var at = RivetSpace.ToWorld(v.flip ? v.x + L : v.x, v.y, 0);
-                var go = kit.Spawn(name, transform, at, new Vector3(v.flip ? -1 : 1, 1, 1));
+                // pivot at the rear, bottom; a flipped wreck faces left, so it's mirrored about its own length; a thrown
+                // one turns in the screen plane exactly as its collision does (VehicleDef.ModelPose)
+                var (at, turn, scale) = v.ModelPose();
+                var go = kit.Spawn(name, transform, at, scale, turn);
                 if (!go)
                 {
                     go = LevelBuilder.Extrude(name, v.Points, rustMat, transform, 1.15f);
@@ -476,6 +476,20 @@ namespace Rivet.Game
             go.transform.localPosition = -piece.bounds.center * s;
             foreach (var r in go.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.On; Soot(r, 0.7f); }
             return pivot;
+        }
+
+        // A dark blot to lie on the street under something about to land (a tremor chunk, a Scamper dropping in): flat,
+        // its own material so its darkness can be set per use.
+        public static GameObject MakeShadowBlot(Transform parent)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = ShadowQuad();
+            var m = LevelEffects.AlphaBlend();
+            m.SetTexture("_BaseMap", ShadowDot());
+            m.SetColor("_BaseColor", new Color(0, 0, 0, 0));
+            var r = go.GetComponent<Renderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
+            return go;
         }
 
         // The built-in quad has no vertex colours, and the particle shader multiplies by them: on D3D the missing

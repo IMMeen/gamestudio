@@ -29,7 +29,7 @@ namespace Rivet.Sim
         public class LoaderItem { public float x, y = 460, x0, x1, phase; public int dir = 1; }
         // Act Two (the city streets)
         public class ScamperItem { public float x, y = 460, x0, x1, phase; }
-        public class VehicleItem { public string kind = "car"; public float x, y = 460; public bool flip; }
+        public class VehicleItem { public string kind = "car"; public float x, y = 460, rot; public bool flip, thrown; }
         public class DebrisItem { public float x0, x1, top = 80; }
 
         public int v = 2;
@@ -66,6 +66,7 @@ namespace Rivet.Sim
         public List<DebrisItem> debris = new();
         public List<Pt> fires = new();
         public float tremorPeriod, tremorLength = 3, tremorPhase, tremorFromX = -99999;
+        public bool scampersDrop;
 
         // ---------------- level <-> document ----------------
         public static LevelDoc FromLevel(LevelDef L)
@@ -76,7 +77,7 @@ namespace Rivet.Sim
                 camMin = L.camMin == -40 ? null : L.camMin,
                 backdrop = L.backdrop ?? (L.vertical ? "tower" : "warehouse"),
                 requires = L.requires ?? "", noJump = L.noJump,
-                tremorPeriod = L.tremorPeriod, tremorLength = L.tremorLength, tremorPhase = L.tremorPhase, tremorFromX = L.tremorFromX,
+                scampersDrop = L.scampersDrop, tremorPeriod = L.tremorPeriod, tremorLength = L.tremorLength, tremorPhase = L.tremorPhase, tremorFromX = L.tremorFromX,
                 powers = L.fixedPowers ? new Powers { jump = L.powerJump, magnet = L.powerMagnet, @double = L.powerDouble,
                     wallJump = L.powerWallJump, glide = L.powerGlide, shield = L.powerShield, burst = L.powerBurst } : null,
             };
@@ -101,7 +102,7 @@ namespace Rivet.Sim
             foreach (var b in L.bots) d.bots.Add(new BotItem { x0 = b.A.x, y0 = b.A.y, x1 = b.B.x, y1 = b.B.y, speed = b.speed, phase = b.phase });
             foreach (var l in L.loaders) d.loaders.Add(new LoaderItem { x = l.x, y = l.y, x0 = l.x0, x1 = l.x1, dir = l.dir, phase = l.phase });
             foreach (var s in L.scampers) d.scampers.Add(new ScamperItem { x = s.x, y = s.y, x0 = s.x0, x1 = s.x1, phase = s.phase });
-            foreach (var v in L.vehicles) d.vehicles.Add(new VehicleItem { kind = v.kind, x = v.x, y = v.y, flip = v.flip });
+            foreach (var v in L.vehicles) d.vehicles.Add(new VehicleItem { kind = v.kind, x = v.x, y = v.y, flip = v.flip, rot = v.rot, thrown = v.thrown });
             foreach (var z in L.debris) d.debris.Add(new DebrisItem { x0 = z.x0, x1 = z.x1, top = z.top });
             foreach (var p in L.fires) d.fires.Add(new Pt { x = p.x, y = p.y });
             return d;
@@ -115,7 +116,7 @@ namespace Rivet.Sim
                 camMin = camMin ?? -40, backdrop = backdrop,
                 requires = string.IsNullOrEmpty(requires) ? null : requires,
                 noJump = powers != null ? !powers.jump : noJump,
-                tremorPeriod = tremorPeriod, tremorLength = tremorLength, tremorPhase = tremorPhase, tremorFromX = tremorFromX,
+                scampersDrop = scampersDrop, tremorPeriod = tremorPeriod, tremorLength = tremorLength, tremorPhase = tremorPhase, tremorFromX = tremorFromX,
             };
             if (powers != null)
             {
@@ -145,7 +146,7 @@ namespace Rivet.Sim
             foreach (var b in bots) L.bots.Add(new BotDef(b.x0, b.y0, b.x1, b.y1, b.speed, b.phase));
             foreach (var l in loaders) L.loaders.Add(new LoaderDef(l.x, l.y, Mathf.Min(l.x0, l.x1), Mathf.Max(l.x0, l.x1), l.dir < 0 ? -1 : 1, l.phase));
             foreach (var s in scampers) L.scampers.Add(new ScamperDef(s.x, s.y, Mathf.Min(s.x0, s.x1), Mathf.Max(s.x0, s.x1), s.phase));
-            foreach (var v in vehicles) L.vehicles.Add(new VehicleDef(v.kind, v.x, v.y, v.flip));
+            foreach (var v in vehicles) L.vehicles.Add(new VehicleDef(v.kind, v.x, v.y, v.flip, v.rot, v.thrown));
             foreach (var z in debris) L.debris.Add(new DebrisDef(Mathf.Min(z.x0, z.x1), Mathf.Max(z.x0, z.x1), z.top));
             foreach (var p in fires) L.fires.Add(new Vector2(p.x, p.y));
             return L;
@@ -234,10 +235,10 @@ namespace Rivet.Sim
                 ["bots"] = L(bots, b => new Dictionary<string, object> { ["x0"] = b.x0, ["y0"] = b.y0, ["x1"] = b.x1, ["y1"] = b.y1, ["speed"] = b.speed, ["phase"] = b.phase }),
                 ["loaders"] = L(loaders, l => new Dictionary<string, object> { ["x"] = l.x, ["y"] = l.y, ["x0"] = l.x0, ["x1"] = l.x1, ["dir"] = l.dir, ["phase"] = l.phase }),
                 ["scampers"] = L(scampers, c => new Dictionary<string, object> { ["x"] = c.x, ["y"] = c.y, ["x0"] = c.x0, ["x1"] = c.x1, ["phase"] = c.phase }),
-                ["vehicles"] = L(vehicles, v => new Dictionary<string, object> { ["kind"] = v.kind, ["x"] = v.x, ["y"] = v.y, ["flip"] = v.flip }),
+                ["vehicles"] = L(vehicles, v => new Dictionary<string, object> { ["kind"] = v.kind, ["x"] = v.x, ["y"] = v.y, ["flip"] = v.flip, ["rot"] = v.rot, ["thrown"] = v.thrown }),
                 ["debris"] = L(debris, z => new Dictionary<string, object> { ["x0"] = z.x0, ["x1"] = z.x1, ["top"] = z.top }),
                 ["fires"] = L(fires, p => Pt(p)),
-                ["tremorPeriod"] = tremorPeriod, ["tremorLength"] = tremorLength, ["tremorPhase"] = tremorPhase, ["tremorFromX"] = tremorFromX,
+                ["scampersDrop"] = scampersDrop, ["tremorPeriod"] = tremorPeriod, ["tremorLength"] = tremorLength, ["tremorPhase"] = tremorPhase, ["tremorFromX"] = tremorFromX,
             };
         }
 
@@ -265,7 +266,7 @@ namespace Rivet.Sim
                 name = S(o, "name"), id = S(o, "id"), xMax = F(o, "xMax", 2000), vertical = B(o, "vertical"), roof = F(o, "roof", 30),
                 camMin = o.TryGetValue("camMin", out var cm) && cm is double cmv ? (float)cmv : null,
                 backdrop = S(o, "backdrop", "warehouse"), requires = S(o, "requires"), noJump = B(o, "noJump"),
-                tremorPeriod = F(o, "tremorPeriod"), tremorLength = F(o, "tremorLength", 3), tremorPhase = F(o, "tremorPhase"), tremorFromX = F(o, "tremorFromX", -99999),
+                scampersDrop = B(o, "scampersDrop"), tremorPeriod = F(o, "tremorPeriod"), tremorLength = F(o, "tremorLength", 3), tremorPhase = F(o, "tremorPhase"), tremorFromX = F(o, "tremorFromX", -99999),
             };
             if (o.TryGetValue("powers", out var pw) && pw is Dictionary<string, object> pd)
                 d.powers = new Powers { jump = B(pd, "jump"), magnet = B(pd, "magnet"), @double = B(pd, "double"),
@@ -299,7 +300,7 @@ namespace Rivet.Sim
             foreach (var b in Objs("bots")) d.bots.Add(new BotItem { x0 = F(b, "x0"), y0 = F(b, "y0"), x1 = F(b, "x1"), y1 = F(b, "y1"), speed = F(b, "speed", 90), phase = F(b, "phase") });
             foreach (var l in Objs("loaders")) d.loaders.Add(new LoaderItem { x = F(l, "x"), y = F(l, "y", 460), x0 = F(l, "x0"), x1 = F(l, "x1"), dir = (int)F(l, "dir", 1), phase = F(l, "phase") });
             foreach (var c in Objs("scampers")) d.scampers.Add(new ScamperItem { x = F(c, "x"), y = F(c, "y", 460), x0 = F(c, "x0"), x1 = F(c, "x1"), phase = F(c, "phase") });
-            foreach (var v in Objs("vehicles")) d.vehicles.Add(new VehicleItem { kind = S(v, "kind", "car"), x = F(v, "x"), y = F(v, "y", 460), flip = B(v, "flip") });
+            foreach (var v in Objs("vehicles")) d.vehicles.Add(new VehicleItem { kind = S(v, "kind", "car"), x = F(v, "x"), y = F(v, "y", 460), flip = B(v, "flip"), rot = F(v, "rot"), thrown = B(v, "thrown") });
             foreach (var z in Objs("debris")) d.debris.Add(new DebrisItem { x0 = F(z, "x0"), x1 = F(z, "x1"), top = F(z, "top", 80) });
             foreach (var p in Objs("fires")) d.fires.Add(new Pt { x = F(p, "x"), y = F(p, "y") });
             if (d.checkpoints.Count == 0) d.checkpoints.Add(new Pt { x = 60, y = 460 });

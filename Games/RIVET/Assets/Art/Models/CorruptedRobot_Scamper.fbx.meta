@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Scamper_CableSpark
+    second: {fileID: 2100000, guid: 38fd432214208e54d8fe0815010881f3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Scamper_Sensor
     second: {fileID: 2100000, guid: a62660cab9b491041bc817b3c36fdf42, type: 2}
   materials:

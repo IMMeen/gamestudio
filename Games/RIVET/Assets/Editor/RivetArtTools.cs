@@ -75,6 +75,9 @@ namespace Rivet.EditorTools
             // (assign Assets/Art/Textures/CorruptedRobot_Scamper_Albedo.png as _BaseMap); the eye is driven by the game
             ["Scamper_Body"] = new(Color.white, 0.1f, 0.1f),
             ["Scamper_Sensor"] = new(new Color(0.557f, 0.62f, 0.212f), 0f, 0.12f, new Color(0.557f, 0.62f, 0.212f) * 1.6f),
+            // the head cords' emitter tips (concept v0.5): green glow, its own slot so the game can pulse it; the cords
+            // themselves are in the baked albedo under Scamper_Body
+            ["Scamper_CableSpark"] = new(new Color(0.55f, 1f, 0.25f), 0f, 0.3f, new Color(0.55f, 1f, 0.25f) * 4f),
         };
 
         [MenuItem("RIVET/Remap Model Materials")]

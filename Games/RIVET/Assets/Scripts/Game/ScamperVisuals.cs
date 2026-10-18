@@ -25,10 +25,21 @@ namespace Rivet.Game
         LevelEffects fx;
         ScamperArt art;
 
+        // A head cord (concept v0.5, Matt: thin and supple, swinging like a braid, free to touch the body): the 7-bone
+        // chain plus its CableTip, run as a soft spring chain after the clips (which hold the cords at rest), so it
+        // trails, sways and whips with the body. While the Scamper is on the pile its tip reaches for Rivet's shell.
+        class Cord
+        {
+            public Transform[] b;            // Cable.X.01..07, then CableTip.X
+            public Vector3[] p, prev; public float[] len;
+            public bool ready;
+        }
+
         class View
         {
-            public Transform root, model, body, head, armL, armR, legL, legR;
-            public List<Material> eyes = new(); public Light light;
+            public Transform root, model, body, head, armL, armR, legL, legR, shadow;
+            public List<Material> eyes = new(), sparks = new(); public Light light;
+            public List<Cord> cords = new();
             public PlayableGraph graph; public AnimationMixerPlayable mixer; public AnimationClipPlayable[] clips;
             public float[] w = new float[6];
             public float yaw, glow, down, spin, stateT; public RivetSim.ScamperState last;
@@ -80,7 +91,22 @@ namespace Rivet.Game
                 r.shadowCastingMode = ShadowCastingMode.On;
                 if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
                 var mats = r.materials;   // instances, so each robot's eye glows on its own
-                foreach (var mat in mats) if (mat.name.Contains("Sensor")) { mat.EnableKeyword("_EMISSION"); v.eyes.Add(mat); }
+                foreach (var mat in mats)
+                {
+                    if (mat.name.Contains("Sensor")) { mat.EnableKeyword("_EMISSION"); v.eyes.Add(mat); }
+                    if (mat.name.Contains("CableSpark")) { mat.EnableKeyword("_EMISSION"); v.sparks.Add(mat); }
+                }
+            }
+            foreach (var side in new[] { "L", "R" })
+            {
+                var chain = new List<Transform>();
+                for (int k = 1; k <= 9; k++) { var t = Find(m.transform, $"Cable.{side}.{k:00}"); if (!t) break; chain.Add(t); }
+                var tip = Find(m.transform, $"CableTip.{side}");
+                if (chain.Count < 2 || !tip) continue;
+                chain.Add(tip);
+                var c = new Cord { b = chain.ToArray() };
+                c.p = new Vector3[c.b.Length]; c.prev = new Vector3[c.b.Length]; c.len = new float[c.b.Length];
+                v.cords.Add(c);
             }
             var anim = m.GetComponentInChildren<Animator>();
             if (!anim) anim = m.AddComponent<Animator>();
@@ -98,6 +124,61 @@ namespace Rivet.Game
             }
             v.w[IdleC] = 1;
             AnimationPlayableOutput.Create(v.graph, "Out", anim).SetSourcePlayable(v.mixer);
+        }
+
+        static Transform Find(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t) { var f = Find(c, name); if (f) return f; }
+            return null;
+        }
+
+        // The cords' spring chain, after the clips have posed the body (and held the cords at rest). rivet: Rivet's
+        // centre and radius in world space, for a tip to reach for while the Scamper is on the pile; floorY: the street.
+        static void Swing(Cord c, float dt, bool reach, Vector3 rivet, float rivetR, float floorY, int seed)
+        {
+            int n = c.b.Length;
+            if (!c.ready || (c.p[0] - c.b[0].position).sqrMagnitude > 0.25f)   // first frame, or it was teleported
+            {
+                for (int k = 0; k < n; k++) { c.p[k] = c.prev[k] = c.b[k].position; if (k > 0) c.len[k] = Vector3.Distance(c.b[k].position, c.b[k - 1].position); }
+                c.ready = true;
+            }
+            dt = Mathf.Min(dt, 1 / 30f);
+            const int Sub = 2;
+            float h = dt / Sub;
+            for (int sub = 0; sub < Sub; sub++)
+            {
+                c.p[0] = c.b[0].position;   // the socket rides on the head
+                for (int k = 1; k < n; k++)
+                {
+                    var rest = c.b[k].position;   // where the draped pose would put it
+                    var vel = (c.p[k] - c.prev[k]) * 0.94f;   // a little drag: supple, not floppy
+                    c.prev[k] = c.p[k];
+                    float stiff = Mathf.Lerp(18f, 3.5f, k / (float)(n - 1));   // firm near the socket, loose at the tip
+                    var pull = (rest - c.p[k]) * (1 - Mathf.Exp(-stiff * h));
+                    c.p[k] += vel + new Vector3(0, -6f, 0) * h * h + pull;
+                    if (reach && k >= n - 2)   // on the pile: the tip feels for Rivet's shell
+                    {
+                        var d = c.p[k] - rivet; float m = d.magnitude;
+                        var onShell = rivet + (m > 1e-4f ? d / m : Vector3.up) * rivetR;
+                        c.p[k] += (onShell - c.p[k]) * (1 - Mathf.Exp(-14f * h));
+                    }
+                }
+                for (int it = 0; it < 3; it++)
+                    for (int k = 1; k < n; k++)
+                    {
+                        var d = c.p[k] - c.p[k - 1]; float m = d.magnitude;
+                        c.p[k] = c.p[k - 1] + (m > 1e-5f ? d / m : Vector3.down) * c.len[k];
+                        if (c.p[k].y < floorY + 0.01f) c.p[k].y = floorY + 0.01f;   // never through the street
+                    }
+            }
+            // turn each bone so its child lands on the simulated point
+            for (int k = 0; k < n - 1; k++)
+            {
+                var from = c.b[k + 1].position - c.b[k].position;
+                var to = c.p[k + 1] - c.b[k].position;
+                if (from.sqrMagnitude > 1e-8f && to.sqrMagnitude > 1e-8f) c.b[k].rotation = Quaternion.FromToRotation(from, to) * c.b[k].rotation;
+            }
         }
 
         // no art: a block figure built to the concept, posed by hand
@@ -155,8 +236,9 @@ namespace Rivet.Game
             for (int i = 0; i < views.Count && i < s.scampers.Count; i++)
             {
                 var v = views[i]; var c = s.scampers[i];
-                bool show = c.state != RivetSim.ScamperState.Gone && c.state != RivetSim.ScamperState.Destroyed;
+                bool show = c.state != RivetSim.ScamperState.Gone && c.state != RivetSim.ScamperState.Destroyed && c.state != RivetSim.ScamperState.Lurk;
                 if (v.root.gameObject.activeSelf != show) v.root.gameObject.SetActive(show);
+                DropShadow(v, c, s, i);
                 if (!show) continue;
                 if (c.state != v.last) { v.stateT = 0; if (c.state == RivetSim.ScamperState.Thrown) v.spin = 0; v.last = c.state; } else v.stateT += dt;
                 bool flung = c.state == RivetSim.ScamperState.Thrown;
@@ -191,7 +273,7 @@ namespace Rivet.Game
                     }
                     int want2 = c.state switch
                     {
-                        RivetSim.ScamperState.Leap => Leap,
+                        RivetSim.ScamperState.Leap or RivetSim.ScamperState.Drop => Leap,
                         RivetSim.ScamperState.Cling => Cling,
                         RivetSim.ScamperState.Down => Tumble,
                         RivetSim.ScamperState.Thrown => Flung,
@@ -204,11 +286,23 @@ namespace Rivet.Game
                     for (int k = 0; k < v.w.Length; k++) v.mixer.SetInputWeight(k, sum > 0 ? v.w[k] / sum : (k == IdleC ? 1 : 0));
                     v.clips[Run].SetTime(Mathf.Repeat(c.runDist / RivetSim.SCAMPER_RUN, art.run.length));
                     v.clips[IdleC].SetTime(Mathf.Repeat(c.clock + i * 0.37f, art.idle.length));
-                    v.clips[Leap].SetTime(c.state == RivetSim.ScamperState.Leap ? Mathf.Min(v.stateT, art.leap.length) : 0);
+                    v.clips[Leap].SetTime(c.state == RivetSim.ScamperState.Leap ? Mathf.Min(v.stateT, art.leap.length)
+                        : c.state == RivetSim.ScamperState.Drop ? art.leap.length * 0.55f : 0);   // dropping: arms up, legs tucked, as at the top of a leap
                     v.clips[Cling].SetTime(Mathf.Repeat(time + i * 0.21f, art.cling.length));
                     v.clips[Tumble].SetTime(c.state == RivetSim.ScamperState.Down ? Mathf.Min(v.stateT, art.tumble.length) : art.tumble.length);
                     v.clips[Flung].SetTime(Mathf.Repeat(time * 1.3f + i * 0.13f, art.flung.length));
                     v.graph.Evaluate(0);
+                    // the cords swing after the clips have posed the body; on the pile their tips reach for Rivet
+                    bool reach = c.state == RivetSim.ScamperState.Cling;
+                    var rivet = transform.TransformPoint(RivetSpace.ToWorld(s.x, s.y, 0));
+                    float floorY = transform.TransformPoint(RivetSpace.ToWorld(c.x, c.state == RivetSim.ScamperState.Cling ? s.FloorBelow(s.x, s.y) : c.def.y, 0)).y;
+                    foreach (var cord in v.cords) Swing(cord, dt, reach, rivet, RivetSim.R / RivetSpace.PxPerUnit, floorY, i);
+                    // the emitter tips: a restless green glow, spitting sparks (a stream of them into Rivet while it drains him)
+                    float flick = 0.6f + 0.8f * Mathf.PerlinNoise(time * 9f, i * 1.7f);
+                    foreach (var m in v.sparks) m.SetColor("_EmissionColor", CordGreen * (downNow ? 0.4f : reach ? 6f * flick : 3f * flick));
+                    if (fx && !downNow)
+                        foreach (var cord in v.cords)
+                            if (Random.value < dt * (reach ? 22 : 1.5f)) fx.Sparks(cord.b[^1].position, reach ? 2 : 1, CordGreen);
                 }
                 else Pose(v, c, i, dt, time, downNow, flung, spinRot, lift);
 
@@ -220,6 +314,25 @@ namespace Rivet.Game
                 v.light.color = col; v.light.intensity = downNow ? 0 : Mathf.Lerp(0.3f, 1.4f, v.glow);
                 if (c.state == RivetSim.ScamperState.Down && fx && Random.value < dt * 3) fx.Sparks(RivetSpace.ToWorld(c.x, c.y - 20, -0.2f), 2, new Color(0.9f, 1f, 0.6f));
             }
+        }
+
+        static readonly Color CordGreen = new(0.55f, 1f, 0.25f);
+
+        // While a Scamper drops in, a dark blot on the street where it will land (like the tremor debris), so it's no
+        // surprise. Made on first use; hidden the rest of the time.
+        void DropShadow(View v, RivetSim.Scamper c, RivetSim s, int i)
+        {
+            bool on = c.state == RivetSim.ScamperState.Drop;
+            if (!on) { if (v.shadow) v.shadow.gameObject.SetActive(false); return; }
+            if (!v.shadow) { v.shadow = CityVisuals.MakeShadowBlot(transform).transform; v.shadow.name = "Drop Shadow"; }
+            v.shadow.gameObject.SetActive(true);
+            float drop = Mathf.Max(0, c.def.y - c.y);
+            float near = Mathf.Clamp01(1 - drop / 500f);
+            v.shadow.localPosition = RivetSpace.ToWorld(c.x, c.def.y - 2, 0.05f * ((i % 3) - 1));
+            v.shadow.localRotation = Quaternion.Euler(90, 0, 0);
+            v.shadow.localScale = new Vector3(Mathf.Lerp(0.55f, 0.4f, near), LevelBuilder.Depth * 0.6f, 1);
+            var r = v.shadow.GetComponent<Renderer>();
+            r.sharedMaterial.SetColor("_BaseColor", new Color(0, 0, 0, Mathf.Lerp(0.55f, 0.85f, near)));
         }
 
         // the block figure, posed by hand
@@ -258,7 +371,7 @@ namespace Rivet.Game
 
         void OnDestroy()
         {
-            foreach (var v in views) { if (v.graph.IsValid()) v.graph.Destroy(); foreach (var m in v.eyes) if (m) Destroy(m); }
+            foreach (var v in views) { if (v.graph.IsValid()) v.graph.Destroy(); foreach (var m in v.eyes) if (m) Destroy(m); foreach (var m in v.sparks) if (m) Destroy(m); }
             if (plate) Destroy(plate); if (frame) Destroy(frame); if (rust) Destroy(rust);
         }
     }

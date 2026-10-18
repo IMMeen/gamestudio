@@ -48,6 +48,7 @@ namespace Rivet.Sim
 
         // Act Two, The Devastation (outdoor city streets)
         public List<ScamperDef> scampers = new();  // Corrupted Robots: Scampers (small, in packs)
+        public bool scampersDrop;                    // they lurk above and drop in as Rivet comes near (Act Two)
         public List<VehicleDef> vehicles = new();  // burnt-out wrecks: solid, climbed over
         public List<DebrisDef> debris = new();     // stretches under ruins where tremors shake chunks loose
         public float tremorPeriod, tremorLength = 3f, tremorPhase; // tremor every period s (0 = none), lasting length s
@@ -65,10 +66,27 @@ namespace Rivet.Sim
 
     // A wrecked vehicle standing on the ground at y with its rear end at x (flip: facing left, rear at the right end).
     // Its collision is the side profile of the matching CityProps model (VehicleDef.Profile), so it's climbed like terrain.
+    //
+    // Thrown wrecks (tremors, explosions, big robots): rot turns the wreck in the screen plane, in degrees, counter-
+    // clockwise as seen on screen (Unity's z rotation), after the flip. The collision and the model turn together.
+    // - Not thrown (the default): x, y keep their meaning (the unturned footprint runs x .. x + Length on the ground at y)
+    //   and the wreck tips about the corner of its base that stays down: rot > 0 lifts its right end about the bottom-left
+    //   corner, rot < 0 lifts its left end about the bottom-right corner. Use it for small tilts.
+    // - Thrown: the turned wreck is set down so its leftmost point is at x and its lowest point rests on y (the ground,
+    //   or the top of another wreck it's piled on). Any angle: 180 is on its roof, +-90 stood on end, 150 or 210 an
+    //   upturned wreck leaning on something. A turned wreck sinks Sink px into what it rests on so no seam shows.
     public struct VehicleDef
     {
         public string kind; public float x, y; public bool flip;
-        public VehicleDef(string kind, float x, float y = 460, bool flip = false) { this.kind = kind; this.x = x; this.y = y; this.flip = flip; }
+        public float rot; public bool thrown;
+        public const float Sink = 3;
+        public VehicleDef(string kind, float x, float y = 460, bool flip = false, float rot = 0, bool thrown = false)
+        { this.kind = kind; this.x = x; this.y = y; this.flip = flip; this.rot = rot; this.thrown = thrown; }
+
+        // A wreck thrown down at any angle: leftmost point at x, lowest point resting on y.
+        public static VehicleDef Thrown(string kind, float x, float rot, float y = 460, bool flip = false) => new(kind, x, y, flip, rot, true);
+
+        public bool Turned => rot != 0 || thrown;
 
         // Side profiles in px (x from the rear, height above the ground), matching Tools/Blender/build_city_props.py.
         public static Vector2[] Profile(string kind) => kind switch
@@ -79,20 +97,73 @@ namespace Rivet.Sim
         };
         public float Length => Profile(kind)[^1].x;
 
-        // The collision polygon in level px (y down); the base sinks a little into the street so no seam shows.
+        // A profile point in the wreck's own frame: u from its left end (after the flip), h up from its base.
+        Vector2 Local(Vector2 prof) => new(flip ? Length - prof.x : prof.x, prof.y);
+
+        // Turns a local (u, h) point by rot (counter-clockwise on screen, h up).
+        Vector2 Turn(Vector2 p)
+        {
+            float a = rot * Mathf.Deg2Rad, c = Mathf.Cos(a), s = Mathf.Sin(a);
+            return new Vector2(p.x * c - p.y * s, p.x * s + p.y * c);
+        }
+
+        // Where the local origin (the left end of the base) lands in level px, for a turned wreck.
+        public Vector2 Origin
+        {
+            get
+            {
+                if (!Turned) return new Vector2(x, y);
+                var prof = Profile(kind);
+                float ox, oy;
+                if (thrown)
+                {
+                    float minU = float.MaxValue, minH = float.MaxValue;
+                    foreach (var p in prof) { var r = Turn(Local(p)); minU = Mathf.Min(minU, r.x); minH = Mathf.Min(minH, r.y); }
+                    ox = x - minU; oy = y + minH;
+                }
+                else
+                {
+                    var pivot = new Vector2(rot >= 0 ? 0 : Length, 0);   // the base corner that stays on the ground
+                    var r = Turn(pivot);
+                    ox = x + pivot.x - r.x; oy = y + r.y;
+                }
+                return new Vector2(ox, oy + Sink);
+            }
+        }
+
+        // A local (u, h) point in level px (y down).
+        public Vector2 ToLevel(Vector2 local)
+        {
+            if (!Turned) return new Vector2(x + local.x, y - local.y);
+            var o = Origin; var r = Turn(local);
+            return new Vector2(o.x + r.x, o.y - r.y);
+        }
+
+        // The collision polygon in level px (y down). Upright, the base sinks 4 px into the street so no seam shows;
+        // turned, the whole wreck sinks Sink px into what it rests on (Origin), so it matches the model exactly.
         public Vector2[] Points
         {
             get
             {
-                var prof = Profile(kind); float L = Length;
+                var prof = Profile(kind);
                 var pts = new Vector2[prof.Length];
                 for (int i = 0; i < prof.Length; i++)
                 {
-                    float px = flip ? L - prof[i].x : prof[i].x;
-                    pts[i] = new Vector2(x + px, y - prof[i].y + (prof[i].y == 0 ? 4 : 0));
+                    pts[i] = ToLevel(Local(prof[i]));
+                    if (!Turned && prof[i].y == 0) pts[i].y += 4;
                 }
                 return pts;
             }
+        }
+
+        // The prop model's pose in the level (Unity units, local to the level root): the kit pivots at the rear of the
+        // base, so a flipped wreck is mirrored and set at its right end, and a turned one turns about its local origin.
+        public (Vector3 pos, Quaternion rot, Vector3 scale) ModelPose(float z = 0)
+        {
+            var o = Origin;
+            var turn = Quaternion.Euler(0, 0, rot);
+            var pivot = new Vector3(flip ? Length / RivetSpace.PxPerUnit : 0, 0, 0);
+            return (RivetSpace.ToWorld(o.x, o.y, z) + turn * pivot, turn, new Vector3(flip ? -1 : 1, 1, 1));
         }
     }
 

@@ -226,31 +226,236 @@ namespace Rivet.Tests
         }
 
         // Stand on any surface within 320 px to either side and jump (single or double, standing or running at it,
-        // gliding if owned). Collected if any try picks it up alive.
+        // gliding if owned; with Glide, take-offs up to 960 px away, for the orbs strung over a crevasse). Collected if
+        // any try picks it up alive and then lands safely: carrying on the way it was going, stopping, or turning back
+        // (an orb over a pit must not be a trap).
         static bool OrbReachable(int i, int orb)
         {
             var target = Levels.Get(i).cells[orb];
-            for (float dx = -320; dx <= 320; dx += 40)
+            float reach = Level(i).canGlide || i == 10 && target.y < 200 && target.x < 4700 ? 960 : 320;
+            for (float dx = -reach; dx <= reach; dx += 40)
                 foreach (int dir in new[] { 1, -1, 0 })
                     foreach (bool dbl in new[] { false, true })
-                    {
-                        var sim = Level(i); sim.canGlide = sim.canGlide || i == 10 && target.y < 200 && target.x < 4700;
-                        sim.debrisOff = true; sim.scampers.Clear();
-                        float x0 = target.x + dx, floor = sim.FloorBelow(x0, target.y - 40);
-                        if (floor > 700) continue;
-                        Place(sim, x0 - dir * 120, sim.FloorBelow(x0 - dir * 120, target.y - 40));
-                        if (sim.y > 700) continue;
-                        bool jumped = false, doubled = false;
-                        for (int k = 0; k < 3 / Dt; k++)
+                        foreach (int after in new[] { 1, 0, -1 })   // after the pickup: carry on, stop, turn back
                         {
-                            if (!jumped && sim.grounded && (dir == 0 || (sim.x - x0) * dir >= 0)) { sim.PressJump(); jumped = true; }
-                            else if (dbl && jumped && !doubled && !sim.grounded && sim.vy > -60) { sim.PressJump(); doubled = true; }
-                            sim.Step(Dt, new SimInput { move = jumped && Mathf.Abs(sim.x - target.x) < 8 ? 0 : (int)Mathf.Sign(target.x - sim.x), jumpHeld = true, glideHeld = sim.canGlide && sim.vy > 0 });
-                            if (sim.orbs[orb].got) return sim.deaths == 0;
-                            if (sim.deaths > 0) break;
+                            var sim = Level(i); sim.canGlide = sim.canGlide || i == 10 && target.y < 200 && target.x < 4700;
+                            sim.debrisOff = true; sim.scampers.Clear();
+                            float x0 = target.x + dx, floor = sim.FloorBelow(x0, target.y - 40);
+                            if (floor > 700) continue;
+                            Place(sim, x0 - dir * 120, sim.FloorBelow(x0 - dir * 120, target.y - 40));
+                            if (sim.y > 700) continue;
+                            bool jumped = false, doubled = false; int travel = 0; float gotAt = -1;
+                            for (int k = 0; k < 6 / Dt; k++)
+                            {
+                                int move;
+                                if (gotAt < 0)
+                                {
+                                    if (!jumped && sim.grounded && (dir == 0 || (sim.x - x0) * dir >= 0)) { sim.PressJump(); jumped = true; }
+                                    else if (dbl && jumped && !doubled && !sim.grounded && sim.vy > -60) { sim.PressJump(); doubled = true; }
+                                    move = jumped && Mathf.Abs(sim.x - target.x) < 8 ? 0 : (int)Mathf.Sign(target.x - sim.x);
+                                }
+                                else move = travel * after;
+                                sim.Step(Dt, new SimInput { move = move, jumpHeld = true, glideHeld = sim.canGlide && sim.vy > 0 });
+                                if (sim.deaths > 0) break;
+                                if (gotAt < 0 && sim.orbs[orb].got) { gotAt = k; travel = Mathf.Abs(sim.vx) > 20 ? (int)Mathf.Sign(sim.vx) : 0; if (sim.grounded) return true; }
+                                else if (gotAt >= 0 && sim.grounded) return true;
+                                if (gotAt < 0 && k > 3 / Dt) break;
+                            }
+                        }
+            return false;
+        }
+
+        // ---------------- orb placement and thrown wrecks (Docs/Reviews/ActTwo_Orbs_Vehicles_Review_v1.md) ----------------
+
+        // The solids a level is built from: terrain polygons and every wreck's collision.
+        static List<Vector2[]> Solids(LevelDef def, int skipVehicle = -1)
+        {
+            var solids = new List<Vector2[]>(def.polys);
+            for (int k = 0; k < def.vehicles.Count; k++) if (k != skipVehicle) solids.Add(def.vehicles[k].Points);
+            return solids;
+        }
+
+        static float DistToPoly(Vector2 q, Vector2[] p)
+        {
+            float d = float.MaxValue;
+            for (int k = 0; k < p.Length; k++) d = Mathf.Min(d, DistToSeg(q, p[k], p[(k + 1) % p.Length]));
+            return d;
+        }
+
+        // A sign line's plate, roughly as SignPlates fits it (stencil text about 19 px a character, 18 px padding,
+        // 45 px above and below the line's centre).
+        static Rect SignPlate(Sign s) => Rect.MinMaxRect(s.x - 18, s.y - 45, s.x + 19 * s.text.Length + 18, s.y + 45);
+
+        static float DistToRect(Vector2 q, Rect r)
+        {
+            float dx = Mathf.Max(r.xMin - q.x, 0, q.x - r.xMax), dy = Mathf.Max(r.yMin - q.y, 0, q.y - r.yMax);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        // Matt: orbs must not overlap the static things in the level. An orb is about 22 px across; each one keeps a
+        // margin from wrecks, terrain, sign plates, checkpoint posts, the exit and the Upgrade Chamber.
+        [Test]
+        public void ActTwo_OrbsKeepClearOfStaticObjects()
+        {
+            const float Wreck = 22, Ground = 16, Plate = 12, Post = 24, Door = 20;
+            for (int i = Levels.ActTwoStart; i < Levels.Count; i++)
+            {
+                var def = Levels.Get(i);
+                foreach (var o in def.cells)
+                {
+                    string at = $"Level {i + 1}: orb {o}";
+                    foreach (var p in def.polys) Assert.Greater(DistToPoly(o, p), Ground, $"{at} is too close to the terrain");
+                    foreach (var v in def.vehicles) Assert.Greater(DistToPoly(o, v.Points), Wreck, $"{at} is too close to a {v.kind} wreck at {v.x}");
+                    foreach (var s in def.signs) Assert.Greater(DistToRect(o, SignPlate(s)), Plate, $"{at} overlaps the sign \"{s.text}\"");
+                    foreach (var c in def.checkpoints) Assert.Greater(DistToRect(o, Rect.MinMaxRect(c.x - 12, c.y - 100, c.x + 12, c.y)), Post, $"{at} overlaps the checkpoint at {c}");
+                    var ex = def.exit;
+                    Assert.Greater(DistToRect(o, Rect.MinMaxRect(ex.x, ex.y - RivetSim.EXIT_H, ex.x + RivetSim.EXIT_W, ex.y)), Door, $"{at} overlaps the exit");
+                    if (def.cubby != null) Assert.Greater(DistToRect(o, Rect.MinMaxRect(def.cubby.x0, def.cubby.top, def.cubby.x1, def.cubby.floor)), Door, $"{at} overlaps the Upgrade Chamber");
+                    foreach (var t in def.toxic) Assert.IsFalse(o.x > t.x && o.x < t.y && o.y > t.z - 30, $"{at} sits in the toxic waste");
+                }
+            }
+        }
+
+        // Respawning inside a wreck (Level 11's checkpoint at 2780 was under a car): every checkpoint's spawn is clear.
+        [Test]
+        public void ActTwo_CheckpointsAreClearOfWrecks()
+        {
+            for (int i = Levels.ActTwoStart; i < Levels.Count; i++)
+            {
+                var def = Levels.Get(i);
+                foreach (var c in def.checkpoints)
+                {
+                    var spawn = new Vector2(c.x, c.y - RivetSim.R - 1);
+                    foreach (var v in def.vehicles)
+                    {
+                        Assert.IsFalse(Inside(v.Points, spawn), $"Level {i + 1}: checkpoint {c} is inside a {v.kind}");
+                        Assert.Greater(DistToPoly(spawn, v.Points), RivetSim.R + 4, $"Level {i + 1}: checkpoint {c} spawns Rivet against a {v.kind}");
+                    }
+                }
+            }
+        }
+
+        // Matt: no wreck floats or sinks oddly. Each rests on the ground or on another wreck: it touches something
+        // on both sides of its centre of mass (so it wouldn't tip), and sinks no more than a few px into what holds it.
+        [Test]
+        public void ActTwo_WrecksRestOnSomething()
+        {
+            for (int i = Levels.ActTwoStart; i < Levels.Count; i++)
+            {
+                var def = Levels.Get(i);
+                for (int k = 0; k < def.vehicles.Count; k++)
+                {
+                    var v = def.vehicles[k]; var pts = v.Points;
+                    var solids = Solids(def, k);
+                    float lo = float.MaxValue, hi = float.MinValue, sunk = 0;
+                    for (int e = 0; e < pts.Length; e++)
+                    {
+                        Vector2 a = pts[e], b = pts[(e + 1) % pts.Length];
+                        int n = Mathf.Max(1, (int)(Vector2.Distance(a, b) / 3));
+                        for (int s = 0; s <= n; s++)
+                        {
+                            var q = Vector2.Lerp(a, b, s / (float)n);
+                            foreach (var poly in solids)
+                            {
+                                bool inside = Inside(poly, q); float d = DistToPoly(q, poly);
+                                if (inside) sunk = Mathf.Max(sunk, d);
+                                if (inside || d < 4) { lo = Mathf.Min(lo, q.x); hi = Mathf.Max(hi, q.x); }
+                            }
                         }
                     }
-            return false;
+                    foreach (var poly in solids) foreach (var q in poly)   // a terrain corner (a crack's lip) under the wreck
+                        if (Inside(pts, q) || DistToPoly(q, pts) < 4) { lo = Mathf.Min(lo, q.x); hi = Mathf.Max(hi, q.x); }
+                    string what = $"Level {i + 1}: {v.kind} at {v.x} (rot {v.rot})";
+                    Assert.Less(lo, hi, $"{what} touches nothing: it floats");
+                    float cx = Centroid(pts).x;
+                    Assert.That(cx, Is.InRange(lo - 2, hi + 2), $"{what}: its centre of mass ({cx:0}) isn't over its supports ({lo:0}-{hi:0})");
+                    Assert.LessOrEqual(sunk, 6.5f, $"{what} sinks {sunk:0} px into what it rests on");
+                }
+            }
+        }
+
+        static Vector2 Centroid(Vector2[] p)
+        {
+            float a = 0, cx = 0, cy = 0;
+            for (int k = 0; k < p.Length; k++)
+            {
+                Vector2 u = p[k], w = p[(k + 1) % p.Length];
+                float c = u.x * w.y - w.x * u.y; a += c; cx += (u.x + w.x) * c; cy += (u.y + w.y) * c;
+            }
+            return new Vector2(cx, cy) / (3 * a);
+        }
+
+        // The wreck model and its collision turn together: the model's pose maps every profile point of the prop
+        // (Tools/Blender/build_city_props.py, metres from the rear of the base) onto the collision polygon.
+        [TestCase("car", false, 0f, false)]
+        [TestCase("car", true, 0f, false)]
+        [TestCase("car", false, 26.565f, false)]
+        [TestCase("car", true, -18f, false)]
+        [TestCase("car", false, 180f, true)]
+        [TestCase("car", true, 150f, true)]
+        [TestCase("van", true, 90f, true)]
+        [TestCase("van", false, -64f, true)]
+        [TestCase("bus", false, 7f, false)]
+        [TestCase("bus", true, 200f, true)]
+        public void Vehicle_ModelPoseMatchesCollision(string kind, bool flip, float rot, bool thrown)
+        {
+            var v = new VehicleDef(kind, 1234, 460, flip, rot, thrown);
+            var prof = VehicleDef.Profile(kind); var pts = v.Points;
+            var (pos, turn, scale) = v.ModelPose();
+            for (int k = 0; k < prof.Length; k++)
+            {
+                var model = Vector3.Scale(scale, new Vector3(prof[k].x, prof[k].y, 0) / RivetSpace.PxPerUnit);
+                var world = pos + turn * model;
+                var want = RivetSpace.ToWorld(pts[k].x, pts[k].y + (!v.Turned && prof[k].y == 0 ? -4 : 0));
+                Assert.That(Vector3.Distance(world, want), Is.LessThan(0.002f), $"profile point {k} ({prof[k]})");
+            }
+            if (thrown)
+            {
+                float minX = float.MaxValue, maxY = float.MinValue;
+                foreach (var p in pts) { minX = Mathf.Min(minX, p.x); maxY = Mathf.Max(maxY, p.y); }
+                Assert.AreEqual(1234, minX, 0.01f, "thrown: its leftmost point is at x");
+                Assert.AreEqual(460 + VehicleDef.Sink, maxY, 0.01f, "thrown: its lowest point rests on y (sunk a touch)");
+            }
+            else if (rot != 0)
+            {
+                // tipped about the base corner that stays down
+                var corner = rot > 0 ? new Vector2(1234, 460) : new Vector2(1234 + v.Length, 460);
+                float d = float.MaxValue; foreach (var p in pts) d = Mathf.Min(d, Vector2.Distance(p, corner + new Vector2(0, VehicleDef.Sink)));
+                Assert.Less(d, 0.01f, "the corner that stays on the ground");
+            }
+        }
+
+        // The model itself (Resources/RivetCity/CityProps) fills the turned collision's box.
+        [TestCase("car", false, 180f)]
+        [TestCase("car", true, 150f)]
+        [TestCase("car", false, -16f)]
+        public void Vehicle_TurnedModelFillsItsCollision(string kind, bool flip, float rot)
+        {
+            var kitModel = Resources.Load<GameObject>("RivetCity/CityProps");
+            if (!kitModel) Assert.Ignore("CityProps kit not imported");
+            var src = kitModel.transform.Find(kind == "van" ? "Wreck_Van" : kind == "bus" ? "Wreck_Bus" : "Wreck_Car");
+            Assert.IsNotNull(src);
+            var v = VehicleDef.Thrown(kind, 1000, rot, 460, flip);
+            var (pos, turn, scale) = v.ModelPose();
+            var go = Object.Instantiate(src.gameObject);
+            try
+            {
+                go.transform.SetPositionAndRotation(pos, turn); go.transform.localScale = scale;
+                // the turned mesh's own extent (a renderer's bounds box would grow with the turn)
+                var b = new Bounds(); bool any = false;
+                foreach (var mf in go.GetComponentsInChildren<MeshFilter>())
+                    foreach (var vtx in mf.sharedMesh.vertices)
+                    {
+                        var w = mf.transform.TransformPoint(vtx);
+                        if (!any) { b = new Bounds(w, Vector3.zero); any = true; } else b.Encapsulate(w);
+                    }
+                float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+                foreach (var p in v.Points) { minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x); minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y); }
+                const float tol = 0.2f;   // the collision profile is a hull of the model: a corner can sit up to ~16 px off a bumper
+                Assert.AreEqual(minX / 100, b.min.x, tol, "left"); Assert.AreEqual(maxX / 100, b.max.x, tol, "right");
+                Assert.AreEqual(-maxY / 100, b.min.y, tol, "bottom"); Assert.AreEqual(-minY / 100, b.max.y, tol, "top");
+            }
+            finally { Object.DestroyImmediate(go); }
         }
 
         // ---------------- Scampers ----------------
@@ -439,6 +644,42 @@ namespace Rivet.Tests
             }
         }
 
+        // ---------------- Scampers dropping in (Matt, 2026-10-18) ----------------
+
+        [Test]
+        public void Scampers_LurkOutOfSight_ThenDropInFromAboveTheViewAsRivetComesNear()
+        {
+            var sim = Level(11);   // The Broken Streets: a pack of four on 2150-2650
+            Place(sim, 1400, 460);
+            var pack = sim.scampers.FindAll(s => s.def.x0 == 2150);
+            Assert.AreEqual(4, pack.Count, "a bigger pack");
+            Assert.IsTrue(pack.TrueForAll(s => s.state == RivetSim.ScamperState.Lurk), "nobody on the street to begin with");
+            for (int k = 0; k < 0.5f / Dt; k++) { sim.Step(Dt, new SimInput()); Place(sim, 1400, 460); }
+            Assert.IsTrue(pack.TrueForAll(s => s.state == RivetSim.ScamperState.Lurk), "still waiting while Rivet is far off");
+
+            float highest = float.MaxValue; int dropped = 0;
+            for (int k = 0; k < 3f / Dt; k++)
+            {
+                sim.Step(Dt, new SimInput()); Place(sim, 1700, 460);
+                foreach (var s in pack)
+                    if (s.state == RivetSim.ScamperState.Drop) { highest = Mathf.Min(highest, s.y); }
+                dropped = pack.FindAll(s => s.state != RivetSim.ScamperState.Lurk && s.state != RivetSim.ScamperState.Drop).Count;
+            }
+            Assert.Less(highest, sim.ViewTop - RivetSim.SCAMPER_H, "they come in from above the top of the view");
+            Assert.AreEqual(4, dropped, "the whole pack lands and comes for him");
+            Assert.IsTrue(pack.TrueForAll(s => Mathf.Abs(s.y - 460) < 1 || s.state == RivetSim.ScamperState.Cling), "on the street (or already on him)");
+        }
+
+        [Test]
+        public void Scampers_OneThatDropsOntoRivet_GrabsOn()
+        {
+            var sim = Level(11);
+            var s0 = sim.scampers.Find(s => s.def.x0 == 2150);
+            Place(sim, s0.def.x, 460);
+            for (int k = 0; k < 3f / Dt && sim.clingers.Count == 0; k++) { sim.Step(Dt, new SimInput()); Place(sim, s0.def.x, 460); }
+            Assert.Greater(sim.clingers.Count, 0, "dropped straight onto him and grabbed on");
+        }
+
         // ---------------- tremors and debris ----------------
 
         [Test]
@@ -518,6 +759,13 @@ namespace Rivet.Tests
                 Assert.AreEqual(a.tremorPeriod, b.tremorPeriod);
                 Assert.AreEqual(a.backdrop, b.backdrop);
                 Assert.AreEqual(a.vehicles[1].flip, b.vehicles[1].flip);
+                for (int k = 0; k < a.vehicles.Count; k++)
+                {
+                    Assert.AreEqual(a.vehicles[k].rot, b.vehicles[k].rot, 1e-3f, $"Level {i + 1} vehicle {k} rot");
+                    Assert.AreEqual(a.vehicles[k].thrown, b.vehicles[k].thrown, $"Level {i + 1} vehicle {k} thrown");
+                    var pa = a.vehicles[k].Points; var pb = b.vehicles[k].Points;
+                    for (int q = 0; q < pa.Length; q++) Assert.Less(Vector2.Distance(pa[q], pb[q]), 0.01f, $"Level {i + 1} vehicle {k} point {q}");
+                }
             }
         }
     }

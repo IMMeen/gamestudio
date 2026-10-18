@@ -11,6 +11,9 @@ namespace Rivet.Sim
     // off, flailing, and disables any in reach. Landing on one from above knocks it flat and bounces Rivet up; Shield
     // stops them grabbing. For SCAMPER_GRACE after a respawn they don't notice him.
     // Small enough for a single jump to clear (Matt's sizing rule for the smaller robots).
+    // Matt (2026-10-18): in a level with scampersDrop they aren't on the street to begin with. Each lurks out of sight
+    // above its spot until Rivet comes near, then drops in from above the top of the view like the tremor debris (a
+    // pack rains down one after another), lands and comes for him. One that drops onto Rivet grabs straight on.
     public partial class RivetSim
     {
         public const float SCAMPER_H = 50, SCAMPER_HW = 13;                       // body box from its feet up
@@ -21,8 +24,10 @@ namespace Rivet.Sim
         public const float SCAMPER_GRACE = 1.5f;                                   // after a respawn: unnoticed, no debris aimed at him
         public const float SCAMPER_DOWN = 2.2f, SCAMPER_STOMP_DOWN = 2.8f, SCAMPER_STOMP_BOUNCE = 520;
         const float SCAMPER_PACE = 2.2f, SCAMPER_PAUSE = 1.1f, SCAMPER_SENSE_T = 0.35f;
+        public const float SCAMPER_DROP_RANGE = 520;   // px from its pack's strip: about when the strip comes into view
+        public const float SCAMPER_DROP_STAGGER = 0.28f, SCAMPER_DROP_ABOVE = 70;   // s between a pack's drops; px above the view
 
-        public enum ScamperState { Wander, Sense, Chase, Leap, Cling, Thrown, Down, Gone, Destroyed }
+        public enum ScamperState { Wander, Sense, Chase, Leap, Cling, Thrown, Down, Gone, Destroyed, Lurk, Drop }
         public class Scamper
         {
             public ScamperDef def;
@@ -30,7 +35,8 @@ namespace Rivet.Sim
             public float x, y, vx, vy, t, legT, leapCool, runDist, clock, downFor;
             public int dir, hits, burstSeen;
             public bool moving, pausing, doomed;   // doomed: flung by a Static Burst, destroyed when it lands
-            public bool Active => state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap;
+            public bool Active => state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap or ScamperState.Drop;
+            public bool Hidden => state is ScamperState.Lurk;   // waiting out of sight above
             public bool Alert => state is ScamperState.Sense or ScamperState.Chase or ScamperState.Leap or ScamperState.Cling;
             public Vector2 Centre => new(x, y - SCAMPER_H / 2);
         }
@@ -57,7 +63,8 @@ namespace Rivet.Sim
             {
                 if (s.state == ScamperState.Destroyed && !resetAll) continue;   // destroyed robots stay destroyed until a resume
                 s.doomed = false;
-                s.x = s.def.x; s.y = s.def.y; s.vx = s.vy = 0; s.state = ScamperState.Wander; s.t = 0;
+                s.x = s.def.x; s.y = s.def.y; s.vx = s.vy = 0; s.state = level.scampersDrop ? ScamperState.Lurk : ScamperState.Wander; s.t = -1;
+                if (!level.scampersDrop) s.t = 0;
                 s.legT = s.def.phase * SCAMPER_PACE; s.leapCool = 0; s.pausing = false;
                 s.dir = ((int)(s.def.x / 37)) % 2 == 0 ? 1 : -1;
             }
@@ -79,6 +86,34 @@ namespace Rivet.Sim
                 s.leapCool = Mathf.Max(0, s.leapCool - dt);
                 switch (s.state)
                 {
+                    case ScamperState.Lurk:
+                        // t < 0: waiting for Rivet to come near; then a short stagger (by its place in the pack) and it drops
+                        if (s.t < 0)
+                        {
+                            // the whole pack comes down together, one after another, as Rivet nears its patch of street
+                            if (RivetSensable && spawnGrace <= 0 && Mathf.Abs(x - Mathf.Clamp(x, s.def.x0, s.def.x1)) < SCAMPER_DROP_RANGE) s.t = s.def.phase * SCAMPER_DROP_STAGGER * 3;
+                            break;
+                        }
+                        s.t -= dt;
+                        if (s.t <= 0)
+                        {
+                            s.state = ScamperState.Drop; s.t = 0;
+                            s.x = ClearDropX(s); s.y = ViewTop - SCAMPER_DROP_ABOVE; s.vx = 0; s.vy = 0;
+                            s.dir = x >= s.x ? 1 : -1;
+                            events.Add(SimEvent.ScamperDrop);
+                        }
+                        break;
+
+                    case ScamperState.Drop:
+                        s.t += dt;
+                        if (Fly(s, dt, keepToStrip: true))
+                        {
+                            // landed on its patch of street: it already knows where Rivet is
+                            s.state = ScamperState.Sense; s.t = 0; s.dir = x >= s.x ? 1 : -1; s.y = s.def.y;
+                            events.Add(SimEvent.ScamperSense);
+                        }
+                        break;
+
                     case ScamperState.Wander:
                         if (CanSenseRivet(s, SCAMPER_SENSE)) { s.state = ScamperState.Sense; s.t = 0; s.dir = x >= s.x ? 1 : -1; events.Add(SimEvent.ScamperSense); break; }
                         s.legT += dt;
@@ -194,6 +229,21 @@ namespace Rivet.Sim
             _ => new Vector2((k % 2 == 0 ? 1 : -1) * 10, -R - 10 - 14 * (k - 3)),
         };
 
+        // Where along its strip a Scamper can drop with nothing overhead to land on (a wreck, the overpass deck): its
+        // own spot if that's clear, else the nearest clear point.
+        float ClearDropX(Scamper s)
+        {
+            float top = ViewTop - SCAMPER_DROP_ABOVE;
+            bool Clear(float px) => Mathf.Abs(FloorBelow(px, top) - s.def.y) < 2 && Mathf.Abs(FloorBelow(px - SCAMPER_HW, top) - s.def.y) < 2 && Mathf.Abs(FloorBelow(px + SCAMPER_HW, top) - s.def.y) < 2;
+            if (Clear(s.def.x)) return s.def.x;
+            for (float d = 10; d < s.def.x1 - s.def.x0; d += 10)
+            {
+                if (s.def.x + d <= s.def.x1 && Clear(s.def.x + d)) return s.def.x + d;
+                if (s.def.x - d >= s.def.x0 && Clear(s.def.x - d)) return s.def.x - d;
+            }
+            return s.def.x;   // nowhere clear: it lands on whatever is there and Fly keeps it to its strip
+        }
+
         // Walk along its strip of flat street.
         void Scurry(Scamper s, float dx)
         {
@@ -245,7 +295,7 @@ namespace Rivet.Sim
             }
             foreach (var s in scampers)
             {
-                if (s.state is ScamperState.Gone or ScamperState.Destroyed || s.burstSeen == burstNo) continue;
+                if (s.state is ScamperState.Gone or ScamperState.Destroyed or ScamperState.Lurk || s.burstSeen == burstNo) continue;
                 if (Vector2.Distance(s.Centre, new Vector2(x, y)) < reach + SCAMPER_HW)
                 {
                     s.burstSeen = burstNo;
