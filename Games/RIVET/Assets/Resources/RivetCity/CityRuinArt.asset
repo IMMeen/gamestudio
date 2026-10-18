@@ -1,0 +1,273 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8c0b4859679342e47a31b3a6dd0cb815, type: 3}
+  m_Name: CityRuinArt
+  m_EditorClassIdentifier: Rivet::Rivet.Game.CityRuinArt
+  pieces:
+  - name: rubble1
+    prefab: {fileID: 7676978071251287720, guid: 7d007f550aca849c4a4a4a2e2c019a40, type: 3}
+    band: 0
+    yaw: 0
+    weight: 2
+    bounds:
+      m_Center: {x: 0.21236908, y: 0.9231146, z: 0.34561527}
+      m_Extent: {x: 3.349986, y: 1.3874948, z: 3.1694326}
+  - name: rubble2
+    prefab: {fileID: 9172637025406049874, guid: aeea2400370455a449c373f43c640272, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: 0.8979647, y: 0.46856207, z: 0.6642511}
+      m_Extent: {x: 5.432334, y: 1.5287385, z: 5.228321}
+  - name: rubble3
+    prefab: {fileID: 7719410488003394687, guid: 3093ef22ab7d85117a28dfa6d610e625, type: 3}
+    band: 0
+    yaw: 0
+    weight: 2
+    bounds:
+      m_Center: {x: -0.035004616, y: 1.4291956, z: -0.046164393}
+      m_Extent: {x: 4.115041, y: 2.3752337, z: 3.715582}
+  - name: broken-pillar1
+    prefab: {fileID: 4705316183451880250, guid: 9a206ce7bae779e02acb620b678f0880, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1.5
+    bounds:
+      m_Center: {x: 0.08823377, y: 1.8940676, z: -0.29913545}
+      m_Extent: {x: 1.2970426, y: 1.8828698, z: 0.7658279}
+  - name: broken-wall1
+    prefab: {fileID: 7401505002820226236, guid: 3de3f0ea065274aac92aba3014e758c4, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: 0.085523665, y: -0.02566585, z: 0.0076018237}
+      m_Extent: {x: 0.9254188, y: 0.78710794, z: 0.10564673}
+  - name: broken-wall2
+    prefab: {fileID: 462627323476697673, guid: c084642f8640ef5e18691890da51d40c, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: 0.0879896, y: 0.14175808, z: -0.0018522367}
+      m_Extent: {x: 0.90039086, y: 0.7477597, z: 0.11611757}
+  - name: broken-wall10
+    prefab: {fileID: 2303467709916365794, guid: 45408b3c8a2533e0da67854e6b057782, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: 0.20316982, y: -0.061817437, z: -0.29530573}
+      m_Extent: {x: 1.3960862, y: 0.64163935, z: 1.2517141}
+  - name: broken-wall12
+    prefab: {fileID: 762467887591450993, guid: 0006c50cdbed222fe9eff654c709009b, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: 0.03669989, y: 0.58948433, z: -0.10502124}
+      m_Extent: {x: 1.1499635, y: 1.0782068, z: 1.3749223}
+  - name: concrete2
+    prefab: {fileID: 286640695418490628, guid: fc847d0353ce11d89a530d39522e9a0f, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: -0.0013975203, y: 0.2955584, z: -0.20717841}
+      m_Extent: {x: 0.56837046, y: 0.4551223, z: 2.1736734}
+  - name: concrete3
+    prefab: {fileID: 3611702480366013662, guid: 26663919c1ee3e27a8df2d96cec0f902, type: 3}
+    band: 0
+    yaw: 0
+    weight: 1.5
+    bounds:
+      m_Center: {x: 0.3889284, y: 0.4812025, z: -0.007277131}
+      m_Extent: {x: 1.0853854, y: 0.7319089, z: 1.2486223}
+  - name: eletric-box
+    prefab: {fileID: 361720726468728232, guid: 911dd0da776477d2d9c2d62fbf492bba, type: 3}
+    band: 0
+    yaw: 0
+    weight: 0.5
+    bounds:
+      m_Center: {x: 0, y: 1.0371431, z: -0.0538532}
+      m_Extent: {x: 0.3406077, y: 1.0371431, z: 0.24997772}
+  - name: building1-variant1
+    prefab: {fileID: 8947639467061937230, guid: ab554735822581a72a45d482611cd9ea, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: 0.13308096, y: 2.9462824, z: -0.81759024}
+      m_Extent: {x: 8.65836, y: 3.3794746, z: 5.3035245}
+  - name: building3-variant1
+    prefab: {fileID: 7461622039880217326, guid: 3e32f65cf77b536e0ac08f4233e4b323, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: 0.41642046, y: 1.32084, z: -1.3274121}
+      m_Extent: {x: 9.348492, y: 2.8363113, z: 7.384401}
+  - name: building4-variant1
+    prefab: {fileID: 7937013353370627099, guid: 9dbcb00bc7bd3646a823767374d77c46, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: -0.7306104, y: 1.8562449, z: 0.14180017}
+      m_Extent: {x: 4.755972, y: 2.570317, z: 4.7038574}
+  - name: building4-variant2
+    prefab: {fileID: 7595440277441275968, guid: 20a170553f0ed2df6881551328c83274, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: 0.13733149, y: 1.6988103, z: -0.3474207}
+      m_Extent: {x: 6.453207, y: 2.6423476, z: 6.4760885}
+  - name: building4-variant3
+    prefab: {fileID: 1005286725378732351, guid: c01d3362cc2ed0ed8b02bb617985b123, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: 0.35357714, y: 1.841461, z: 0.18025398}
+      m_Extent: {x: 8.0123005, y: 2.674658, z: 6.398083}
+  - name: building5-variant1
+    prefab: {fileID: 6801640508401672940, guid: 57dd5a184d84c12ba8a79e25aa901cf7, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: -0.9207053, y: 1.3920919, z: -0.31540012}
+      m_Extent: {x: 9.308144, y: 2.7615452, z: 9.053822}
+  - name: building6-varian1
+    prefab: {fileID: 1496774586750335071, guid: a86bddb8008cdb43f875c42b851b8380, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: -0.12986398, y: 1.9710065, z: 1.5124267}
+      m_Extent: {x: 6.3793964, y: 2.349858, z: 4.4816027}
+  - name: building7-variant1
+    prefab: {fileID: 3093188552096449738, guid: cc5421e0d85b86810910b0d073dfe353, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: -1.6075633, y: 1.3615367, z: -0.08747101}
+      m_Extent: {x: 8.390316, y: 2.3157551, z: 6.9562564}
+  - name: building2-variant2
+    prefab: {fileID: 9086645277794986537, guid: 7b458f40a287db7cebe4a18034ab4f47, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1.5
+    bounds:
+      m_Center: {x: 1.9791231, y: 3.5323238, z: 2.2583437}
+      m_Extent: {x: 14.8626375, y: 5.620325, z: 9.994338}
+  - name: building5-variant2
+    prefab: {fileID: 74771175183921087, guid: 19ed44f86b068844b8e622f924298a74, type: 3}
+    band: 1
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: 2.1500607, y: 1.446157, z: 1.4365087}
+      m_Extent: {x: 11.312446, y: 2.5645475, z: 9.763628}
+  - name: building9
+    prefab: {fileID: 5424890257054374676, guid: 5e4bf7707285063ddb18b0ece61d8084, type: 3}
+    band: 2
+    yaw: -1
+    weight: 1.2
+    bounds:
+      m_Center: {x: 0.1863966, y: 8.722516, z: -1.6645398}
+      m_Extent: {x: 17.86102, y: 10.876948, z: 17.613567}
+  - name: building9-variation1
+    prefab: {fileID: 311934831392146072, guid: c8c230399c2dde570846d774c950462f, type: 3}
+    band: 2
+    yaw: -1
+    weight: 1.2
+    bounds:
+      m_Center: {x: 0.1863966, y: 8.889232, z: -1.6645398}
+      m_Extent: {x: 17.86102, y: 11.043664, z: 17.613567}
+  - name: building8
+    prefab: {fileID: 1959101766225543978, guid: 9ffdb31300903ee16bf6ccc2a4b8839e, type: 3}
+    band: 2
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: -3.3113585, y: 31.23663, z: 0.3139267}
+      m_Extent: {x: 29.018398, y: 38.147587, z: 25.145676}
+  - name: building8-variation1
+    prefab: {fileID: 6902236144303218524, guid: 9f7972dd26bb21fb3bfb615beeebfb30, type: 3}
+    band: 2
+    yaw: -1
+    weight: 1
+    bounds:
+      m_Center: {x: -1.9463444, y: 21.429003, z: -2.9041805}
+      m_Extent: {x: 23.55258, y: 29.01975, z: 26.763205}
+  - name: building8-variation2
+    prefab: {fileID: 8553601183325662444, guid: 021f70166348eb22cb6fe53a824e2cf3, type: 3}
+    band: 2
+    yaw: -1
+    weight: 0.7
+    bounds:
+      m_Center: {x: -3.3113585, y: 53.3587, z: 0.3139267}
+      m_Extent: {x: 29.018398, y: 60.269657, z: 25.145676}
+  - name: building2-variant1
+    prefab: {fileID: 9008336253233195496, guid: dfbce14dca996d7bdb68190dac586b9b, type: 3}
+    band: 2
+    yaw: -1
+    weight: 0.8
+    bounds:
+      m_Center: {x: 1.826355, y: 4.1160297, z: -1.7829914}
+      m_Extent: {x: 16.975225, y: 5.8839703, z: 14.709719}
+  - name: building10
+    prefab: {fileID: 2013892691759587468, guid: 2c41428c5a3f0de6f92e930b60fd37eb, type: 3}
+    band: 2
+    yaw: -1
+    weight: 0.3
+    bounds:
+      m_Center: {x: 1.8389149, y: 42.731262, z: -0.48455143}
+      m_Extent: {x: 21.190725, y: 44.388428, z: 29.051636}
+  - name: building10-variant1
+    prefab: {fileID: 561362885979856781, guid: 708e39e8647708e34b7182fe52af8a89, type: 3}
+    band: 2
+    yaw: -1
+    weight: 0.3
+    bounds:
+      m_Center: {x: 1.7555017, y: 25.166416, z: -2.462472}
+      m_Extent: {x: 20.063946, y: 26.951141, z: 27.913864}
+  - name: concrete3
+    prefab: {fileID: 3611702480366013662, guid: 26663919c1ee3e27a8df2d96cec0f902, type: 3}
+    band: 3
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: 0.3889284, y: 0.4812025, z: -0.007277131}
+      m_Extent: {x: 1.0853854, y: 0.7319089, z: 1.2486223}
+  - name: concrete2
+    prefab: {fileID: 286640695418490628, guid: fc847d0353ce11d89a530d39522e9a0f, type: 3}
+    band: 3
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: -0.0013975203, y: 0.2955584, z: -0.20717841}
+      m_Extent: {x: 0.56837046, y: 0.4551223, z: 2.1736734}
+  - name: broken-wall11
+    prefab: {fileID: 4191548563583981935, guid: a8699155fbcff345687bbb3111fea62a, type: 3}
+    band: 3
+    yaw: 0
+    weight: 1
+    bounds:
+      m_Center: {x: -0.07968825, y: 0.14833045, z: -0.18695813}
+      m_Extent: {x: 1.6803102, y: 0.26407808, z: 1.3240438}
+  ground: {fileID: 2800000, guid: f0e0f3b1a5aaf4a4ab292c969b97cba2, type: 3}
+  groundNormal: {fileID: 2800000, guid: 2aa197270b59cee4680b591b212687d0, type: 3}

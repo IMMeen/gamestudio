@@ -301,6 +301,8 @@ namespace Rivet.Game
             }
             far.Build("Far Skyline", root, Mat());
 
+            // with the Destroyed Buildings and Debris Pack, real ruined blocks stand where the mid frames would be
+            if (CityVisuals.PackArt) return;
             var mid = new Layer(0.6f, camDist);
             Color frame = Hex("#1d1817"), slab = Hex("#231d1b");
             int m0 = Mathf.FloorToInt((camMinX * 0.6f - 600) / 380), m1 = Mathf.CeilToInt((camMaxX * 0.6f + W + 600) / 380);

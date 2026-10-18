@@ -460,6 +460,14 @@ namespace Rivet.Game
         {
             if (streetMat) return streetMat;
             streetMat = new Material(concreteMat) { color = new Color(0.42f, 0.4f, 0.38f) };
+            // with the Destroyed Buildings and Debris Pack: its cracked dirt-and-asphalt ground
+            var art = CityVisuals.PackArt;
+            if (art && art.ground)
+            {
+                streetMat.SetTexture("_BaseMap", art.ground);
+                streetMat.color = new Color(0.8f, 0.78f, 0.76f);
+                if (art.groundNormal) { streetMat.SetTexture("_BumpMap", art.groundNormal); streetMat.EnableKeyword("_NORMALMAP"); }
+            }
             return streetMat;
         }
 

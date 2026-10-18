@@ -17,6 +17,7 @@ namespace Rivet.Game
         System.Func<RivetSim> sim;
         LevelEffects fx;
         PropKit kit;
+        CityRuinArt art;   // the Destroyed Buildings and Debris Pack; null falls back to the Blender kit's ruins
         Material rustMat, ruinMat, chunkMat, shadowMat;
         readonly List<(Light light, float seed, float baseI)> fires = new();
         readonly Dictionary<RivetSim.Chunk, (Transform t, Transform shadow)> chunkViews = new();
@@ -29,13 +30,24 @@ namespace Rivet.Game
             var v = go.AddComponent<CityVisuals>();
             v.sim = sim; v.fx = fx;
             v.kit = new PropKit(Resources.Load<GameObject>(KitPath));
+            v.art = PackArt;
             v.MakeMaterials();
             v.Vehicles(def);
             v.Ground(def, ground);
-            v.Ruins(def);
+            if (v.art) v.PackRuins(def); else v.Ruins(def);
             v.Fires(def);
             v.Light(def);
             return v;
+        }
+
+        // the pack's art asset, if it's been made (menu RIVET/Create City Ruin Art) and its prefabs are all there
+        public static CityRuinArt PackArt
+        {
+            get
+            {
+                var a = Resources.Load<CityRuinArt>(CityRuinArt.ResourcePath);
+                return a && a.Complete ? a : null;
+            }
         }
 
         static Material Lit(Color c, float smooth = 0.1f, float metal = 0)
@@ -86,6 +98,163 @@ namespace Rivet.Game
                 var go = LevelBuilder.Extrude($"Back Street {n++}", poly, mat, transform, 3f);
                 go.transform.localPosition = new Vector3(0, -0.004f, LevelBuilder.Depth * 0.5f + LevelBuilder.Depth * 1.5f - 0.01f);
             }
+            if (!art) return;
+            // The pack's ruined blocks stand well back, so beyond the back street the ground runs on, flat and unbroken,
+            // as far as the fog: the cracks and pits end against it, and the blocks can stand anywhere along it.
+            float farY = FarStreetY(def);
+            var far = new[] { new Vector2(-1500, FarFB), new Vector2(-1500, farY), new Vector2(def.xMax + 2500, farY), new Vector2(def.xMax + 2500, FarFB) };
+            var farGo = LevelBuilder.Extrude("Far Street", far, mat, transform, FarDepth / LevelBuilder.Depth);
+            farGo.transform.localPosition = new Vector3(0, -0.006f, BackZ + FarDepth * 0.5f - 0.01f);
+        }
+
+        // the street height most of the level's ground stands at
+        static float FarStreetY(LevelDef def)
+        {
+            var counts = new Dictionary<float, float>();
+            foreach (var (x0, x1, y) in StreetSpans(def)) counts[y] = (counts.TryGetValue(y, out float w) ? w : 0) + x1 - x0;
+            float best = 460, most = 0;
+            foreach (var kv in counts) if (kv.Value > most) { most = kv.Value; best = kv.Key; }
+            return best;
+        }
+
+        const float BackZ = LevelBuilder.Depth * 0.5f + LevelBuilder.Depth * 3f;   // where the back street ends (z 5.6)
+        const float FarDepth = 60f, FarFB = 1300f;
+
+        // The x extent and street height of every ground polygon (one that reaches down to the fill): the most common
+        // height among its points near street level, so a rooftop or a crack's jagged wall doesn't count.
+        static List<(float x0, float x1, float y)> StreetSpans(LevelDef def)
+        {
+            var spans = new List<(float, float, float)>();
+            foreach (var poly in def.polys)
+            {
+                float maxY = float.MinValue, x0 = float.MaxValue, x1 = float.MinValue;
+                var counts = new Dictionary<float, int>();
+                foreach (var p in poly)
+                {
+                    maxY = Mathf.Max(maxY, p.y);
+                    if (p.y > Levels.FB - 1) continue;
+                    x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x);
+                    if (p.y > 300 && p.y < 700) counts[p.y] = counts.TryGetValue(p.y, out int c) ? c + 1 : 1;
+                }
+                if (maxY < Levels.FB - 1 || counts.Count == 0 || x1 <= x0) continue;
+                float y = 0; int best = 0;
+                foreach (var kv in counts) if (kv.Value > best) { best = kv.Value; y = kv.Key; }
+                spans.Add((x0, x1, y));
+            }
+            return spans;
+        }
+
+        // ---------------- the Destroyed Buildings and Debris Pack ----------------
+        // Bands behind the play strip, all on solid level ground. On the back street (it has the cracks and pits): wall
+        // stubs, broken pillars and slabs along its front edge, then rubble heaps. On the far street behind it: a row of
+        // low gutted blocks, then the big ruined towers fading into the smoke. Pack units are metres; 0.9 u a metre
+        // matches the wrecked vehicles (a car is 4.2 u long). Block depths are squeezed so the rows don't run into
+        // each other; seen from the front it doesn't show.
+        const float PackScale = 0.9f;
+
+        void PackRuins(LevelDef def)
+        {
+            var rng = new System.Random(57 + (int)def.xMax);
+            var street = art.InBand(CityRuinArt.Band.Street);
+            var small = street.FindAll(p => !p.name.StartsWith("rubble"));
+            var heaps = street.FindAll(p => p.name.StartsWith("rubble"));
+            float farY = FarStreetY(def);
+            System.Func<float, float, float> onBack = (x0, x1) => FlatStreet(def, x0, x1), onFar = (x0, x1) => farY;
+            // never over a crack or pit and never under a raised piece of terrain
+            Band(def, rng, small, -250, 40, 220, 1.0f, 1.7f, 0.45f, 0.8f, 1f, onBack, true, 0.6f);
+            Band(def, rng, heaps, -250, 60, 320, 2.6f, 3.6f, 0.3f, 0.55f, 0.6f, onBack, false, 0.5f);
+            // rubble heaps across the far street, so it's never a bare plain between the blocks
+            Band(def, rng, heaps, -900, -100, 150, 7.6f, 10f, 0.55f, 0.95f, 0.5f, onFar, false, 0.34f, def.xMax + 1400);
+            // gutted blocks with the odd gap for the towers to show through, then the towers
+            Band(def, rng, art.InBand(CityRuinArt.Band.Near), -900, 40, 450, 6.0f, 7.0f, 0.7f, 0.95f, 0.4f, onFar, false, 0.38f, def.xMax + 1400);
+            Band(def, rng, art.InBand(CityRuinArt.Band.Far), -1400, -300, 400, 13f, 18f, 0.85f, 1.1f, 0.45f, onFar, false, 0.3f, def.xMax + 2000);
+        }
+
+        // Darkens a pack piece with soot: its textures are lit for daylight, and the play strip has to read first.
+        // The further back, the darker (and the haze does the rest).
+        static MaterialPropertyBlock sootBlock;
+        static void Soot(Renderer r, float k)
+        {
+            sootBlock ??= new MaterialPropertyBlock();
+            var mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (!mats[i] || !mats[i].HasProperty("_BaseColor")) continue;
+                var c = mats[i].GetColor("_BaseColor");
+                r.GetPropertyBlock(sootBlock, i);
+                sootBlock.SetColor("_BaseColor", new Color(c.r * k, c.g * k * 0.96f, c.b * k * 0.92f, c.a));
+                r.SetPropertyBlock(sootBlock, i);
+            }
+        }
+
+        // Lays one band of pieces left to right: each takes its footprint plus a random gap, and is skipped (the gap
+        // stays) where the ground under its footprint fails the check.
+        void Band(LevelDef def, System.Random rng, List<CityRuinArt.Piece> pieces, float xStart, float gapMin, float gapMax,
+                  float zMin, float zMax, float sMin, float sMax, float zSquash, System.Func<float, float, float> ground, bool shadows, float tint, float xEnd = float.NaN)
+        {
+            if (pieces.Count == 0) return;
+            float total = 0; foreach (var p in pieces) total += p.weight;
+            if (float.IsNaN(xEnd)) xEnd = def.xMax + 500;
+            CityRuinArt.Piece last = null;
+            for (float x = xStart; x < xEnd;)
+            {
+                // a weighted pick, never the same piece twice running
+                CityRuinArt.Piece piece = null;
+                for (int tries = 0; tries < 4 && (piece == null || piece == last && pieces.Count > 1); tries++)
+                {
+                    piece = null;
+                    float r = (float)rng.NextDouble() * total;
+                    foreach (var p in pieces) { r -= p.weight; if (r <= 0) { piece = p; break; } }
+                    piece ??= pieces[^1];
+                }
+                last = piece;
+                float s = PackScale * Mathf.Lerp(sMin, sMax, (float)rng.NextDouble());
+                bool flip = rng.NextDouble() < 0.5;
+                float yaw = (piece.yaw < 0 ? rng.Next(4) * 90 : piece.yaw) + (float)(rng.NextDouble() - 0.5) * (shadows ? 50 : 12);
+                var rot = Quaternion.Euler(0, yaw, 0);
+                var scale = new Vector3(flip ? -s : s, s, s * zSquash);
+                // footprint of the turned, scaled bounds
+                var b = piece.bounds; Vector3 mn = Vector3.positiveInfinity, mx = Vector3.negativeInfinity;
+                for (int c = 0; c < 8; c++)
+                {
+                    var corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                    var w = rot * Vector3.Scale(corner, scale);
+                    mn = Vector3.Min(mn, w); mx = Vector3.Max(mx, w);
+                }
+                float x0 = x, x1 = x + (mx.x - mn.x) * RivetSpace.PxPerUnit;
+                float baseY = ground(x0, x1);
+                if (!float.IsNaN(baseY))
+                {
+                    float z = Mathf.Lerp(zMin, zMax, (float)rng.NextDouble());
+                    // the pivot goes where the footprint's left edge sits at x0 and its front at z; the base sinks a touch
+                    var at = RivetSpace.ToWorld(x0, baseY + 3, 0) + new Vector3(-mn.x, 0, z - mn.z);
+                    var go = Instantiate(piece.prefab, transform, false);
+                    go.name = piece.name;
+                    go.transform.localPosition = at;
+                    go.transform.localRotation = rot;
+                    go.transform.localScale = scale;
+                    foreach (var col in go.GetComponentsInChildren<Collider>()) Destroy(col);   // the sim owns collision
+                    foreach (var r in go.GetComponentsInChildren<Renderer>())
+                    {
+                        r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                        Soot(r, tint);
+                    }
+                }
+                x = x1 + Mathf.Lerp(gapMin, gapMax, (float)rng.NextDouble());
+            }
+        }
+
+        // The street height under x0..x1 if it's all level street with nothing raised over it, else NaN.
+        static float FlatStreet(LevelDef def, float x0, float x1)
+        {
+            float baseY = LevelDressing.TopBelow(def, x0, 300);
+            if (baseY > 700) return float.NaN;
+            for (float sx = x0; sx <= x1 + 0.1f; sx += Mathf.Max(20, (x1 - x0) / 24))
+            {
+                if (Mathf.Abs(LevelDressing.TopBelow(def, sx, 300) - baseY) > 3) return float.NaN;
+                if (LevelDressing.TopBelow(def, sx, -3000) < baseY - 3) return float.NaN;   // under the overpass deck or a roof
+            }
+            return baseY;
         }
 
         // ---------------- skeletal ruins behind the street ----------------
@@ -182,6 +351,13 @@ namespace Rivet.Game
             sun.type = LightType.Directional; sun.color = new Color(1f, 0.66f, 0.45f); sun.intensity = 1.7f;
             sun.transform.localRotation = Quaternion.Euler(35, 28, 0);
             sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.6f;
+            if (!art) return;
+            // smoke haze: the pack's towers further back fade toward the dusk glow (LevelLighting turns fog off per level)
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.3f, 0.2f, 0.15f);
+            RenderSettings.fogStartDistance = 8;
+            RenderSettings.fogEndDistance = 90;
         }
 
         void Update()
@@ -204,7 +380,7 @@ namespace Rivet.Game
                 seen.Add(c);
                 if (!chunkViews.TryGetValue(c, out var v))
                 {
-                    var t = kit.Spawn(c.kind == 0 ? "Debris_ChunkA" : "Debris_ChunkB", transform, Vector3.zero)?.transform;
+                    var t = PackChunk(c) ?? kit.Spawn(c.kind == 0 ? "Debris_ChunkA" : "Debris_ChunkB", transform, Vector3.zero)?.transform;
                     if (!t)
                     {
                         t = GameObject.CreatePrimitive(PrimitiveType.Cube).transform; Destroy(t.GetComponent<Collider>());
@@ -241,6 +417,25 @@ namespace Rivet.Game
                     chunkViews.Remove(c);
                 }
             }
+        }
+
+        // A tremor chunk from the pack: a broken slab or block of concrete, about half a unit across, centred on a pivot
+        // so it tumbles about its middle as it falls.
+        Transform PackChunk(RivetSim.Chunk c)
+        {
+            var pieces = art ? art.InBand(CityRuinArt.Band.Debris) : null;
+            if (pieces == null || pieces.Count == 0) return null;
+            var piece = pieces[(c.kind + Mathf.Abs(Mathf.RoundToInt(c.x))) % pieces.Count];
+            var pivot = new GameObject("Debris Chunk").transform;
+            pivot.SetParent(transform, false);
+            var go = Instantiate(piece.prefab, pivot, false);
+            foreach (var col in go.GetComponentsInChildren<Collider>()) Destroy(col);
+            float big = Mathf.Max(piece.bounds.size.x, Mathf.Max(piece.bounds.size.y, piece.bounds.size.z));
+            float s = 0.6f / Mathf.Max(0.01f, big);
+            go.transform.localScale = Vector3.one * s;
+            go.transform.localPosition = -piece.bounds.center * s;
+            foreach (var r in go.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.On; Soot(r, 0.7f); }
+            return pivot;
         }
 
         static Texture2D softDot;
