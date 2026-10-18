@@ -20,6 +20,14 @@ distance it is ~50 px tall, so the read is "big eye, hunch, long arms".
 Faces the camera along Blender -Y, up +Z, feet on z = 0, centred on x. One skinned mesh, rigidly weighted. Objects:
   CorruptedRobot_Scamper_Rig   armature (bones listed in BONES below)
     CorruptedRobot_Scamper     the mesh
+
+Concept v0.3 (head cables, awaiting Matt's sign-off): run with "-- <project_root> --cables --concept". Writes only
+  Art/Blender/CorruptedRobot_Scamper_Concept.blend and Art/Blender/CorruptedRobot_Scamper_Concept_Albedo.png (no rig,
+  no FBX, nothing in Assets), adding under the mesh:
+    CorruptedRobot_Scamper_Cable.L / .R          the two cables (materials Scamper_Cable, Scamper_CableSleeve,
+                                                 Scamper_CablePlug, Scamper_CableSpark; vertex groups Head + Cable.L/R)
+      CorruptedRobot_Scamper_CableTip.L / .R     empties on the emitters (+Z out of the tip) for the spark effect
+  Without the flags the script builds and exports the approved v0.2 Scamper exactly as before.
 """
 import math
 import os
@@ -35,11 +43,29 @@ from mathutils import Matrix, Vector
 EXPORT = True
 HEIGHT = 0.50            # metres = Unity units (game px / 100), floor to the top of the head (antenna stub)
 
-root = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.getcwd()
+# Concept v0.3 (Matt, 2026-10-18): "long dual free-moving cables sprouting from the back of its head. The free end of
+# each cable emits green sparks and when they land on RIVET the cables are what start to drain the life from him."
+# Extra flags after the project root:
+#   --cables    also build the two head cables (separate objects CorruptedRobot_Scamper_Cable.L/.R, plus tip empties
+#               CorruptedRobot_Scamper_CableTip.L/.R for the spark effect). Not rigged yet, so it needs --concept.
+#   --concept   static concept build: no rig, no FBX, nothing written into Assets; the .blend and the baked albedo go
+#               to Art/Blender/CorruptedRobot_Scamper_Concept*.{blend,png} so the approved, rigged source is untouched.
+# Concept build of v0.3:  blender ... --python build_corrupted_scamper.py -- <root> --cables --concept
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+CABLES = "--cables" in ARGS
+CONCEPT = "--concept" in ARGS
+if CABLES and not CONCEPT:
+    raise SystemExit("--cables is concept only until Matt signs off v0.3 (the cables have no bones yet): add --concept")
+EXPORT = EXPORT and not CONCEPT
+
+root = ARGS[0] if ARGS and not ARGS[0].startswith("--") else os.getcwd()
 blend_path = os.path.join(root, "Art", "Blender", "CorruptedRobot_Scamper.blend")
+if CONCEPT:
+    blend_path = os.path.join(root, "Art", "Blender", "CorruptedRobot_Scamper_Concept.blend")
 fbx_path = os.path.join(root, "Assets", "Art", "Models", "CorruptedRobot_Scamper.fbx")
 tex_path = (os.path.join(root, "Assets", "Art", "Textures", "CorruptedRobot_Scamper_Albedo.png") if EXPORT else
-            os.path.join(root, "Art", "Blender", "CorruptedRobot_Scamper_Albedo.png"))
+            os.path.join(root, "Art", "Blender", "CorruptedRobot_Scamper_Concept_Albedo.png" if CONCEPT else
+                         "CorruptedRobot_Scamper_Albedo.png"))
 for d in (os.path.dirname(blend_path), os.path.dirname(fbx_path), os.path.dirname(tex_path)):
     os.makedirs(d, exist_ok=True)
 
@@ -136,9 +162,10 @@ def slot(m):
 
 
 def finish(verts, faces, m, bone, smooth=True):
-    gi = BONE_NAMES.index(bone)
-    for v in verts:
-        v[dl][gi] = 1.0
+    if dl is not None:   # the concept cables build without deform weights (dl = None): they get their own groups
+        gi = BONE_NAMES.index(bone)
+        for v in verts:
+            v[dl][gi] = 1.0
     for f in faces:
         f.material_index = slot(m)
         f.smooth = smooth
@@ -459,7 +486,8 @@ for name in BONE_NAMES:
 
 zs = [v.co.z for v in me.vertices]
 s = HEIGHT / (max(zs) - min(zs))
-me.transform(Matrix.Translation((0, 0, -min(zs) * s)) @ Matrix.Scale(s, 4))
+XF = Matrix.Translation((0, 0, -min(zs) * s)) @ Matrix.Scale(s, 4)   # build space -> final metres (cables reuse it)
+me.transform(XF)
 tris = sum(len(p.vertices) - 2 for p in me.polygons)
 
 
@@ -585,6 +613,137 @@ me.materials.append(BODY)
 me.materials.append(SENSOR)
 for poly, sens in zip(me.polygons, is_sensor):
     poly.material_index = 1 if sens else 0
+
+# ---------------------------------------------------------------- concept v0.3: two long free cables from the back of the head
+# Built after the body is scaled and baked, so they change neither the 0.50 m height normalisation nor the approved body
+# texture. Each cable is its own object (CorruptedRobot_Scamper_Cable.L / .R) with vertex groups "Head" (the socket,
+# rigid on the head) and "Cable.L"/"Cable.R" (the free hose), and keeps its centreline (final metres) in the custom
+# property "cable_path" so the rig step can lay a bone chain along it. An empty CorruptedRobot_Scamper_CableTip.L/.R
+# sits on each emitter (local +Z out of the tip): the attach point for the green spark effect and the drain contact.
+CABLE_INFO = []
+if CABLES:
+    JACKET = material("Scamper_Cable", "2E2724", 0.05, 0.7)          # worn black-brown rubber hose
+    SLEEVE = material("Scamper_CableSleeve", "7A2E1C", 0.15, 0.85)   # oxide-red ribs, the body's plate colour
+    PLUG = material("Scamper_CablePlug", "54575C", 0.35, 0.6)        # gunmetal, as the claws
+    SPARK = material("Scamper_CableSpark", "8CFF3F", 0.0, 0.4, emit="8CFF3F", strength=9.0)   # the green emitter glow
+    for m_, a_ in ((JACKET, 0.35), (SLEEVE, 0.45), (PLUG, 0.7)):
+        rust_shader(m_, a_)
+    CABLE_R = 0.0105         # hose radius (build space ~ metres): 21 mm across, 2 px at gameplay size
+
+    def spline(ctrl, step=0.010):
+        """Points along a Catmull-Rom spline through ctrl, about step apart."""
+        P = [Vector(p) for p in ctrl]
+        P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]
+        out = []
+        for i in range(1, len(P) - 2):
+            p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+            n = max(2, round((p2 - p1).length / step))
+            for k in range(n):
+                t = k / n
+                out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+                                  (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+        out.append(P[-2])
+        return out
+
+    def sweep(pts, radius_fn, m, segs=10):
+        """A capped tube along pts (parallel-transport frames, so it never twists); returns its tangents and normals."""
+        n = len(pts)
+        tang = [(pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized() for i in range(n)]
+        nrm = tang[0].orthogonal().normalized()
+        rings, frames = [], []
+        for i in range(n):
+            if i:
+                nrm = (nrm - tang[i] * nrm.dot(tang[i])).normalized()
+            bnm = tang[i].cross(nrm)
+            frames.append((nrm.copy(), bnm.copy()))
+            r = radius_fn(i / (n - 1))
+            rings.append([bm.verts.new(pts[i] + (nrm * math.cos(a) + bnm * math.sin(a)) * r)
+                          for a in (2 * math.pi * k / segs for k in range(segs))])
+        faces = []
+        for i in range(n - 1):
+            for k in range(segs):
+                k2 = (k + 1) % segs
+                faces.append(bm.faces.new((rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k])))
+        faces.append(bm.faces.new(list(reversed(rings[0]))))
+        faces.append(bm.faces.new(rings[-1]))
+        finish([v for r in rings for v in r], faces, m, "Head")
+        return tang, frames
+
+    # control points as offsets from the socket (build space: +Y is behind, +Z up, +X the Scamper's left). The left
+    # cable rears up higher and hangs straight; the right one arcs lower and its tip curls forward, so the pair never
+    # reads as a mirrored, stiff ornament.
+    PATHS = {
+        "L": [(0, 0, 0), (0.020, 0.040, 0.070), (0.050, 0.110, 0.130), (0.090, 0.200, 0.150), (0.130, 0.290, 0.110),
+              (0.160, 0.360, 0.030), (0.180, 0.400, -0.060), (0.190, 0.410, -0.140)],
+        "R": [(0, 0, 0), (-0.030, 0.045, 0.055), (-0.075, 0.120, 0.100), (-0.125, 0.205, 0.090), (-0.165, 0.285, 0.030),
+              (-0.190, 0.335, -0.050), (-0.195, 0.340, -0.130), (-0.180, 0.310, -0.190)],
+    }
+    for s_, sx in (("L", 1), ("R", -1)):
+        bm = bmesh.new()
+        dl = None
+        SLOTS = []
+        R0 = hp(sx * 0.024, 0.040, 0.010)
+        pts = spline([R0 + Vector(o) for o in PATHS[s_]])
+        d0 = (pts[1] - pts[0]).normalized()
+        # socket in the back of the head (embedded 16 mm), with a red lock ring
+        tube(R0 - d0 * 0.016, R0 + d0 * 0.008, 0.0165, PLUG, "Head", segs=12)
+        tube(R0 + d0 * 0.001, R0 + d0 * 0.007, 0.0185, SLEEVE, "Head", segs=12)
+        n_socket = len(bm.verts)
+        # the hose: a thicker strain relief at the socket, tapering slightly toward the tip
+        tang, frames = sweep(pts, lambda t: CABLE_R * (1 + 0.35 * max(0.0, 1 - t / 0.06)) * (1 - 0.12 * t), JACKET)
+        # oxide-red ribs every ~45 mm, so the hose reads as segmented armour and its bend shows
+        L_acc, nxt = 0.0, 0.07
+        for i in range(1, len(pts) - 3):
+            L_acc += (pts[i] - pts[i - 1]).length
+            if L_acc >= nxt:
+                nxt += 0.045
+                r = CABLE_R * (1 - 0.12 * i / (len(pts) - 1)) + 0.0026
+                tube(pts[i] - tang[i] * 0.0045, pts[i] + tang[i] * 0.0045, r, SLEEVE, "Head", segs=10)
+        # the plug at the free end: grip, red band, tapered nose, glowing emitter bead and three copper-tipped prongs
+        E, d = pts[-1], tang[-1]
+        en, eb = frames[-1]
+        tube(E - d * 0.012, E + d * 0.012, 0.0145, PLUG, "Head", segs=12)
+        tube(E - d * 0.006, E + d * 0.000, 0.0162, SLEEVE, "Head", segs=12)
+        tube(E + d * 0.012, E + d * 0.026, 0.0125, PLUG, "Head", r2=0.0095, segs=12)
+        ball(E + d * 0.027, 0.0088, SPARK, "Head", u=12, v=8)
+        for j in range(3):
+            a = 2 * math.pi * j / 3 + 0.5
+            off = en * math.cos(a) + eb * math.sin(a)
+            b0 = E + d * 0.020 + off * 0.0085
+            tip = b0 + d * 0.024 + off * 0.007
+            bent([b0, b0 + d * 0.013 + off * 0.0015, tip], 0.0017, PLUG, "Head", r_end=0.0011, segs=6)
+            ball(tip, 0.0024, SPARK, "Head", u=8, v=6)
+        emitter = E + d * 0.036
+        bm.normal_update()
+        cm = bpy.data.meshes.new(f"CorruptedRobot_Scamper_Cable.{s_}")
+        bm.to_mesh(cm)
+        bm.free()
+        for m_ in SLOTS:
+            cm.materials.append(m_)
+        cm.transform(XF)
+        co = bpy.data.objects.new(f"CorruptedRobot_Scamper_Cable.{s_}", cm)
+        scene.collection.objects.link(co)
+        co.parent = ob
+        g_head = co.vertex_groups.new(name="Head")
+        g_cab = co.vertex_groups.new(name=f"Cable.{s_}")
+        g_head.add(list(range(n_socket)), 1.0, "REPLACE")
+        g_cab.add(list(range(n_socket, len(cm.vertices))), 1.0, "REPLACE")
+        path = [XF @ p for p in pts]
+        length = sum((path[i + 1] - path[i]).length for i in range(len(path) - 1))
+        co["cable_path"] = [c for p in path[::3] + [path[-1]] for c in p]
+        co["cable_length"] = length
+        tip_e = bpy.data.objects.new(f"CorruptedRobot_Scamper_CableTip.{s_}", None)
+        tip_e.empty_display_type = "SINGLE_ARROW"
+        tip_e.empty_display_size = 0.04
+        tip_e.location = XF @ emitter
+        tip_e.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+        scene.collection.objects.link(tip_e)
+        tip_e.parent = co
+        tris += sum(len(p.vertices) - 2 for p in cm.polygons)
+        CABLE_INFO.append((s_, length, len(cm.vertices), sum(len(p.vertices) - 2 for p in cm.polygons),
+                           tuple(round(c, 3) for c in tip_e.location), max(v.co.z for v in cm.vertices)))
+    for c in CABLE_INFO:
+        print(f"SCAMPER_CABLE {c[0]} length={c[1]:.3f} verts={c[2]} tris={c[3]} tip={c[4]} top_z={c[5]:.3f}")
 
 dims = ob.dimensions
 xs = [v.co.x for v in me.vertices]
