@@ -467,7 +467,28 @@ namespace Rivet.Tests
             float y0 = c.y;
             for (int k = 0; k < (RivetSim.DEBRIS_WARN - 0.05f) / Dt; k++) { sim.Step(Dt, new SimInput()); sim.x = 3700; }
             Assert.AreEqual(y0, c.y, "still hanging");
-            Assert.Less(c.y, 200f, "overhead, in view");
+            Assert.Less(c.y + RivetSim.DEBRIS_R * 2, sim.ViewTop, "it comes loose out of sight, above the top of the view (Matt: never hanging in mid-air)");
+            Assert.AreEqual(460f, c.floor, 1f, "and its shadow is on the street where it will land");
+        }
+
+        [Test]
+        public void Tremor_UnderTheOverpassDeck_DebrisBreaksOffItsUnderside()
+        {
+            var sim = Level(10); sim.scampers.Clear();
+            Place(sim, 4250, 460);
+            int under = 0;
+            for (int k = 0; k < 14 / Dt; k++)
+            {
+                sim.Step(Dt, new SimInput()); sim.x = 4250; sim.vx = 0; sim.vy = 0; sim.y = 460 - RivetSim.R - 1; sim.health = 3;   // he stays put under the deck
+                foreach (var c in sim.chunks)
+                    if (c.x > 3920 && c.x < 4580 && c.warn > RivetSim.DEBRIS_WARN - Dt * 1.5f)
+                    {
+                        under++;
+                        Assert.Greater(c.y, 195f, "below the deck, not on top of it");
+                        Assert.AreEqual(460f, c.floor, 1f, "falls to the street under the deck");
+                    }
+            }
+            Assert.Greater(under, 0, "chunks fall under the deck");
         }
 
         [Test]

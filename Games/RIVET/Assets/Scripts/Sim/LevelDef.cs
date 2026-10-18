@@ -96,7 +96,8 @@ namespace Rivet.Sim
         }
     }
 
-    // A stretch of street x0..x1 under ruins: during a tremor, chunks shaken loose fall from y top near Rivet.
+    // A stretch of street x0..x1 under ruins: during a tremor, chunks shaken loose fall near Rivet from above the view
+    // (top is no longer used for that, since v0.6.2: RivetSim.DebrisStart).
     public struct DebrisDef
     {
         public float x0, x1, top;

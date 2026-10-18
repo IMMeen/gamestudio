@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Rivet.Sim;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Rivet.Game
 {
@@ -63,7 +64,7 @@ namespace Rivet.Game
             ruinMat = Lit(new Color(0.2f, 0.19f, 0.18f), 0.05f);
             chunkMat = Lit(new Color(0.36f, 0.34f, 0.31f), 0.05f);
             shadowMat = LevelEffects.AlphaBlend();
-            shadowMat.SetTexture("_BaseMap", SoftDot());
+            shadowMat.SetTexture("_BaseMap", ShadowDot());
             shadowMat.SetColor("_BaseColor", new Color(0, 0, 0, 0));
         }
 
@@ -105,6 +106,25 @@ namespace Rivet.Game
             var far = new[] { new Vector2(-1500, FarFB), new Vector2(-1500, farY), new Vector2(def.xMax + 2500, farY), new Vector2(def.xMax + 2500, FarFB) };
             var farGo = LevelBuilder.Extrude("Far Street", far, mat, transform, FarDepth / LevelBuilder.Depth);
             farGo.transform.localPosition = new Vector3(0, -0.006f, BackZ + FarDepth * 0.5f - 0.01f);
+            // background: out of the sun and sooted, so the open ground behind doesn't out-shine the play strip
+            foreach (var r in farGo.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.Off; ToBackground(r, FarStreetSoot); }
+        }
+
+        // ---------------- the background: everything beyond the back street ----------------
+        // Matt: the background buildings were too lit and pulled the eye off the action. Everything standing beyond
+        // the back street (z > 5.6) goes on its own rendering layer: the Smoky Sun, the firelight and the lamps light
+        // only the foreground, and a dim Haze Light lights the background just enough to keep its form, so the play
+        // strip is always the brightest, warmest part of the frame.
+        public const uint BackLayer = 1u << 2;     // rendering layer 3 (RivetDressing uses 1 << 1 for Rivet's rim)
+        const float FarStreetSoot = 0.7f;
+        static readonly Color HazeColor = new(0.85f, 0.6f, 0.45f);
+        const float HazeIntensity = 0.45f;
+
+        static void ToBackground(Renderer r, float soot)
+        {
+            r.renderingLayerMask = BackLayer;
+            r.receiveShadows = false;
+            Soot(r, soot);
         }
 
         // the street height most of the level's ground stands at
@@ -164,10 +184,10 @@ namespace Rivet.Game
             Band(def, rng, small, -250, 40, 220, 1.0f, 1.7f, 0.45f, 0.8f, 1f, onBack, true, 0.6f);
             Band(def, rng, heaps, -250, 60, 320, 2.6f, 3.6f, 0.3f, 0.55f, 0.6f, onBack, false, 0.5f);
             // rubble heaps across the far street, so it's never a bare plain between the blocks
-            Band(def, rng, heaps, -900, -100, 150, 7.6f, 10f, 0.55f, 0.95f, 0.5f, onFar, false, 0.34f, def.xMax + 1400);
+            Band(def, rng, heaps, -900, -100, 150, 7.6f, 10f, 0.55f, 0.95f, 0.5f, onFar, false, 0.28f, def.xMax + 1400);
             // gutted blocks with the odd gap for the towers to show through, then the towers
-            Band(def, rng, art.InBand(CityRuinArt.Band.Near), -900, 40, 450, 6.0f, 7.0f, 0.7f, 0.95f, 0.4f, onFar, false, 0.38f, def.xMax + 1400);
-            Band(def, rng, art.InBand(CityRuinArt.Band.Far), -1400, -300, 400, 13f, 18f, 0.85f, 1.1f, 0.45f, onFar, false, 0.3f, def.xMax + 2000);
+            Band(def, rng, art.InBand(CityRuinArt.Band.Near), -900, 40, 450, 6.0f, 7.0f, 0.7f, 0.95f, 0.4f, onFar, false, 0.3f, def.xMax + 1400);
+            Band(def, rng, art.InBand(CityRuinArt.Band.Far), -1400, -300, 400, 18f, 24f, 0.6f, 0.8f, 0.45f, onFar, false, 0.18f, def.xMax + 2000);
         }
 
         // Darkens a pack piece with soot: its textures are lit for daylight, and the play strip has to read first.
@@ -183,6 +203,8 @@ namespace Rivet.Game
                 var c = mats[i].GetColor("_BaseColor");
                 r.GetPropertyBlock(sootBlock, i);
                 sootBlock.SetColor("_BaseColor", new Color(c.r * k, c.g * k * 0.96f, c.b * k * 0.92f, c.a));
+                // soot is matt: the pack's shine glitters in the dusk light and pulls the eye off the play strip
+                if (mats[i].HasProperty("_Smoothness")) sootBlock.SetFloat("_Smoothness", Mathf.Min(mats[i].GetFloat("_Smoothness"), 0.12f));
                 r.SetPropertyBlock(sootBlock, i);
             }
         }
@@ -234,10 +256,11 @@ namespace Rivet.Game
                     go.transform.localRotation = rot;
                     go.transform.localScale = scale;
                     foreach (var col in go.GetComponentsInChildren<Collider>()) Destroy(col);   // the sim owns collision
+                    bool back = z > BackZ;   // beyond the back street: the background, out of the sun
                     foreach (var r in go.GetComponentsInChildren<Renderer>())
                     {
                         r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                        Soot(r, tint);
+                        if (back) ToBackground(r, tint); else Soot(r, tint);
                     }
                 }
                 x = x1 + Mathf.Lerp(gapMin, gapMax, (float)rng.NextDouble());
@@ -351,13 +374,22 @@ namespace Rivet.Game
             sun.type = LightType.Directional; sun.color = new Color(1f, 0.66f, 0.45f); sun.intensity = 1.7f;
             sun.transform.localRotation = Quaternion.Euler(35, 28, 0);
             sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.6f;
+            RenderSettings.sun = sun;   // the main light, so it keeps the shadows over the Haze Light
             if (!art) return;
+            // the sun lights everything but the background; the background gets a dim smoky haze from the same side
+            sun.GetUniversalAdditionalLightData().renderingLayers = ~BackLayer;
+            var haze = new GameObject("Haze Light").AddComponent<Light>();
+            haze.transform.SetParent(transform, false);
+            haze.type = LightType.Directional; haze.color = HazeColor; haze.intensity = HazeIntensity;
+            haze.transform.localRotation = sun.transform.localRotation;
+            haze.shadows = LightShadows.None;
+            haze.GetUniversalAdditionalLightData().renderingLayers = BackLayer;
             // smoke haze: the pack's towers further back fade toward the dusk glow (LevelLighting turns fog off per level)
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.3f, 0.2f, 0.15f);
+            RenderSettings.fogColor = new Color(0.26f, 0.17f, 0.13f);   // a touch under the sky glow, so the towers sit back as silhouettes
             RenderSettings.fogStartDistance = 8;
-            RenderSettings.fogEndDistance = 90;
+            RenderSettings.fogEndDistance = 65;
         }
 
         void Update()
@@ -389,19 +421,27 @@ namespace Rivet.Game
                     }
                     var sh = GameObject.CreatePrimitive(PrimitiveType.Quad).transform; Destroy(sh.GetComponent<Collider>());
                     sh.SetParent(transform, false); sh.GetComponent<Renderer>().sharedMaterial = new Material(shadowMat);
-                    sh.localRotation = Quaternion.Euler(80, 0, 0);
+                    sh.GetComponent<MeshFilter>().sharedMesh = ShadowQuad();
+                    sh.localRotation = Quaternion.Euler(90, 0, 0);   // flat on the street
                     chunkViews[c] = v = (t, sh);
                 }
                 float k = c.warn > 0 ? 1 - c.warn / RivetSim.DEBRIS_WARN : 1;
-                v.t.localPosition = RivetSpace.ToWorld(c.x + (c.warn > 0 ? Mathf.Sin(Time.time * 60) * 2 : 0), c.y, -0.1f);
+                // while it comes loose it's out of sight (above the view, or inside the slab it breaks from)
+                if (!c.landed) v.t.gameObject.SetActive(c.warn <= 0);
+                v.t.localPosition = RivetSpace.ToWorld(c.x, c.y, -0.1f);
                 v.t.localRotation = Quaternion.Euler(c.spin * 20, c.spin * 40, c.spin * (c.warn > 0 ? 8 : Time.time * 300));
-                // the shadow on the street darkens and tightens as the chunk comes down
                 float drop = c.floor - c.y;
-                v.shadow.localPosition = RivetSpace.ToWorld(c.x, c.floor - 1, -0.05f);
-                float size = Mathf.Lerp(0.9f, 0.5f, Mathf.Clamp01(1 - drop / 400f));
-                v.shadow.localScale = new Vector3(size, size * 0.5f, 1);
-                v.shadow.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(0, 0, 0, Mathf.Lerp(0.15f, 0.6f, Mathf.Max(k * 0.5f, 1 - drop / 500f))));
-                if (c.warn > 0 && fx && Random.value < Time.deltaTime * 14) fx.Trickle(RivetSpace.ToWorld(c.x, c.y + 18, -0.1f));
+                v.shadow.localPosition = RivetSpace.ToWorld(c.x, c.floor - 2, 0);   // just above the street, so it never sinks into it
+                // Matt: an obvious shadow from the moment it comes loose, so there's time to get out from under it.
+                // It throbs while the chunk hangs out of sight, then darkens and tightens as the chunk comes down.
+                float near = Mathf.Clamp01(1 - drop / 500f);
+                float size = Mathf.Lerp(1.3f, 0.95f, near) * (c.warn > 0 ? 1 + 0.08f * Mathf.Sin(Time.time * 18) : 1);
+                // the camera looks along the street almost level, so the shadow spans the strip's whole depth to read at all
+                v.shadow.localScale = new Vector3(size, LevelBuilder.Depth * 0.95f, 1);
+                float alpha = c.warn > 0 ? Mathf.Lerp(0.75f, 0.9f, k) : Mathf.Lerp(0.9f, 1f, near);
+                v.shadow.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(0, 0, 0, alpha));
+                // grit trickles down from the top of the view (or the slab's underside) over the spot
+                if (c.warn > 0 && fx && Random.value < Time.deltaTime * 14) fx.Trickle(RivetSpace.ToWorld(c.x, Mathf.Max(c.y, s.ViewTop) + 10, -0.1f));
                 if (c.landed && fx && v.t.gameObject.activeSelf) { fx.Crash(RivetSpace.ToWorld(c.x, c.floor, -0.1f)); v.t.gameObject.SetActive(false); v.shadow.gameObject.SetActive(false); }
             }
             // chunks the sim dropped (landed last step, or a respawn cleared them)
@@ -430,12 +470,45 @@ namespace Rivet.Game
             pivot.SetParent(transform, false);
             var go = Instantiate(piece.prefab, pivot, false);
             foreach (var col in go.GetComponentsInChildren<Collider>()) Destroy(col);
-            float big = Mathf.Max(piece.bounds.size.x, Mathf.Max(piece.bounds.size.y, piece.bounds.size.z));
+            float big = Mathf.Max(piece.bounds.size.x, piece.bounds.size.y);   // the face the camera sees; a long slab runs back into the screen
             float s = 0.6f / Mathf.Max(0.01f, big);
             go.transform.localScale = Vector3.one * s;
             go.transform.localPosition = -piece.bounds.center * s;
             foreach (var r in go.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.On; Soot(r, 0.7f); }
             return pivot;
+        }
+
+        // The built-in quad has no vertex colours, and the particle shader multiplies by them: on D3D the missing
+        // colours read as zero, so the shadow drew fully transparent. This copy carries white.
+        static Mesh shadowQuad;
+        static Mesh ShadowQuad()
+        {
+            if (shadowQuad) return shadowQuad;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            shadowQuad = Instantiate(go.GetComponent<MeshFilter>().sharedMesh);
+            shadowQuad.name = "Debris Shadow";
+            var cols = new Color[shadowQuad.vertexCount];
+            for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+            shadowQuad.colors = cols;
+            Destroy(go);
+            return shadowQuad;
+        }
+
+        // A shadow blot: solid in the middle, a short soft edge (a soft dot fades out before it can read on the street).
+        static Texture2D shadowDot;
+        static Texture2D ShadowDot()
+        {
+            if (shadowDot) return shadowDot;
+            const int N = 64;
+            shadowDot = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Shadow Dot" };
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(N / 2f, N / 2f)) / (N / 2f);
+                    shadowDot.SetPixel(x, y, new Color(1, 1, 1, Mathf.SmoothStep(0, 1, Mathf.Clamp01((1 - d) / 0.35f))));
+                }
+            shadowDot.Apply();
+            return shadowDot;
         }
 
         static Texture2D softDot;

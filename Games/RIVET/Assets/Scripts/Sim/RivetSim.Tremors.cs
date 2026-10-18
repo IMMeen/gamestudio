@@ -5,12 +5,33 @@ namespace Rivet.Sim
 {
     // Act Two tremors: every level.tremorPeriod seconds the ground shakes for level.tremorLength seconds, and along the
     // stretches of street under ruins (level.debris) chunks of stone and metal shake loose and crash down near Rivet.
-    // Each chunk is fair: it first hangs and trickles dust for DEBRIS_WARN (with a shadow where it will land), then
-    // falls. A chunk kills Rivet unless he's shielded, flattens a Scamper it lands on, and shatters on the ground.
+    // Each chunk is fair: it first comes loose for DEBRIS_WARN, out of sight above the top of the screen (Matt: never
+    // hanging in mid-air), with a dark shadow already on the ground where it will land, then falls into view. Under a
+    // thin slab like the overpass deck it breaks off the slab's underside instead. A chunk hurts Rivet unless he's
+    // shielded, flattens a Scamper it lands on, and shatters on the ground.
     // Deterministic: chunk positions come from a seeded generator, so playtest bots see the same tremors every run.
     public partial class RivetSim
     {
         public const float DEBRIS_WARN = 0.75f, DEBRIS_EVERY = 0.55f, DEBRIS_R = 22, DEBRIS_NEAR = 520, DEBRIS_LEAD = 0.9f, DEBRIS_SPREAD = 150;
+        public const float DEBRIS_OFFSCREEN = 120;   // how far above the top of the view a chunk comes loose
+        const float CAM_ABOVE = 420, CEILING_THICK = 60;
+
+        // The top edge of the view, as RivetGame frames a level (it eases toward this; the margin covers the lag).
+        public float ViewTop => Mathf.Clamp(y - CAM_ABOVE, level.camMin, 300);
+
+        // Where a chunk over tx comes loose: above the top of the view, or just under a thin slab overhead (the
+        // overpass deck), since a chunk from above would land on the slab and never reach the street.
+        float DebrisStart(float tx)
+        {
+            float top = ViewTop - DEBRIS_OFFSCREEN;
+            float s1 = FloorBelow(tx, top + 1);
+            if (s1 < y - R * 2)
+            {
+                float s2 = FloorBelow(tx, s1 + 1);   // the slab's underside, if it's a thin one with air below
+                if (s2 - s1 < CEILING_THICK) return s2 + DEBRIS_R + 1;
+            }
+            return top;
+        }
 
         public class Chunk { public float x, y, vy, warn, floor, spin; public int kind; public bool landed; }
         public readonly List<Chunk> chunks = new();
@@ -58,7 +79,7 @@ namespace Rivet.Sim
                         // aimed where Rivet is heading, give or take, so standing still or rolling on both need watching
                         float tx = x + vx * DEBRIS_LEAD + ((float)debrisRng.NextDouble() * 2 - 1) * DEBRIS_SPREAD;
                         if (tx < z.x0 || tx > z.x1) continue;
-                        float top = Mathf.Min(z.top, y - 300);   // overhead, in view, so the warning can be seen
+                        float top = DebrisStart(tx);
                         chunks.Add(new Chunk { x = tx, y = top, warn = DEBRIS_WARN, floor = FloorBelow(tx, top + 1), kind = debrisRng.Next(2), spin = (float)debrisRng.NextDouble() * 2 - 1 });
                         events.Add(SimEvent.DebrisLoose);
                     }
