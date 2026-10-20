@@ -14,6 +14,10 @@ namespace Rivet.Sim
     // Matt (2026-10-18): in a level with scampersDrop they aren't on the street to begin with. Each lurks out of sight
     // above its spot until Rivet comes near, then drops in from above the top of the view like the tremor debris (a
     // pack rains down one after another), lands and comes for him. One that drops onto Rivet grabs straight on.
+    // Matt (2026-10-20): a Scamper that spots Rivet alerts the others by flashing its eyes. Every Scamper wandering
+    // within SCAMPER_ALERT_RANGE of it (on about the same level of street) flashes back and comes for him too, even if
+    // it can't sense him itself yet; it keeps coming for SCAMPER_CALLED seconds before it needs to sense him. A called
+    // Scamper doesn't pass the call on.
     public partial class RivetSim
     {
         public const float SCAMPER_H = 50, SCAMPER_HW = 13;                       // body box from its feet up
@@ -26,6 +30,7 @@ namespace Rivet.Sim
         const float SCAMPER_PACE = 2.2f, SCAMPER_PAUSE = 1.1f, SCAMPER_SENSE_T = 0.35f;
         public const float SCAMPER_DROP_RANGE = 520;   // px from its pack's strip: about when the strip comes into view
         public const float SCAMPER_DROP_STAGGER = 0.28f, SCAMPER_DROP_ABOVE = 70;   // s between a pack's drops; px above the view
+        public const float SCAMPER_ALERT_RANGE = 320, SCAMPER_FLASH = 0.6f, SCAMPER_CALLED = 2.5f;   // px; s of eye flash; s it chases on the call
 
         public enum ScamperState { Wander, Sense, Chase, Leap, Cling, Thrown, Down, Gone, Destroyed, Lurk, Drop }
         public class Scamper
@@ -33,6 +38,7 @@ namespace Rivet.Sim
             public ScamperDef def;
             public ScamperState state;
             public float x, y, vx, vy, t, legT, leapCool, runDist, clock, downFor;
+            public float flash, called;   // s left of its alert flash; s left chasing on another's call
             public int dir, hits, burstSeen;
             public bool moving, pausing, doomed;   // doomed: flung by a Static Burst, destroyed when it lands
             public bool Active => state is ScamperState.Wander or ScamperState.Sense or ScamperState.Chase or ScamperState.Leap or ScamperState.Drop;
@@ -65,7 +71,7 @@ namespace Rivet.Sim
                 s.doomed = false;
                 s.x = s.def.x; s.y = s.def.y; s.vx = s.vy = 0; s.state = level.scampersDrop ? ScamperState.Lurk : ScamperState.Wander; s.t = -1;
                 if (!level.scampersDrop) s.t = 0;
-                s.legT = s.def.phase * SCAMPER_PACE; s.leapCool = 0; s.pausing = false;
+                s.legT = s.def.phase * SCAMPER_PACE; s.leapCool = 0; s.pausing = false; s.flash = s.called = 0;
                 s.dir = ((int)(s.def.x / 37)) % 2 == 0 ? 1 : -1;
             }
         }
@@ -84,6 +90,7 @@ namespace Rivet.Sim
             {
                 s.moving = false; s.clock += dt;
                 s.leapCool = Mathf.Max(0, s.leapCool - dt);
+                s.flash = Mathf.Max(0, s.flash - dt); s.called = Mathf.Max(0, s.called - dt);
                 switch (s.state)
                 {
                     case ScamperState.Lurk:
@@ -111,11 +118,12 @@ namespace Rivet.Sim
                             // landed on its patch of street: it already knows where Rivet is
                             s.state = ScamperState.Sense; s.t = 0; s.dir = x >= s.x ? 1 : -1; s.y = s.def.y;
                             events.Add(SimEvent.ScamperSense);
+                            RaiseAlert(s);
                         }
                         break;
 
                     case ScamperState.Wander:
-                        if (CanSenseRivet(s, SCAMPER_SENSE)) { s.state = ScamperState.Sense; s.t = 0; s.dir = x >= s.x ? 1 : -1; events.Add(SimEvent.ScamperSense); break; }
+                        if (CanSenseRivet(s, SCAMPER_SENSE)) { s.state = ScamperState.Sense; s.t = 0; s.dir = x >= s.x ? 1 : -1; events.Add(SimEvent.ScamperSense); RaiseAlert(s); break; }
                         s.legT += dt;
                         if (s.pausing) { if (s.legT >= SCAMPER_PAUSE) { s.pausing = false; s.legT = 0; } }
                         else
@@ -133,7 +141,8 @@ namespace Rivet.Sim
 
                     case ScamperState.Chase:
                     {
-                        if (!CanSenseRivet(s, SCAMPER_LOSE)) { s.state = ScamperState.Wander; s.legT = 0; break; }
+                        bool onCall = s.called > 0 && RivetSensable && spawnGrace <= 0;
+                        if (!onCall && !CanSenseRivet(s, SCAMPER_LOSE)) { s.state = ScamperState.Wander; s.legT = 0; break; }
                         float dx = x - s.x;
                         if (Mathf.Abs(dx) > 4) s.dir = dx > 0 ? 1 : -1;
                         bool level = y > s.def.y - SCAMPER_H - 90;   // Rivet low enough to jump at
@@ -217,6 +226,20 @@ namespace Rivet.Sim
                 if (clingers.Count == SCAMPER_STUCK) events.Add(SimEvent.Overwhelmed);   // pinned down
             }
             return false;
+        }
+
+        // It has spotted Rivet: its eyes flash, and every Scamper wandering near it flashes back and comes for him.
+        void RaiseAlert(Scamper s)
+        {
+            s.flash = SCAMPER_FLASH;
+            foreach (var o in scampers)
+            {
+                if (o == s || o.state != ScamperState.Wander) continue;
+                if (Mathf.Abs(o.x - s.x) > SCAMPER_ALERT_RANGE || Mathf.Abs(o.y - s.y) > SCAMPER_SENSE_DY) continue;
+                o.state = ScamperState.Sense; o.t = 0; o.dir = x >= o.x ? 1 : -1;
+                o.flash = SCAMPER_FLASH; o.called = SCAMPER_CALLED;
+            }
+            events.Add(SimEvent.ScamperAlert);
         }
 
         // Where the k-th Scamper on the pile rides, relative to Rivet's centre: on top, then either shoulder, then

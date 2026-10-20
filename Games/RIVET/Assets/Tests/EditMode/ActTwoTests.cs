@@ -553,6 +553,38 @@ namespace Rivet.Tests
             Assert.That(top, Is.InRange(RivetSim.MAXV * speed * 0.9f, RivetSim.MAXV_HELD * speed + 5), "rolling speed");
         }
 
+        // Matt (2026-10-20): the one that spots Rivet flashes its eyes and the Scampers wandering near it flash back and
+        // come for him too, even out of their own sensing range. A called Scamper doesn't pass the call on.
+        [Test]
+        public void Scamper_ThatSpotsRivet_AlertsTheOthersNearIt()
+        {
+            var def = new LevelDef
+            {
+                name = "Yard", xMax = 3000,
+                polys = new List<Vector2[]> { new[] { new Vector2(-300, 1100), new Vector2(-300, -300), new Vector2(-60, -300), new Vector2(-60, 460), new Vector2(2900, 460), new Vector2(2900, 1100) } },
+                checkpoints = new List<Vector2> { new(60, 460) }, exit = new Vector2(2700, 460),
+            };
+            def.scampers.Add(new ScamperDef(480, 460, 100, 700));     // spots him
+            def.scampers.Add(new ScamperDef(780, 460, 700, 1000));    // out of its own range, within call of the first
+            def.scampers.Add(new ScamperDef(1080, 460, 1000, 1400));  // within call of the second only
+            var sim = new RivetSim(def, 0, true, true);
+            Place(sim, 200, 460); sim.spawnGrace = 0;
+            var (a, b, c) = (sim.scampers[0], sim.scampers[1], sim.scampers[2]);
+            sim.Step(Dt, new SimInput());
+            Assert.AreEqual(RivetSim.ScamperState.Sense, a.state);
+            Assert.Greater(a.flash, 0f, "its eyes flash");
+            Assert.AreEqual(RivetSim.ScamperState.Sense, b.state, "the call reaches the one near it");
+            Assert.Greater(b.flash, 0f, "and it flashes back");
+            Assert.AreEqual(RivetSim.ScamperState.Wander, c.state, "a called Scamper doesn't pass it on");
+            Assert.AreEqual(0f, c.flash);
+            float bx = b.x;
+            for (int k = 0; k < 0.8f / Dt; k++) sim.Step(Dt, new SimInput());
+            Assert.AreEqual(RivetSim.ScamperState.Chase, b.state, "it comes for him though it can't sense him");
+            Assert.Less(b.x, bx - 40, "running his way");
+            Assert.AreEqual(RivetSim.ScamperState.Wander, c.state);
+            Assert.AreEqual(0f, a.flash, "the flash is brief");
+        }
+
         // Review fix 1: after a respawn the Scampers don't notice him for a moment, and his burst is ready.
         [Test]
         public void Scamper_RespawnGrace_AndBurstReady()

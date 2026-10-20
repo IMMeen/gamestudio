@@ -8,7 +8,7 @@ namespace Rivet.Sim
         WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire,
         LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed,
         ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash,
-        Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop }
+        Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop, ScamperAlert }
 
     public enum JumpSource { Key, Up, PadA }
 

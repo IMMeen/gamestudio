@@ -12,7 +12,7 @@ Writes:
 
 Design (Matt): "small humanoid robots who travel in packs and overwhelm enemies by piling atop them". A scrappy little
 0.50 m Corrupted Robot, small enough for Rivet to clear with a single jump: hunched torso, a big head with one
-oversized cracked sensor eye glowing sickly olive (material Scamper_Sensor, the Loader optic's colours), long grabbing
+oversized cracked sensor eye glowing red (material Scamper_Sensor; Matt 2026-10-20, was the Loader's olive), long grabbing
 arms ending in three-fingered claws that hang to its shins, short digitigrade legs on toe claws, corroded
 plating (concept v0.2: oxide red rusted through, small worn grey spots), a torn chest panel spilling wires and a snapped antenna. Built for the silhouette: at gameplay
 distance it is ~50 px tall, so the read is "big eye, hunch, long arms".
@@ -118,7 +118,7 @@ HAZ_K = material("Scamper_HazardBlack", "1A1816", 0.0, 0.85)
 COPPER = material("Scamper_Copper", "C76B38", 0.3, 0.6)
 WIRE_R = material("Scamper_WireRed", "8E3A2A", 0.0, 0.8)
 WIRE_K = material("Scamper_WireBlack", "1C1C1E", 0.0, 0.8)
-SENSOR = material("Scamper_Sensor", "8E9E36", 0.0, 0.5, emit="8E9E36", strength=2.5)
+SENSOR = material("Scamper_Sensor", "C21E12", 0.0, 0.5, emit="C21E12", strength=2.5)   # red (Matt, 2026-10-20)
 
 RUSTABLE = {PLATE: 0.45, FRAME: 0.75, STEEL: 0.9, RUBBER: 0.0, HAZ_Y: 0.9, HAZ_K: 0.8}
 # Concept v0.2 (Matt: "focus more on the rusty red and less on the grey"): the plating IS the rust. Its noise patches are

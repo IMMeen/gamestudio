@@ -11,11 +11,15 @@ namespace Rivet.Game
     // with its six clips driven straight from the sim's state through a small playable mixer, like the Loader: run
     // (timed by distance run, so feet stay planted), idle, leap, cling (curled on the pile), tumble (knocked flat) and
     // flung (flailing through the air after a Static Burst, spinning as it flies). Its sensor eye brightens when it
-    // senses Rivet and goes dark while it's down. Falls back to a block figure posed by hand if the art is missing.
+    // senses Rivet and goes dark while it's down. Its eye is red (Matt, 2026-10-20); when it spots Rivet, or another
+    // Scamper's alert reaches it, the eye flashes, pulsing quickly between red and a hot white-orange. Falls back to a block figure posed by hand if the art is missing.
     // Reads the sim; never changes it.
     public class ScamperVisuals : MonoBehaviour
     {
-        static readonly Color Idle = new(0.557f, 0.62f, 0.212f), Sensing = new(0.788f, 0.855f, 0.333f);   // the Loader's optic
+        // red eye (Matt, 2026-10-20; was the Loader's olive optic): dim pacing, bright when it senses Rivet, and the alert
+        // flash pulses up to a hot white-orange
+        static readonly Color Idle = new(0.55f, 0.07f, 0.04f), Sensing = new(1f, 0.13f, 0.06f), FlashHot = new(1f, 0.82f, 0.55f);
+        const float FlashHz = 9;   // alert pulses per second
         // rusty red over all (Matt, 2026-10-16: grey read too close to the Heavy Loader), dark frame, deep rust accents
         static readonly Color Plate = new(0.48f, 0.18f, 0.11f), Frame = new(0.17f, 0.18f, 0.2f), RustC = new(0.23f, 0.1f, 0.055f);
         const float Fade = 10;   // clip crossfade speed
@@ -192,7 +196,7 @@ namespace Rivet.Game
             Box(v.head, new Vector3(0, 0.03f, -0.01f), new Vector3(0.16f, 0.12f, 0.13f), plate, 0);
             Box(v.head, new Vector3(0.05f, 0.11f, 0.02f), new Vector3(0.012f, 0.06f, 0.012f), frame, -15);   // snapped antenna
             var eyeMat = new Material(plate) { color = Idle };
-            eyeMat.EnableKeyword("_EMISSION"); v.eyes.Add(eyeMat);
+            eyeMat.EnableKeyword("_EMISSION"); v.eyes.Add(eyeMat);   // the block figure's eye, recoloured each frame
             var eye = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(eye.GetComponent<Collider>());
             eye.transform.SetParent(v.head, false); eye.transform.localPosition = new Vector3(-0.01f, 0.035f, -0.075f);
             eye.transform.localScale = new Vector3(0.085f, 0.085f, 0.03f);
@@ -306,12 +310,20 @@ namespace Rivet.Game
                 }
                 else Pose(v, c, i, dt, time, downNow, flung, spinRot, lift);
 
-                // eye: dim olive pacing, flaring when it senses energy, dark while knocked down
+                // eye: dim red pacing, flaring when it senses energy, dark while knocked down; the alert flash pulses
+                // it between red and a hot white-orange (starting on the hot colour, so the first pulse lands at once)
                 float target = downNow ? 0 : c.Alert ? 1 : 0.3f;
                 v.glow = Mathf.MoveTowards(v.glow, target, dt * 6);
                 var col = Color.Lerp(Idle, Sensing, v.glow);
-                foreach (var m in v.eyes) m.SetColor("_EmissionColor", col * (downNow ? 0.03f : Mathf.Lerp(0.8f, 4f, v.glow)));
-                v.light.color = col; v.light.intensity = downNow ? 0 : Mathf.Lerp(0.3f, 1.4f, v.glow);
+                float bright = Mathf.Lerp(0.8f, 4f, v.glow), lightI = Mathf.Lerp(0.3f, 1.4f, v.glow);
+                if (c.flash > 0 && !downNow)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Cos((RivetSim.SCAMPER_FLASH - c.flash) * FlashHz * 2 * Mathf.PI);
+                    col = Color.Lerp(Sensing, FlashHot, pulse);
+                    bright = Mathf.Lerp(4f, 9f, pulse); lightI = Mathf.Lerp(1.4f, 3.2f, pulse);
+                }
+                foreach (var m in v.eyes) m.SetColor("_EmissionColor", col * (downNow ? 0.03f : bright));
+                v.light.color = col; v.light.intensity = downNow ? 0 : lightI;
                 if (c.state == RivetSim.ScamperState.Down && fx && Random.value < dt * 3) fx.Sparks(RivetSpace.ToWorld(c.x, c.y - 20, -0.2f), 2, new Color(0.9f, 1f, 0.6f));
             }
         }
