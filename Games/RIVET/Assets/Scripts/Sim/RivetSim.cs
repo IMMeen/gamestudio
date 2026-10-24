@@ -8,7 +8,9 @@ namespace Rivet.Sim
         WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire,
         LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed,
         ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash,
-        Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop, ScamperAlert }
+        Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop, ScamperAlert,
+        SentrySense, RollerCharge, RollerFire, SparkerLaunch, SparkerLock, SparkerDive, SparkerBurst, SentryDestroyed, HatchBreak,
+        WatcherWakes, LashRear, LashStrike, EyeBlastCharge, EyeBlastFire, TentacleSnap, WatcherDestroyed, WatcherCrash, TeleporterOn }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -148,7 +150,7 @@ namespace Rivet.Sim
                 }
         }
 
-        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, "glide" => canGlide, _ => true };
+        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, "glide" => canGlide, "slam" => canSlam, "watcher" => WatcherDead, _ => true };
         public bool ExitLocked => !string.IsNullOrEmpty(level.requires) && !HasSkill(level.requires);
 
         public void SpawnAt(Checkpoint c)
@@ -200,7 +202,7 @@ namespace Rivet.Sim
                 if (infuse <= 0)
                 {
                     infuse = 0;
-                    if (cubby.grants == "magnet") canMagnet = true; else if (cubby.grants == "double") canDouble = true; else if (cubby.grants == "glide") canGlide = true; else canJump = true;
+                    switch (cubby.grants) { case "magnet": canMagnet = true; break; case "double": canDouble = true; break; case "glide": canGlide = true; break; case "slam": canSlam = true; break; default: canJump = true; break; }
                     skillName = cubby.grants; cubbyUsed = true; skillMsg = 4.5f; events.Add(SimEvent.SkillUnlocked);
                 }
             }
@@ -360,7 +362,7 @@ namespace Rivet.Sim
             {
                 exiting = EXIT_T; chain = null; events.Add(SimEvent.ExitStart); return;
             }
-            if (UpdateThreats(dt) || UpdateLoaders(dt) || UpdateScampers(dt) || UpdateTremors(dt)) return;
+            if (UpdateThreats(dt) || UpdateLoaders(dt) || UpdateScampers(dt) || UpdateTremors(dt) || UpdateSentries(dt) || UpdateWatcher(dt)) return;
             foreach (var t in level.toxic)
                 if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Fall(true); return; }
             if (y > DEATH_Y) Fall(false);
@@ -563,6 +565,7 @@ namespace Rivet.Sim
                     if (x < s.minx || x > s.maxx || y < s.miny || y > s.maxy) continue;
                     if (CircleSeg(s.ax, s.ay, s.bx, s.by, out float cnx, out float cny, out float pen)) ApplyContact(cnx, cny, pen, null);
                 }
+                CollideHatches();
                 foreach (var cw in catwalks)
                 {
                     if (cw.state != CatwalkState.Ok && cw.state != CatwalkState.Shaking) continue;

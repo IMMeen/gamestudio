@@ -1,7 +1,7 @@
 param([string]$Out, [string[]]$Shots = @(
-    "11 3700 460 - A11_street", "11 5950 160 - A11_chamber", "11 4150 160 - A11_deck",
-    "12 250 460 - A12_signs", "12 4700 460 pile3 A12_pile", "12 3600 460 tremor A12_tremor",
-    "13 1350 420 glide A13_glide", "13 4300 460 - A13_street"), [int]$TremorWaitMs = 1100)
+    "16 3700 460 - A11_street", "16 5950 160 - A11_chamber", "16 4150 160 - A11_deck",
+    "17 250 460 - A12_signs", "17 4700 460 pile3 A12_pile", "17 3600 460 tremor A12_tremor",
+    "18 1350 420 glide A13_glide", "18 4300 460 - A13_street"), [int]$TremorWaitMs = 1100)
 # Captures the Act Two stills for the design spec from the live Editor at 1280x720. Each shot is
 # "level x y action name" (level 0-based; action: -, pileN, glide, tremor, burst; see act2_goto.cs).
 $proj = Split-Path (Split-Path $PSScriptRoot)

@@ -9,7 +9,7 @@ namespace Rivet.Sim
         public string name;
         public float xMax;
         public bool noJump;          // Rivet starts without the jump
-        public string requires;      // power needed before the exit unlocks ("jump", "magnet", "double")
+        public string requires;      // power needed before the exit unlocks ("jump", "double", "slam", "magnet", "glide"; "watcher": The Watcher destroyed)
         public float roof = 30f;
 
         public List<Vector2[]> polys = new();
@@ -54,6 +54,48 @@ namespace Rivet.Sim
         public float tremorPeriod, tremorLength = 3f, tremorPhase; // tremor every period s (0 = none), lasting length s
         public float tremorFromX = -99999;         // no tremors until Rivet first reaches this x; the first one starts there
         public List<Vector2> fires = new();        // long-burning fires (x, ground y): smoke columns and firelight, no harm
+
+        // Act One, Deep Storage (backdrop "vault", spec v1.13 section 21)
+        public List<RollerDef> rollers = new();    // sentries: wheeled turrets that fire a magenta beam along the floor
+        public List<SparkerDef> sparkers = new();  // sentries: hovering drones that lock on and divebomb
+        public List<DockDef> docks = new();        // wall docks that release Sparkers while Rivet is near
+        public List<Rect> hatches = new();         // breakable slabs (x, y top, w, h): solid until a Slam lands on one
+        public WatcherDef watcher;                 // the act boss (Level 5)
+        public List<Vector3> strips = new();       // ceiling strip lights (x, y, state: 0 steady, 1 stuttering, 2 dead)
+        public List<Vector2> emergency = new();    // red-orange emergency lamps on the back wall (x, y)
+    }
+
+    // A Roller on flat floor at y, starting at x facing dir, patrolling the strip x0..x1. Pursuing Rivet it may range
+    // over chaseX0..chaseX1 (default: the strip), e.g. into a field it can be lured into. It never leaves that range,
+    // so keep it on floor without gaps.
+    public struct RollerDef
+    {
+        public float x, y, x0, x1, chaseX0, chaseX1; public int dir;
+        public RollerDef(float x, float y, float x0, float x1, int dir = -1, float chaseX0 = float.NaN, float chaseX1 = float.NaN)
+        { this.x = x; this.y = y; this.x0 = x0; this.x1 = x1; this.dir = dir; this.chaseX0 = float.IsNaN(chaseX0) ? x0 : chaseX0; this.chaseX1 = float.IsNaN(chaseX1) ? x1 : chaseX1; }
+    }
+
+    // A Sparker hovering at height y (its patrol line), starting at x, patrolling x0..x1.
+    public struct SparkerDef
+    {
+        public float x, y, x0, x1;
+        public SparkerDef(float x, float y, float x0, float x1) { this.x = x; this.y = y; this.x0 = x0; this.x1 = x1; }
+    }
+
+    // A Sparker dock on a wall at (x, y), opening toward dir. While Rivet is within reach it releases a Sparker every
+    // interval s, with at most max of its own alive; they patrol x0..x1 at the dock's height.
+    public struct DockDef
+    {
+        public float x, y, x0, x1, interval, reach; public int dir, max;
+        public DockDef(float x, float y, int dir, float x0, float x1, float interval = 6, int max = 2, float reach = 700)
+        { this.x = x; this.y = y; this.dir = dir; this.x0 = x0; this.x1 = x1; this.interval = interval; this.max = max; this.reach = reach; }
+    }
+
+    // The Watcher's arena: floor at y from x0 to x1, the Watcher hanging over cx. Blast shields are crates in the level.
+    public class WatcherDef
+    {
+        public float x0, x1, y = 460, cx;
+        public float doorX;                        // the fight starts when Rivet rolls past here
     }
 
     // A Scamper standing on flat floor at y, starting at x, that keeps to the strip x0..x1 (its pack's patch of street).
@@ -177,11 +219,18 @@ namespace Rivet.Sim
 
     // A vertical electric arc at x between yTop and yBottom. On for onFrac of each period (s), offset by phase (0..1);
     // period 0 means always on. Deadly unless Rivet's shield is up.
+    // Deep Storage's energy fields are faulty zappers: fault (a seed, 0 = none) makes the field drop out at odd moments
+    // and flick on for a beat inside its off time, the same way every run.
     public struct ZapperDef
     {
-        public float x, yTop, yBottom, period, onFrac, phase;
-        public ZapperDef(float x, float yTop, float yBottom, float period = 0, float onFrac = 0.5f, float phase = 0)
-        { this.x = x; this.yTop = yTop; this.yBottom = yBottom; this.period = period; this.onFrac = onFrac; this.phase = phase; }
+        public float x, yTop, yBottom, period, onFrac, phase; public int fault;
+        public bool late;   // dark until the Watcher's last phase (RivetSim.lateFields)
+        public ZapperDef(float x, float yTop, float yBottom, float period = 0, float onFrac = 0.5f, float phase = 0, int fault = 0)
+        { this.x = x; this.yTop = yTop; this.yBottom = yBottom; this.period = period; this.onFrac = onFrac; this.phase = phase; this.fault = fault; late = false; }
+
+        // A Deep Storage field: on for `on` s, off for `off` s (spec starting values 1.6 / 1.4), offset by phase (0..1).
+        public static ZapperDef Field(float x, float yTop, float yBottom, float on = 1.6f, float off = 1.4f, float phase = 0, int fault = 0)
+            => new(x, yTop, yBottom, on + off, on / (on + off), phase, fault);
     }
 
     // A wall turret at (x, y) firing bolts in direction dir (-1 left, 1 right) every interval s, at speed px/s, out to range px.

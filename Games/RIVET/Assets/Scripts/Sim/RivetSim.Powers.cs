@@ -51,6 +51,8 @@ namespace Rivet.Sim
             InitLoaders(def);
             InitScampers(def);
             InitTremors(def);
+            InitSentries(def);
+            InitWatcher(def);
         }
 
         void ResetPowers()
@@ -62,6 +64,8 @@ namespace Rivet.Sim
             ResetLoaders();
             ResetScampers();
             ResetTremors();
+            ResetSentries(resetAll);
+            ResetWatcher(resetAll);
         }
 
         // Called on the frame the Static Burst button goes down.
@@ -213,7 +217,5 @@ namespace Rivet.Sim
                     }
             return false;
         }
-
-        public bool ZapperOn(ZapperDef z) => z.period <= 0 || Frac(hazardClock / z.period + z.phase) < z.onFrac;
     }
 }

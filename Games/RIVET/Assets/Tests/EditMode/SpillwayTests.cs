@@ -10,13 +10,10 @@ namespace Rivet.Tests
     public class SpillwayTests
     {
         const float Dt = RivetSim.STEP;
-        const int Index = 1;
+        const int Index = 6;
 
         static RivetSim Load()
-        {
-            var (magnet, dbl) = Levels.PowersBefore(Index);
-            return new RivetSim(Levels.Get(Index), 0, magnet, dbl);
-        }
+        => Levels.NewSim(Index, 0);
 
         // The posts: the terrain blocks standing inside an acid pit, as (x0, x1), left to right.
         static List<Vector2> Posts(LevelDef def)
@@ -62,16 +59,17 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void ItIsLevel2_AWarehouseLevel_WithTheJump()
+        public void ItIsLevel7_AWarehouseLevel_WithTheJump()
         {
             var def = Levels.Get(Index);
             Assert.AreEqual("The Spillway", def.name);
-            Assert.AreEqual("The Loading Floor", Levels.Get(0).name);
-            Assert.AreEqual("The Abandoned Warehouse", Levels.Get(2).name, "the old Level 2 is now Level 3");
+            Assert.AreEqual("The Loading Floor", Levels.Get(5).name);
+            Assert.AreEqual("The Abandoned Warehouse", Levels.Get(7).name, "the old Level 3 is now Level 8");
             Assert.IsNull(def.backdrop, "the warehouse backdrop");
-            Assert.Less(Index, Levels.ActTwoStart);
+            Assert.Less(Index, Levels.CityStart);
+            Assert.GreaterOrEqual(Index, Levels.WarehouseStart);
             var sim = Load();
-            Assert.IsTrue(sim.canJump, "bought at the end of Level 1");
+            Assert.IsTrue(sim.canJump, "bought in Deep Storage");
             Assert.IsFalse(sim.ExitLocked);
             Assert.AreEqual(4, def.ramps.Count);
             Assert.AreEqual(4, def.toxic.Count);

@@ -41,12 +41,14 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Rivet_StartsWithThreeHexagons_ActTwoGivesFour()
+        public void Rivet_StartsWithThreeHexagons_OneMorePerAct()
         {
             Assert.AreEqual(3, Yard().health);
             Assert.AreEqual(3, Levels.HexagonsFor(0));
-            Assert.AreEqual(4, Levels.HexagonsFor(Levels.ActTwoStart));
-            Assert.AreEqual(4, new RivetSim(Levels.Get(11), 0) { HexMax = Levels.HexagonsFor(11) }.health);
+            Assert.AreEqual(3, Levels.HexagonsFor(Levels.WarehouseStart - 1));
+            Assert.AreEqual(4, Levels.HexagonsFor(Levels.WarehouseStart));
+            Assert.AreEqual(5, Levels.HexagonsFor(Levels.CityStart));
+            Assert.AreEqual(5, Levels.NewSim(16).health);
         }
 
         [Test]

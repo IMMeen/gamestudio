@@ -1,5 +1,5 @@
-param([string]$Out, [string[]]$Shots = @("0 exit L01_exit", "1 mid L02_mid", "2 exit L03_exit", "3 mid L04_mid", "4 start L05_start",
-    "5 start L06_start", "6 exit L07_exit", "7 exit L08_exit", "8 exit L09_exit", "9 mid L10_mid"), [switch]$Cutscenes)
+param([string]$Out, [string[]]$Shots = @("5 exit L01_exit", "6 mid L02_mid", "7 exit L03_exit", "8 mid L04_mid", "9 start L05_start",
+    "10 start L06_start", "11 exit L07_exit", "12 exit L08_exit", "13 exit L09_exit", "14 mid L10_mid"), [switch]$Cutscenes)
 # Captures the design spec's level stills (and optionally the seven cutscene images) from the live Unity Editor at
 # 1280x720. Each shot is "level spot name" (see shot_goto.cs). Output PNGs go to $Out.
 $proj = Split-Path (Split-Path $PSScriptRoot)
@@ -22,7 +22,7 @@ foreach ($shot in $Shots) {
     Cap $p[2]
 }
 if ($Cutscenes) {
-    foreach ($c in "Intro 0", "Intro 1", "Intro 2", "Intro 3", "Rooftop 0", "Rooftop 1", "Rooftop 2") {
+    foreach ($c in "Intro 0", "Intro 1", "Intro 2", "Intro 3", "Intro 4", "Teleporter 0", "Teleporter 1", "Teleporter 2", "Rooftop 0", "Rooftop 1", "Rooftop 2") {
         Set-Content "$proj\Temp\cut.txt" $c -NoNewline
         unity command --no-banner eval_file --file "$PSScriptRoot\cut_show.cs" --result-only | Out-Null
         Start-Sleep 4

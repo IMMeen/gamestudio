@@ -22,10 +22,16 @@ namespace Rivet.Game
             {
                 if (!File.Exists(path)) return;
                 if (MiniJson.Parse(File.ReadAllText(path)) is not Dictionary<string, object> root) return;
+                // before build v0.8.0 (no "layout"), slots 0-13 were the warehouse and city levels and 14 the Sandbox:
+                // Deep Storage went in front of them as Levels 1-5, so old edits move up five slots
+                bool old = !root.ContainsKey("layout");
                 if (root.TryGetValue("edits", out var e) && e is Dictionary<string, object> ed)
                     foreach (var kv in ed)
-                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc && i >= 0 && i <= SandboxSlot)
-                            edits[i] = LevelDoc.FromObject(doc);
+                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc)
+                        {
+                            if (old) i = i == 14 ? SandboxSlot : i + Levels.WarehouseStart;
+                            if (i >= 0 && i <= SandboxSlot) edits[i] = LevelDoc.FromObject(doc);
+                        }
                 if (root.TryGetValue("custom", out var c) && c is List<object> cl)
                     foreach (var doc in cl) if (doc is Dictionary<string, object> dd) Custom.Add(LevelDoc.FromObject(dd));
             }
@@ -37,7 +43,7 @@ namespace Rivet.Game
             try
             {
                 // documents are written as JSON text and spliced in, so the file is one readable JSON object
-                var sb = new System.Text.StringBuilder("{\"edits\":{");
+                var sb = new System.Text.StringBuilder("{\"layout\":2,\"edits\":{");
                 bool first = true;
                 foreach (var kv in edits) { if (!first) sb.Append(','); first = false; sb.Append('"').Append(kv.Key).Append("\":").Append(kv.Value.ToJson()); }
                 sb.Append("},\"custom\":[");
@@ -48,7 +54,7 @@ namespace Rivet.Game
             catch (Exception ex) { Debug.LogWarning($"RIVET: couldn't save levels: {ex.Message}"); }
         }
 
-        // Built-in slots 0-9 are Act 1's levels; slot 10 is the Sandbox.
+        // Built-in slots 0-18 are the story levels (Levels.Get); the slot after them is the Sandbox.
         public static int SandboxSlot => Levels.Count;
         public static LevelDef Original(int i) => i == SandboxSlot ? Sandbox.Level() : Levels.Get(i);
 

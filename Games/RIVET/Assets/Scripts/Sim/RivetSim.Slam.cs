@@ -5,7 +5,9 @@ namespace Rivet.Sim
     // Ground Slam (minimum version, 2026-10-17): in mid-air, press down and Rivet drives straight down; when he hits the
     // ground a shockwave runs SLAM_REACH either way along it. Like a Static Burst it destroys any Scamper it reaches
     // (minor enemies die to one hit) and takes one red hexagon off a Heavy Loader. Slamming down onto a Scamper
-    // destroys it too, and he carries on down. Rivet has it wherever he has his Static Burst (Act Two, the sandbox).
+    // destroys it too, and he carries on down. Bought at the Level 4 bay (canSlam); Rivet also has it wherever he has
+    // his Static Burst (the sandbox). In Deep Storage it wrecks Rollers, pops low Sparkers, breaks hatches and snaps the
+    // Watcher's tentacles at their joints.
     public partial class RivetSim
     {
         public const float SLAM_VY = 1150, SLAM_REACH = 130, SLAM_DY = 70;
@@ -50,6 +52,8 @@ namespace Rivet.Sim
             foreach (var b in bots)
                 if (Vector2.Distance(b.pos, new Vector2(x, feet)) < SLAM_REACH)
                 { b.downT = BOT_DOWN_TIME; b.hits++; events.Add(SimEvent.BotDown); }
+            SlamWatcher(feet);
+            SlamSentries(feet);
         }
     }
 }

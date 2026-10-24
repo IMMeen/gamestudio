@@ -41,10 +41,10 @@ namespace Rivet.Game
         public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
         Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() || sim.hurtT > 0 ? EyeRed : EyeBlue;
 
-        // Act Two: red (aggression) while Scampers are on him or coming for him nearby
+        // red (aggression) while Scampers are on him or coming for him nearby, a sentry has seen him or The Watcher fights
         bool Threatened()
         {
-            if (sim.Clinging > 0) return true;
+            if (sim.Clinging > 0 || sim.SentrySeesRivet || (sim.watcher != null && sim.watcher.Fighting)) return true;
             foreach (var s in sim.scampers) if (s.Alert && Mathf.Abs(s.x - sim.x) < 420) return true;
             return false;
         }
@@ -76,6 +76,7 @@ namespace Rivet.Game
         static readonly Dictionary<string, Color> PowerColors = new()
         {
             ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f), ["glide"] = new Color(0.55f, 1f, 0.75f),
+            ["slam"] = new Color(1f, 0.48f, 0.18f),
         };
 
         enum State { Title, Playing, Cleared, End, Cutscene, Editor, GameOver }
@@ -217,8 +218,7 @@ namespace Rivet.Game
         RivetSim NewSimFor(LevelDef def, int wallet, int builtinIndex)
         {
             if (def.fixedPowers || builtinIndex < 0) return Challenges.NewSim(def, wallet);
-            var (magnet, dbl) = Levels.PowersBefore(builtinIndex);
-            return new RivetSim(def, wallet, magnet, dbl, Levels.GlideBefore(builtinIndex)) { canBurst = def.powerBurst || Levels.BurstFrom(builtinIndex), HexMax = Levels.HexagonsFor(builtinIndex) };
+            return Levels.NewSim(builtinIndex, wallet, def);
         }
 
         void PlayCustomLevel(int k)
@@ -250,21 +250,27 @@ namespace Rivet.Game
             if (mode == Mode.Sandbox) { GoTitle(); return; }
             SaveWallet(sim.wallet);
             if (mode == Mode.Custom) { mode = Mode.Story; state = State.Editor; ui.HideAll(); editor.ShowCustomList(); return; }
-            if (levelIndex + 1 == Levels.ActTwoStart)
+            if (levelIndex + 1 == Levels.WarehouseStart)
             {
-                // the end of Act 1: the rooftop scene looks out over the ruined city, then Act Two begins in its streets
+                // the end of Act One: The Watcher's destruction powers the teleporter, which sends Rivet up into the warehouse
+                int wallet = sim.wallet;
+                PlayCutscene(Cutscenes.Scene.Teleporter, () => { LoadLevel(Levels.WarehouseStart, wallet); Play(); });
+            }
+            else if (levelIndex + 1 == Levels.CityStart)
+            {
+                // the end of Act Two: the rooftop scene looks out over the ruined city, then Act Three begins in its streets
                 int wallet = sim.wallet;
                 PlayCutscene(Cutscenes.Scene.Rooftop, () =>
                 {
                     PlayerPrefs.SetInt(RooftopKey, 1); PlayerPrefs.Save();
                     ui.SetRooftopAvailable(true);
-                    LoadLevel(Levels.ActTwoStart, wallet); Play();
+                    LoadLevel(Levels.CityStart, wallet); Play();
                 });
             }
             else if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
             else
             {
-                // after the last level (13): "To be continued"
+                // after the last level (19): "To be continued"
                 state = State.End; ui.ShowToBeContinued();
             }
         }
@@ -1080,6 +1086,7 @@ namespace Rivet.Game
                             "magnet" => ("MAGNETISM ONLINE", "X / Shift / (X) in mid-air near a chain"),
                             "double" => ("DOUBLE JUMP ONLINE", "Jump again in mid-air"),
                             "glide" => ("GLIDE ONLINE", "After a jump, hold G / right trigger to glide"),
+                            "slam" => ("SLAM ONLINE", "In mid-air: S / Down / (d-pad down)"),
                             _ => (sim.skillName.ToUpper() + " ONLINE", ""),
                         };
                         ui.Banner(title, how, 4.5f);

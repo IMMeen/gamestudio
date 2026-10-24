@@ -13,7 +13,7 @@ namespace Rivet.Game
     // Next: Right / Space / Enter / (A).  Skip: Esc / Start.
     public class Cutscenes : MonoBehaviour
     {
-        public enum Scene { Intro, Rooftop }
+        public enum Scene { Intro, Rooftop, Teleporter }
 
         static readonly string[] IntroCaptions =
         {

@@ -4,15 +4,12 @@ using UnityEngine;
 
 namespace Rivet.Tests
 {
-    public class Levels6and7Tests
+    public class Levels6and7Tests   // the build v0.7.0 Levels 6 and 7: now the Sinking Lifts (12) and the Rotting Gantries (13)
     {
         const float Dt = RivetSim.STEP;
 
         static RivetSim Load(int i, int wallet = 0)
-        {
-            var (magnet, dbl) = Levels.PowersBefore(i);
-            return new RivetSim(Levels.Get(i), wallet, magnet, dbl);
-        }
+        => Levels.NewSim(i, wallet);
 
         static void PlaceOn(RivetSim sim, float x, float surfaceY)
         {
@@ -22,7 +19,7 @@ namespace Rivet.Tests
         [Test]
         public void Level6_RidingASinkingLiftDown_IsADeath()
         {
-            var sim = Load(6);
+            var sim = Load(11);
             var lift = sim.lifts[0]; // 440 -> 610, below the acid surface at 545
             Assert.IsTrue(lift.Dips);
             PlaceOn(sim, lift.x + lift.w / 2, lift.y);
@@ -34,7 +31,7 @@ namespace Rivet.Tests
         [Test]
         public void Level6_LiftPhaseOffsets_StaggerTheWave()
         {
-            var sim = Load(6);
+            var sim = Load(11);
             sim.Step(Dt, new SimInput());
             // y = y0 + (y1 - y0) * (1 - cos(2*pi*(t/T + ph))) / 2, sampled just after t = 0
             Assert.That(sim.lifts[1].y, Is.EqualTo(330 + (600 - 330) * 0.5f).Within(2f), "ph 0.25 starts halfway");
@@ -42,12 +39,12 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level7_StartsWithJumpAndMagnetism_NotDoubleJump()
+        public void Level13_StartsWithJumpMagnetismAndDoubleJump_AndHasNoBay()
         {
-            var sim = Load(7);
-            Assert.IsTrue(sim.canJump && sim.canMagnet);
-            Assert.IsFalse(sim.canDouble);
-            Assert.IsTrue(sim.ExitLocked, "Level 7's exit needs Double Jump");
+            var sim = Load(12);
+            Assert.IsTrue(sim.canJump && sim.canMagnet && sim.canDouble, "Double Jump is bought in Deep Storage now");
+            Assert.IsNull(sim.level.cubby, "its Double Jump bay is removed (spec v1.13 section 23)");
+            Assert.IsFalse(sim.ExitLocked);
         }
 
         // The exit ledge (x 5940-6120, top y 260) is 200 px above the floor: out of single-jump reach (126 px).
@@ -73,38 +70,21 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level7_ExitLedge_NeedsDoubleJump()
+        public void Level13_ExitLedge_NeedsDoubleJump()
         {
-            var without = Load(7);
-            foreach (var o in without.orbs) o.got = true;
+            var without = Load(12); without.canDouble = false;
             PlaceOn(without, 5900, 460);
             Assert.IsFalse(TryReachExitLedge(without), "A single jump must not reach the exit ledge");
 
-            var with = Load(7, wallet: 50);
-            foreach (var o in with.orbs) o.got = true;
-            PlaceOn(with, 6000, 460);
-            for (int i = 0; i < 6 / Dt && with.infuse <= 0; i++) with.Step(Dt, new SimInput { move = 1 });
-            Assert.Greater(with.infuse, 0f, "Rivet buys Double Jump at the bay");
-            Assert.AreEqual(0, with.wallet, "Double Jump costs 50 orbs");
-            for (int i = 0; i < 3 / Dt; i++) with.Step(Dt, new SimInput());
-            Assert.IsTrue(with.canDouble);
-            Assert.IsFalse(with.ExitLocked);
+            var with = Load(12);
+            PlaceOn(with, 5900, 460);
             Assert.IsTrue(TryReachExitLedge(with), "With Double Jump the exit ledge is reachable");
-        }
-
-        [Test]
-        public void Level7_HasTooFewOrbsForTheBayOnItsOwn()
-        {
-            // Spec: the bay costs 50 but the level holds 17, so players must carry orbs in.
-            var def = Levels.Get(7);
-            Assert.AreEqual(17, def.cells.Count);
-            Assert.AreEqual(50, def.cubby.cost);
         }
 
         [Test]
         public void DoubleJump_ReachesAbout217px()
         {
-            var sim = Load(7);
+            var sim = Load(12);
             sim.canDouble = true;
             PlaceOn(sim, 200, 460);
             for (int i = 0; i < 0.5f / Dt; i++) sim.Step(Dt, new SimInput());

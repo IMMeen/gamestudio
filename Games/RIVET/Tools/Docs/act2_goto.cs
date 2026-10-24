@@ -1,5 +1,5 @@
 // Act Two spec stills: starts a level (if needed) and puts Rivet at "level x y [action]" from Temp/act2.txt.
-// level is 0-based (11-13 for Levels 12-14). Run it twice for a new level: the level's start resets Rivet. Actions:
+// level is 0-based (16-18 for Levels 17-19 since build v0.8.0). Run it twice for a new level: the level's start resets Rivet. Actions:
 // none (frozen), pileN (the N nearest Scampers cling on, frozen), glide (gliding right, frozen), tremor (time runs, so
 // the tremor started at x can loosen debris), burst (fire a Static Burst, slow).
 UnityEngine.Application.runInBackground = true;

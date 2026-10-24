@@ -1,7 +1,7 @@
 // Shows cutscene image N of the scene named in Temp/cut.txt ("Intro 2"), starting the cutscene if needed.
 UnityEngine.Application.runInBackground = true;
 var parts = System.IO.File.ReadAllText("Temp/cut.txt").Split(' ');
-var which = parts[0] == "Intro" ? Rivet.Game.Cutscenes.Scene.Intro : Rivet.Game.Cutscenes.Scene.Rooftop;
+var which = (Rivet.Game.Cutscenes.Scene)System.Enum.Parse(typeof(Rivet.Game.Cutscenes.Scene), parts[0]);
 int n = int.Parse(parts[1]);
 var g = UnityEngine.Object.FindAnyObjectByType<Rivet.Game.RivetGame>();
 var f = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;

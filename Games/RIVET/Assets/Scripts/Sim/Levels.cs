@@ -3,8 +3,9 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    // Built-in levels, transcribed from Docs/Rivet_ The Abandoned Warehouse.html (LEVELS array).
-    public static class Levels
+    // Built-in levels. Act One, Deep Storage, is Levels 1-5 (Levels.DeepStorage.cs); the warehouse levels (Act Two,
+    // transcribed from Docs/Rivet_ The Abandoned Warehouse.html, LEVELS array) are 6-16; the city (Act Three) 17-19.
+    public static partial class Levels
     {
         public const float FB = 1100f; // floor-bottom: polygon vertices this low are off-screen fill
 
@@ -15,53 +16,79 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 14;
-        public const int ActTwoStart = 11;   // Levels 12-14: Act Two, The Devastation
+        public static int Count => 19;
+        public const int WarehouseStart = 5;   // Levels 6-16: Act Two, The Abandoned Warehouse
+        public const int CityStart = 16;       // Levels 17-19: Act Three, The Devastation
 
         public static LevelDef Get(int i) => i switch
         {
-            0 => LoadingFloor(),
-            1 => Spillway(),          // Matt (2026-10-24): a new warehouse level straight after Level 1
-            2 => AbandonedWarehouse(),
-            3 => FreightLifts(),
-            4 => ChemicalVats(),
-            5 => AcidHall(),
-            6 => SinkingLifts(),
-            7 => RottingGantries(),
-            8 => StairwellShaft(),
-            9 => RustedStack(),
-            10 => ChainTower(),
-            11 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in Act Two
-            12 => BrokenStreets(),
-            13 => BurningBlocks(),
+            0 => StasisVault(),
+            1 => SecurityCorridor(),
+            2 => SentryHalls(),
+            3 => DroneShaft(),
+            4 => WatchersWell(),
+            5 => LoadingFloor(),      // redesigned for jumps (spec v1.13 section 23)
+            6 => Spillway(),          // Matt (2026-10-24): a new warehouse level straight after the Loading Floor
+            7 => AbandonedWarehouse(),
+            8 => FreightLifts(),
+            9 => ChemicalVats(),
+            10 => AcidHall(),
+            11 => SinkingLifts(),
+            12 => RottingGantries(),
+            13 => StairwellShaft(),
+            14 => RustedStack(),
+            15 => ChainTower(),
+            16 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in the city
+            17 => BrokenStreets(),
+            18 => BurningBlocks(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
-        // Powers a level starts with: whatever earlier levels' charging bays grant (prototype beginLevel).
-        public static (bool magnet, bool dbl) PowersBefore(int i)
+        public static bool IsDeepStorage(int i) => i >= 0 && i < WarehouseStart;
+
+        // The powers a level starts with: whatever earlier levels' charging bays grant (prototype beginLevel).
+        public struct StartPowers { public bool jump, dbl, slam, magnet, glide; }
+
+        public static StartPowers PowersBefore(int i)
         {
-            bool magnet = false, dbl = false;
+            var p = new StartPowers();
             for (int k = 0; k < i; k++)
-            {
-                var c = Get(k).cubby;
-                if (c == null) continue;
-                if (c.grants == "magnet") magnet = true;
-                if (c.grants == "double") dbl = true;
-            }
-            return (magnet, dbl);
+                switch (Get(k).cubby?.grants)
+                {
+                    case "jump": p.jump = true; break;
+                    case "double": p.dbl = true; break;
+                    case "slam": p.slam = true; break;
+                    case "magnet": p.magnet = true; break;
+                    case "glide": p.glide = true; break;
+                }
+            return p;
         }
 
-        // Backdrops are dressed with a random seed per level. Each level keeps the seed it had before The Spillway went
-        // in at Level 2, so the levels that moved up a number look exactly as they did; The Spillway has its own.
-        public static int BackdropSeed(int i) => i <= 0 ? i : i == 1 ? 20 : i - 1;
+        // A run of built-in level i (def: a saved edit of it), with the powers, Static Burst and hexagons it starts with.
+        public static RivetSim NewSim(int i, int wallet = 0, LevelDef def = null)
+        {
+            def ??= Get(i);
+            var p = PowersBefore(i);
+            var sim = new RivetSim(def, wallet, p.magnet, p.dbl, p.glide) { canBurst = def.powerBurst || BurstFrom(i), HexMax = HexagonsFor(i), canSlam = p.slam };
+            return sim;
+        }
 
-        // Act Two: Rivet has his Static Burst from Level 12 on; it's how he frees himself from a pile of Scampers.
-        public static bool BurstFrom(int i) => i >= ActTwoStart;
+        // Backdrops are dressed with a random seed per level. The warehouse and city levels keep the seeds they had
+        // before Deep Storage (and before that The Spillway) went in, so they look exactly as they did.
+        public static int BackdropSeed(int i)
+        {
+            if (i < WarehouseStart) return 30 + i;
+            int o = i - WarehouseStart;   // the build v0.7.0 index
+            return o <= 0 ? o : o == 1 ? 20 : o - 1;
+        }
 
-        // Rivet's health hexagons: three to start, one more for each act he reaches (Act Two: four).
-        public static float HexagonsFor(int i) => i >= ActTwoStart ? 4 : 3;
+        // The city: Rivet has his Static Burst from Level 17 on; it's how he frees himself from a pile of Scampers.
+        public static bool BurstFrom(int i) => i >= CityStart;
 
-        // Glide is bought in Act Two (the Level 12 Upgrade Chamber).
+        // Rivet's health hexagons: three in Deep Storage, one more for each act he reaches (warehouse four, city five).
+        public static float HexagonsFor(int i) => i >= CityStart ? 5 : i >= WarehouseStart ? 4 : 3;
+
+        // Glide is bought in the city (the Level 17 Upgrade Chamber).
         public static bool GlideBefore(int i)
         {
             for (int k = 0; k < i; k++) if (Get(k).cubby?.grants == "glide") return true;
@@ -148,7 +175,7 @@ namespace Rivet.Sim
             },
             signs = new List<Sign>
             {
-                new(40, 250, "JUMP, THEN SPACE: LATCH ON", false, "JUMP (A), THEN X: LATCH ON"),
+                new(40, 250, "JUMP, THEN X: LATCH ON", false, "JUMP (A), THEN X: LATCH ON"),   // with Double Jump owned, a second Space jumps again
                 new(40, 295, "▲▼ CLIMB   ◀▶ SWING", false, "LEFT STICK: CLIMB AND SWING"),
                 new(40, 340, "SPACE: LET GO", false, "A: LET GO"),
             },
@@ -195,6 +222,7 @@ namespace Rivet.Sim
             lamps = new List<Vector2> { new(2380,200), new(5000,180) },
         };
 
+        // Its Double Jump bay is gone (Rivet buys Double Jump in Deep Storage); the exit ledge still needs it.
         static LevelDef RottingGantries() => new LevelDef
         {
             name = "The Rotting Gantries",
@@ -205,7 +233,7 @@ namespace Rivet.Sim
             {
                 P(-300,FB, -300,-300, -60,-300, -60,460, 420,460, 420,FB),
                 P(3160,FB, 3160,430, 3320,430, 3320,FB),
-                P(5560,FB, 5560,460, 6200,460, 6200,392, 6120,392, 6120,-300, 6450,-300, 6450,FB),
+                P(5560,FB, 5560,460, 6120,460, 6120,-300, 6450,-300, 6450,FB),
                 P(5940,280, 5940,260, 6120,260, 6120,280),
             },
             toxic = new List<Vector3> { Acid(420,3160), Acid(3320,5560) },
@@ -218,11 +246,10 @@ namespace Rivet.Sim
                 new(3640,380,130,true), new(3880,340,150,true),
                 new(5000,360,120,true), new(5300,400,130,false),
             },
-            cubby = new Cubby { x0 = 6120, x1 = 6200, top = 392, floor = 460, grants = "double", cost = 50 },
             signs = new List<Sign>
             {
                 new(40, 250, "THE GANTRIES ARE ROTTEN."), new(40, 295, "DON’T STOP ON THEM."),
-                new(5700, 215, "DOUBLE JUMP  ▲▲", true, "DOUBLE JUMP: A, A"),
+                new(5700, 215, "DOUBLE JUMP  ▲▲", false, "DOUBLE JUMP: A, A"),
             },
             barrels = new List<Vector2> { new(330,460), new(5640,460) },
             cells = new List<Vector2>
@@ -357,37 +384,36 @@ namespace Rivet.Sim
             lamps = new List<Vector2> { new(1400,150), new(3850,130), new(6450,160) },
         };
 
+        // Level 6, the warehouse's opening, redesigned (spec v1.13 section 23) for Rivet arriving from Deep Storage with
+        // Jump, Double Jump and Slam: no Jump bay, and it can't be finished without jumping. Three ramp pits too wide for
+        // a ramp alone, a loading dock to jump onto, a pallet stack that needs the double jump, a wide unramped pit after
+        // a long run-up, and crate steps to the exit ledge. Rivet arrives on a long-dead teleporter pad at the start.
         static LevelDef LoadingFloor() => new LevelDef
         {
             name = "The Loading Floor",
             xMax = 5900,
-            noJump = true,
-            requires = "jump",
             polys = new List<Vector2[]>
             {
-                P(-300,FB, -300,-300, -60,-300, -60,460, 1750,460, 1750,FB),
-                P(1870,FB, 1870,460, 3200,460, 3200,FB),
-                P(3340,FB, 3340,460, 4650,460, 4650,FB),
-                P(4775,FB, 4775,460, 5880,460, 5880,392, 5800,392, 5800,-300, 6100,-300, 6100,FB),
-                P(5660,370, 5660,350, 5800,350, 5800,370),
+                P(-300,FB, -300,-300, -60,-300, -60,460, 1150,460, 1150,FB),
+                P(1360,FB, 1360,460, 1800,460, 1800,FB),
+                P(2030,FB, 2030,460, 2400,460, 2400,FB),
+                P(2640,FB, 2640,460, 2900,460, 2900,350, 3300,350, 3300,460, 3450,460, 3450,270, 3600,270, 3600,460, 4250,460, 4250,FB),  // dock, pallet stack
+                P(4550,FB, 4550,460, 5200,460, 5200,140, 5880,140, 5880,-300, 6100,-300, 6100,FB),   // the exit ledge
             },
-            ramps = new List<Ramp> { new(790, 940, 45), new(1600, 1750, 72), new(3040, 3200, 78), new(4490, 4650, 82) },
-            pits = new List<Vector3> { new(1750, 1870, 460), new(3200, 3340, 460), new(4650, 4775, 460) },
-            cubby = new Cubby { x0 = 5800, x1 = 5880, top = 392, floor = 460, grants = "jump", cost = 6 },
-            signs = new List<Sign>
-            {
-                new(250, 300, "ROLL  ◀  ▶"),
-                new(1430, 290, "BUILD SPEED. RAMPS LAUNCH."),
-                new(5560, 420, "CHARGING BAY ▶"),
-                new(5490, 300, "JUMP  ▲", true, "JUMP  (A)"),
-            },
+            ramps = new List<Ramp> { new(1000, 1150, 72), new(1650, 1800, 78), new(2250, 2400, 82) },
+            pits = new List<Vector3> { new(1150, 1360, 460), new(1800, 2030, 460), new(2400, 2640, 460), new(4250, 4550, 460) },
+            // a crate to hop on the dock, and the crate steps up to the ledge (105 px each: a single jump)
+            crates = new List<Rect> { new(3100,300,60,50), new(4900,355,150,105), new(5050,355,150,105), new(5050,250,150,105) },
+            signs = new List<Sign> { new(700, 300, "RAMP, THEN JUMP") },
             cells = new List<Vector2>
             {
-                new(865,385), new(1815,370), new(2700,420), new(3270,360), new(4150,420), new(4712,360),
-                new(5250,420), new(5670,320), new(-40,380), new(-40,320), new(-40,350), new(-40,290),
+                new(-40,380), new(-40,350), new(-40,320), new(-40,290),
+                new(420,420), new(760,420), new(1255,330), new(1915,320), new(2520,310),
+                new(3000,320), new(3230,320), new(3525,232), new(3950,420), new(4400,330),
+                new(4975,320), new(5125,215), new(5500,110),
             },
-            checkpoints = new List<Vector2> { new(60, 460), new(2300, 460), new(3770, 460), new(4940, 460) },
-            exit = new Vector2(5705, 350),
+            checkpoints = new List<Vector2> { new(60, 460), new(2720, 460), new(3750, 460), new(4680, 460) },
+            exit = new Vector2(5700, 140),
             skylights = new List<Vector2Int> { new(180,0), new(820,1), new(1460,0), new(2100,1), new(2740,0), new(3380,1), new(4020,0), new(4660,1), new(5300,0), new(5680,1) },
             lamps = new List<Vector2> { new(2500, 170), new(4300, 180) },
         };
