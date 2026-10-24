@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 
 namespace Rivet.Game
 {
-    // The two Act 1 cutscenes (spec section 8). The prototype paints each "still" live (drifting dust, a glowing
+    // The intro "The stasis beam" (spec section 22) and the rooftop scene (section 8). The prototype paints each "still" live (drifting dust, a glowing
     // core), so here each image is a small lit 3D set framed by a fixed camera, using the same Blender kit and
     // Rivet model as the game. Chrome: letterbox bars, progress dots, caption, amber next arrow, Skip.
     // Next: Right / Space / Enter / (A).  Skip: Esc / Start.
@@ -17,10 +17,11 @@ namespace Rivet.Game
 
         static readonly string[] IntroCaptions =
         {
-            "In a warehouse nobody remembers, one crate has sat untouched for a very long time.",
-            "Then, one night, the rotten catwalk overhead finally gave way.",
-            "Inside the broken crate lay something unexpected.",
-            "Rivet is awake. Now it needs a way out.",
+            "Deep in a buried vault, Rivet hangs dormant in a stasis beam while the Watcher's lenses keep watch.",
+            "A tremor shakes the vault. The beam's conduits spark and the lenses stutter.",
+            "The beam gutters out, and Rivet drops.",
+            "Rivet lies on the cracked floor in the settling dust.",
+            "Rivet's eye flickers, and glows blue.",
         };
         static readonly string[] RoofCaptions =
         {
@@ -45,7 +46,7 @@ namespace Rivet.Game
         GameObject setRoot;
         readonly List<GameObject> shotObjects = new();   // per-shot extras, rebuilt on each image
         Transform rivet; Material rivetCore, rivetAntenna; Light rivetLight; Transform rays; Material raysMat; Transform ring; Material ringMat;
-        Transform fallingBeam; Light beaconLight; Transform beaconBeam;
+        Light beaconLight; Transform beaconBeam;
 
         // chrome
         GameObject chrome;
@@ -105,10 +106,10 @@ namespace Rivet.Game
             for (int d = 0; d < dots.Count; d++) dots[d].color = d == i ? Amber : new Color(0.78f, 0.83f, 0.74f, 0.3f);
             foreach (var o in shotObjects) if (o) Destroy(o);
             shotObjects.Clear();
-            // each image has its own sound (prototype csSound / roofSound; the first intro image is silent)
+            // each image has its own sound (the stasis beam's five, the prototype's roofSound)
             if (audioFx)
             {
-                if (scene == Scene.Intro && i > 0) audioFx.Play("intro" + i);
+                if (scene == Scene.Intro) audioFx.Play("stasis" + i);
                 else if (scene == Scene.Rooftop) audioFx.Play("roof" + i);
             }
             if (scene == Scene.Intro) SetupIntroShot(i); else SetupRoofShot(i);
@@ -213,131 +214,411 @@ namespace Rivet.Game
             if (rivetLight) { rivetLight.color = color; rivetLight.intensity = power * 3f; rivetLight.range = 1.2f + power * 2.5f; }
         }
 
-        // ---------- intro: the crate ----------
-        Material wood, rust, concrete;
+        // ---------- intro: the stasis beam (spec section 22) ----------
+        // Deep Storage's deepest vault: hexagonal vault panels, ribbed bulkheads, a pale stasis beam between two
+        // emitter rings, and the Watcher's magenta lenses in the dark. Rivet is 0.36 u across, so the set is built
+        // small around him. 1 hanging, 2 the tremor, 3 the beam fails and he drops, 4 on the floor, 5 his eye wakes.
+        static readonly Color Magenta = new(1f, 0.16f, 0.62f), BeamColor = new(0.72f, 0.9f, 1f), StripWhite = new(0.8f, 0.9f, 1f), Emergency = new(1f, 0.3f, 0.1f);
+        const float BeamTop = 2.05f, BeamBottom = 0.17f, HangY = 1.15f, DaisTop = 0.12f;
+        static readonly Vector3 FloorSpot = new(0.38f, 0.18f, -0.98f); // where Rivet lies after rolling off the dais
+
+        Material plateMat, beamMat, beamGlowMat, ringGlowMat, stripMat;
+        Light beamLight, stripSpot, emergencyLight, sparkLight;
+        readonly List<Material> lensMats = new();
+        readonly List<Light> lensLights = new();
+        Vector3 camBasePos;
+        bool clanged;
 
         void BuildIntroSet()
         {
             var t = setRoot.transform;
-            LevelLighting.SetAmbient(new Color(0.02f, 0.022f, 0.026f));
-            cam.backgroundColor = new Color(0.005f, 0.006f, 0.008f);
-            // textured concrete room (art review item 13): the same concrete as the levels, with its normal map
-            concrete = Concrete(new Color(0.42f, 0.42f, 0.42f), 5);
-            var wallConcrete = Concrete(new Color(0.34f, 0.34f, 0.34f), 4);
-            wood = Lit(new Color(0.4f, 0.28f, 0.16f), 0, 0.12f);
-            var grain = Resources.Load<Texture2D>("RivetTextures/WoodGrain");
-            if (grain) wood.SetTexture("_BaseMap", grain);
-            rust = Lit(new Color(0.36f, 0.15f, 0.07f), 0.4f, 0.15f);
-            var rustMask = Resources.Load<Texture2D>("RivetTextures/RustMask");
-            if (rustMask) rust.SetTexture("_BaseMap", rustMask);
-            Box("Floor", t, new Vector3(0, -0.25f, 2), new Vector3(14, 0.5f, 10), concrete);
-            Box("Back Wall", t, new Vector3(0, 3, 4), new Vector3(14, 8, 0.4f), wallConcrete);
-            // pilasters and a pipe run so the wall has shape in the dark
-            foreach (float px in new[] { -3.4f, 3.2f }) Box("Pilaster", t, new Vector3(px, 3, 3.7f), new Vector3(0.5f, 8, 0.3f), wallConcrete);
-            Box("Pipe", t, new Vector3(0, 2.2f, 3.72f), new Vector3(14, 0.12f, 0.12f), rust);
+            lensMats.Clear(); lensLights.Clear();
+            LevelLighting.SetAmbient(new Color(0.012f, 0.014f, 0.02f));
+            cam.backgroundColor = new Color(0.003f, 0.004f, 0.006f);
+            var graphite = Lit(new Color(0.1f, 0.105f, 0.12f), 0.55f, 0.35f);
+            var panel = Lit(new Color(0.15f, 0.16f, 0.18f), 0.45f, 0.28f); panel.SetFloat("_Cull", 0);
+            var panelDusty = Lit(new Color(0.2f, 0.2f, 0.21f), 0.2f, 0.12f); panelDusty.SetFloat("_Cull", 0);
+            var ceramic = Lit(new Color(0.62f, 0.63f, 0.64f), 0.1f, 0.35f);
+            plateMat = Lit(new Color(0.19f, 0.195f, 0.21f), 0.5f, 0.3f);
+            var seam = Lit(new Color(0.025f, 0.025f, 0.03f), 0, 0.1f);
+            var ringMetal = Lit(new Color(0.45f, 0.47f, 0.5f), 0.85f, 0.55f); ringMetal.SetFloat("_Cull", 0);
 
-            // skylight shaft onto the crate
-            var sky = AddLight(t, "Skylight", LightType.Spot, new Vector3(-0.8f, 5.5f, -0.5f), new Color(0.82f, 0.95f, 0.86f), 26, 12, new Vector3(0.2f, 0, 0.3f), 30);
-            sky.shadows = LightShadows.Soft; sky.shadowStrength = 0.85f;
-            var beam = new GameObject("Shaft"); beam.transform.SetParent(t, false);
-            var mesh = new Mesh();
-            mesh.vertices = new[] { new Vector3(-1.5f, 5, 1), new Vector3(-0.2f, 5, 1), new Vector3(1.5f, 0, 1), new Vector3(-0.9f, 0, 1) };
-            mesh.uv = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
-            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            beam.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var bm = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
-            LevelLighting.SetAdditive(bm); bm.SetTexture("_BaseMap", LevelLighting.BeamTexture());
-            bm.SetColor("_BaseColor", new Color(0.82f, 0.95f, 0.86f, 0.22f));
-            beam.AddComponent<MeshRenderer>().sharedMaterial = bm;
-            Motes(t, new Vector3(0, 2.4f, 0.6f), new Vector3(2f, 4.6f, 1f), 60);
-            AddLight(t, "Fill", LightType.Point, new Vector3(2.5f, 1.5f, -2.5f), new Color(0.5f, 0.55f, 0.6f), 1.6f, 9);
+            // floor plates with dark seams, and a hazard edge along the front of the vault floor
+            Box("Floor", t, new Vector3(0, -0.1f, 1), new Vector3(10, 0.2f, 6), plateMat);
+            for (float x = -4.5f; x <= 4.5f; x += 0.9f) Box("Seam", t, new Vector3(x, 0.001f, 1), new Vector3(0.015f, 0.002f, 6), seam);
+            for (float z = -1.3f; z <= 3f; z += 0.9f) Box("Seam", t, new Vector3(0, 0.001f, z), new Vector3(10, 0.002f, 0.015f), seam);
+            Box("Hazard", t, new Vector3(0, 0.002f, -1.05f), new Vector3(10, 0.003f, 0.09f), Lit(new Color(0.75f, 0.55f, 0.08f), 0, 0.2f));
+            var black = Lit(new Color(0.03f, 0.03f, 0.03f));
+            for (int s = 0; s < 40; s++) Box("Hazard Bar", t, new Vector3(-5f + s * 0.25f, 0.003f, -1.05f), new Vector3(0.12f, 0.003f, 0.091f), black);
+
+            // back wall of hexagonal vault panels, some dustier, some cracked out by the tremors
+            Box("Back Wall", t, new Vector3(0, 2.5f, 2.3f), new Vector3(10, 5, 0.2f), graphite);
+            var hex = HexPrism();
+            var rng = new System.Random(31);
+            const float r = 0.3f, w = r * 1.732f;
+            for (int row = 0; row < 11; row++)
+                for (int col = -10; col <= 10; col++)
+                {
+                    if (rng.NextDouble() < 0.04) continue; // a panel fallen out
+                    var go = new GameObject("Vault Panel");
+                    go.transform.SetParent(t, false);
+                    go.transform.localPosition = new Vector3(col * w + (row % 2) * w / 2, row * r * 1.5f, 2.17f);
+                    float inset = 0.9f + (float)rng.NextDouble() * 0.04f;
+                    go.transform.localScale = new Vector3(r * inset, r * inset, 0.05f + (float)rng.NextDouble() * 0.03f);
+                    go.transform.localEulerAngles = new Vector3(0, 0, (float)rng.NextDouble() * 2 - 1);
+                    go.AddComponent<MeshFilter>().sharedMesh = hex;
+                    go.AddComponent<MeshRenderer>().sharedMaterial = rng.NextDouble() < 0.3 ? panelDusty : panel;
+                }
+            // ribbed bulkheads framing the vault
+            foreach (float bx in new[] { -2.5f, 2.5f })
+            {
+                Box("Bulkhead", t, new Vector3(bx, 2, 1.9f), new Vector3(0.5f, 4, 0.5f), graphite);
+                for (int k = 0; k < 14; k++) Box("Rib", t, new Vector3(bx, 0.2f + k * 0.28f, 1.62f), new Vector3(0.56f, 0.07f, 0.08f), plateMat);
+            }
+
+            // the stasis cradle: a low dais with the lower emitter ring, the upper housing with its ring
+            Box("Dais", t, new Vector3(0, DaisTop / 2, 0), new Vector3(1.7f, DaisTop, 1.3f), graphite);
+            Box("Dais Lip", t, new Vector3(0, DaisTop + 0.005f, 0), new Vector3(1.4f, 0.01f, 1.05f), ceramic);
+            Box("Housing", t, new Vector3(0, 2.75f, 0), new Vector3(1.25f, 1.1f, 0.95f), ceramic);
+            Box("Housing Band", t, new Vector3(0, 2.3f, 0), new Vector3(1.5f, 0.14f, 1.1f), graphite);
+            Box("Housing Vent", t, new Vector3(0, 2.75f, -0.48f), new Vector3(0.7f, 0.5f, 0.02f), graphite);
+            ringGlowMat = Lit(new Color(0.1f, 0.12f, 0.14f), 0, 0.5f, BeamColor * 2f); ringGlowMat.SetFloat("_Cull", 0);
+            foreach (float ry in new[] { BeamBottom, BeamTop })
+            {
+                MeshObj(t, "Emitter Ring", Torus(0.5f, 0.045f), new Vector3(0, ry, 0), ringMetal);
+                MeshObj(t, "Emitter Glow", Torus(0.44f, 0.016f), new Vector3(0, ry, 0), ringGlowMat);
+            }
+            // conduits from the housing into the wall
+            var cableMat = Lit(new Color(0.06f, 0.06f, 0.065f), 0.2f, 0.3f);
+            Cable(t, Bezier(new Vector3(0.62f, 2.55f, 0.1f), new Vector3(1.5f, 2.6f, 0.4f), new Vector3(2.1f, 1.9f, 1.5f), 14), 0.035f, cableMat);
+            Cable(t, Bezier(new Vector3(-0.62f, 2.45f, 0.15f), new Vector3(-1.6f, 2.3f, 0.6f), new Vector3(-2.15f, 2.7f, 1.6f), 14), 0.03f, cableMat);
+            Cable(t, Bezier(new Vector3(-0.5f, 2.7f, 0.3f), new Vector3(-1.2f, 3.2f, 0.9f), new Vector3(-2.2f, 3.0f, 1.7f), 12), 0.025f, cableMat);
+
+            // the stasis beam: a pale column with a wider soft glow, both facing the camera
+            beamMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")); LevelLighting.SetAdditive(beamMat);
+            beamMat.SetTexture("_BaseMap", StasisTexture());
+            beamGlowMat = new Material(beamMat);
+            // the column sits just behind Rivet so he reads against it; the soft glow is in front, so he's inside it
+            BeamQuad(t, "Stasis Beam", 0.82f, 0.22f, beamMat);
+            BeamQuad(t, "Stasis Glow", 2.0f, -0.3f, beamGlowMat);
+            beamLight = AddLight(t, "Beam Light", LightType.Point, new Vector3(0, HangY, -0.8f), BeamColor, 1.6f, 2.5f);
+            var down = AddLight(t, "Beam Wash", LightType.Spot, new Vector3(0, BeamTop - 0.05f, 0), BeamColor, 6, 3, new Vector3(0, 0, 0), 50);
+            down.transform.SetParent(beamLight.transform, true); // dims with the beam (see SetBeam)
+
+            // the Watcher's lenses, watching from the dark: a cluster high on the left, a pair on the right
+            foreach (var p in new[] { new Vector3(-1.95f, 2.25f, 2.0f), new Vector3(-1.78f, 2.12f, 2.0f), new Vector3(-1.62f, 2.3f, 2.0f), new Vector3(1.7f, 2.45f, 2.0f), new Vector3(1.86f, 2.36f, 2.0f) })
+            {
+                Box("Lens Housing", t, p + new Vector3(0, 0, 0.04f), new Vector3(0.09f, 0.09f, 0.04f), graphite);
+                var lm = Lit(Color.black, 0, 0.9f, Magenta * 3f);
+                var lens = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(lens.GetComponent<Collider>());
+                lens.name = "Watcher Lens"; lens.transform.SetParent(t, false); lens.transform.localPosition = p; lens.transform.localScale = Vector3.one * 0.05f;
+                lens.GetComponent<Renderer>().sharedMaterial = lm;
+                lensMats.Add(lm);
+                lensLights.Add(AddLight(t, "Lens Glow", LightType.Point, p + new Vector3(0, 0, -0.12f), Magenta, 0.25f, 0.7f));
+            }
+
+            // a stuttering cold strip light high on the left wall, a dead one on the right, a red emergency lamp
+            stripMat = Lit(Color.black, 0, 0.5f, StripWhite * 2f);
+            Box("Strip Light", t, new Vector3(-1.2f, 3.3f, 1.2f), new Vector3(1.4f, 0.05f, 0.12f), stripMat);
+            Box("Dead Strip", t, new Vector3(1.4f, 3.3f, 1.2f), new Vector3(1.4f, 0.05f, 0.12f), Lit(new Color(0.15f, 0.15f, 0.16f), 0, 0.6f));
+            stripSpot = AddLight(t, "Strip Spot", LightType.Spot, new Vector3(-0.4f, 3.25f, -0.2f), StripWhite, 2.5f, 6, new Vector3(0.3f, 0, -0.5f), 60);
+            stripSpot.shadows = LightShadows.Soft;
+            Box("Emergency Lamp", t, new Vector3(-2.18f, 2.05f, 1.6f), new Vector3(0.1f, 0.16f, 0.06f), Lit(Color.black, 0, 0.5f, Emergency * 3f));
+            emergencyLight = AddLight(t, "Emergency Glow", LightType.Point, new Vector3(-2.0f, 2.0f, 1.3f), Emergency, 1.4f, 3.2f);
+            Motes(t, new Vector3(0, 1.3f, 0.2f), new Vector3(2.4f, 2.4f, 1.2f), 50, 0.25f);
         }
 
         void SetupIntroShot(int i)
         {
             var t = setRoot.transform;
-            fallingBeam = null; rivet = null; rivetCore = null; rivetLight = null;
+            rivet = null; rivetCore = null; rivetLight = null; rays = null; sparkLight = null;
+            clanged = false;
+            bool fallen = i >= 3;
 
-            // the catwalk overhead: whole, then split
-            if (i == 0) Shot(Catwalk(t, -2.2f, 2.2f, 2.6f, 0));
-            else
-            {
-                Shot(Catwalk(t, -2.2f, -0.3f, 2.6f, -24, pivotRight: true));
-                Shot(Catwalk(t, 0.5f, 2.2f, 2.6f, 18, pivotRight: false));
-            }
+            rivet = SpawnRivet(Shot(new GameObject("Rivet Mark")).transform, Vector3.zero, dusty: fallen);
+            rivet.parent.SetParent(t, false);
+            rivet.parent.localPosition = i <= 2 ? new Vector3(0, HangY, 0) : FloorSpot;
+            rivet.localRotation = i == 3 ? Quaternion.Euler(6, 24, 16) : Quaternion.identity;
+            SetCore(0, RivetGame.EyeBlue);
 
-            if (i <= 1)
+            if (i >= 1)
             {
-                var crate = Shot(new GameObject("Crate"));
-                crate.transform.SetParent(t, false); crate.transform.localPosition = new Vector3(0, 0.55f, 0.3f);
-                if (!kit.Spawn("Crate", crate.transform, Vector3.zero, new Vector3(1.5f, 1.1f, 1.1f)))
-                    Box("Crate", crate.transform, Vector3.zero, new Vector3(1.5f, 1.1f, 1.1f), wood);
-                // no words on the crate: the hazard stripe and the warning sign below carry the danger
-                WarningSign(crate.transform, new Vector3(0, 0.12f, -0.57f));
-                // hazard stripe along the base
-                for (int s = 0; s < 10; s++)
-                    Box("Stripe", crate.transform, new Vector3(-0.675f + s * 0.15f, -0.45f, -0.565f), new Vector3(0.075f, 0.1f, 0.01f), Lit(s % 2 == 0 ? new Color(0.8f, 0.6f, 0.08f) : new Color(0.04f, 0.04f, 0.04f)));
-            }
-            if (i == 1)
-            {
-                // a rusted beam dropping toward the crate (it falls slowly during the shot)
-                fallingBeam = Shot(Box("Falling Beam", t, new Vector3(0.1f, 2.3f, 0.2f), new Vector3(1.9f, 0.16f, 0.16f), rust, new Vector3(0, 0, -22))).transform;
-                Dust(t, new Vector3(0.1f, 2.6f, 0.3f), 40);
-                beamLanded = false;
-            }
-            if (i >= 2)
-            {
-                // smashed crate: boards splayed out, straw, the beam lying across, and a dormant Rivet in the middle
-                var wreck = Shot(new GameObject("Wreck")).transform; wreck.SetParent(t, false);
-                var rng = new System.Random(5);
-                for (int b = 0; b < 14; b++)
+                // the tremor's damage: cracks across the floor and the vault panels, a conduit torn loose and sparking
+                Crack(t, new Vector3(-0.6f, 0.003f, -0.5f), 1, 9, 3, wall: false);
+                Crack(t, new Vector3(0.9f, 0.003f, 0.6f), -1, 7, 8, wall: false);
+                Crack(t, new Vector3(-1.3f, 0.4f, 2.08f), 1, 8, 5, wall: true);
+                var tip = new Vector3(0.95f, 1.55f, -0.05f);
+                Shot(Cable(t, Bezier(new Vector3(0.6f, 2.35f, 0f), new Vector3(1.05f, 2.2f, -0.1f), tip, 10), 0.028f, Lit(new Color(0.06f, 0.06f, 0.065f), 0.2f, 0.3f)));
+                var frayed = Lit(new Color(0.8f, 0.4f, 0.12f), 0.9f, 0.4f, new Color(1f, 0.45f, 0.1f) * 0.6f);
+                for (int k = 0; k < 4; k++) Shot(Box("Frayed Wire", t, tip + new Vector3(-0.01f + k * 0.008f, -0.03f, 0), new Vector3(0.006f, 0.07f, 0.006f), frayed, new Vector3(0, 0, -25 + k * 16)));
+                if (i <= 2)
                 {
-                    float a = (float)rng.NextDouble() * 360;
-                    var pos = new Vector3((float)(rng.NextDouble() * 2.4 - 1.2), 0.05f + (float)rng.NextDouble() * 0.15f, (float)(rng.NextDouble() * 1.2 - 0.2));
-                    Box("Board", wreck, pos, new Vector3(0.12f, 0.03f, 0.6f + (float)rng.NextDouble() * 0.5f), wood, new Vector3((float)rng.NextDouble() * 30, a, (float)rng.NextDouble() * 40 - 20));
+                    Sparks(t, tip + new Vector3(0, -0.06f, 0), 0.5f);
+                    Sparks(t, new Vector3(-0.48f, BeamTop, -0.1f), 0.8f);
+                    Sparks(t, new Vector3(0.5f, BeamTop, -0.1f), 0.65f);
+                    sparkLight = AddLight(t, "Spark Flash", LightType.Point, new Vector3(0.6f, 1.9f, -0.3f), new Color(1f, 0.7f, 0.4f), 0, 2.5f);
+                    Shot(sparkLight.gameObject);
                 }
-                // warm straw, so it still reads as straw (not glass) under the blue eye light
-                var straw = Lit(new Color(0.8f, 0.38f, 0.09f), 0, 0.05f);
-                for (int s = 0; s < 90; s++)
-                {
-                    var pos = new Vector3((float)(rng.NextDouble() * 1.4 - 0.7), 0.02f, (float)(rng.NextDouble() * 1.0 - 0.2));
-                    Box("Straw", wreck, pos, new Vector3(0.012f, 0.012f, 0.18f), straw, new Vector3(0, (float)rng.NextDouble() * 180, (float)rng.NextDouble() * 20));
-                }
-                Box("Beam", wreck, new Vector3(0.9f, 0.1f, 0.6f), new Vector3(1.9f, 0.16f, 0.16f), rust, new Vector3(0, 25, 8));
-                rivet = SpawnRivet(wreck, new Vector3(0, 0.18f, 0.1f), dusty: true);
-                SetCore(0, RivetGame.EyeBlue);
             }
+            if (i == 1) FallingDust(t);
             if (i == 3)
             {
-                rays = Shot(RaysQuad(rivet, new Color(1f, 0.7f, 0.35f))).transform;
+                Dust(t, FloorSpot + new Vector3(0, 0.02f, 0), 18);
+                Shot(AddLight(t, "Rim", LightType.Point, FloorSpot + new Vector3(0.45f, 0.45f, 0.5f), StripWhite, 2f, 1.5f).gameObject);
             }
+            if (i == 4) rays = Shot(RaysQuad(rivet, RivetGame.EyeBlue)).transform;
 
-            // framing
-            if (i < 3) Frame(new Vector3(0, 1.55f, -6.2f), new Vector3(0, 1.3f, 0.3f), 40);
-            else Frame(new Vector3(0.3f, 0.5f, -2.0f), new Vector3(0, 0.25f, 0.1f), 30);
+            switch (i)
+            {
+                case 0: case 1: Frame(new Vector3(0, 1.08f, -3.3f), new Vector3(0, 1.05f, 0.5f), 42); break;
+                case 2: Frame(new Vector3(0, 0.98f, -3.3f), new Vector3(0, 0.9f, 0.5f), 42); break;
+                case 3: Frame(new Vector3(-0.1f, 0.42f, -3.3f), new Vector3(0.3f, 0.24f, -0.8f), 30); break;
+                default: Frame(FloorSpot + new Vector3(0, 0.03f, -0.95f), FloorSpot + new Vector3(0, -0.01f, 0), 28); break;
+            }
+            SetBeam(i == 0 ? 1 : i == 1 ? 0.8f : i == 2 ? 0.6f : 0);
+        }
+
+        void SetBeam(float p)
+        {
+            p = Mathf.Clamp01(p);
+            beamMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.5f * p));
+            beamGlowMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.08f * p));
+            ringGlowMat.SetColor("_EmissionColor", BeamColor * (0.05f + 2.2f * p));
+            beamLight.intensity = 1.6f * p;
+            foreach (var l in beamLight.GetComponentsInChildren<Light>()) if (l != beamLight) l.intensity = 6 * p;
+        }
+
+        void SetLenses(float p)
+        {
+            foreach (var m in lensMats) m.SetColor("_EmissionColor", Magenta * (0.1f + 3f * p));
+            foreach (var l in lensLights) l.intensity = 0.25f * p;
         }
 
         void AnimateIntro()
         {
-            float t = shotTime;
-            // slow push-in on every image
-            cam.transform.position += cam.transform.forward * Time.deltaTime * 0.04f;
-            if (fallingBeam)
+            float t = shotTime, dt = Time.deltaTime;
+            var pos = camBasePos + cam.transform.forward * t * 0.035f; // a slow push-in on every image
+            float strip = Mathf.PerlinNoise(t * 9, 1) > 0.42f ? 1 : 0.08f;   // the strip light stutters throughout
+            float lens = 0.75f + 0.25f * Mathf.Sin(t * 1.3f);
+            switch (index)
             {
-                fallingBeam.localPosition = new Vector3(0.1f, Mathf.Max(1.35f, 2.3f - t * 0.12f), 0.2f);
-                // when it strikes the crate lid: a puff of dust and splinters
-                if (!beamLanded && 2.3f - t * 0.12f <= 1.35f) { beamLanded = true; Splinters(setRoot.transform, new Vector3(0.1f, 1.15f, 0.2f)); }
+                case 0:
+                    SetBeam(0.92f + 0.08f * Mathf.Sin(t * 3.1f));
+                    if (rivet) { rivet.parent.localPosition = new Vector3(0, HangY + Mathf.Sin(t * 0.9f) * 0.012f, 0); rivet.localRotation = Quaternion.Euler(0, Mathf.Sin(t * 0.4f) * 12, 0); }
+                    break;
+                case 1:
+                {
+                    // the tremor: the camera shakes, dust falls, the beam and the lenses stutter
+                    float shake = 0.022f * Mathf.Clamp01(1.4f - t * 0.25f);
+                    pos += new Vector3(Mathf.PerlinNoise(t * 22, 0) - 0.5f, Mathf.PerlinNoise(0, t * 25) - 0.5f, 0) * shake * 2;
+                    SetBeam(Mathf.PerlinNoise(t * 14, 5) > 0.45f ? 0.75f : 0.3f);
+                    lens = Mathf.PerlinNoise(t * 16, 9) > 0.5f ? 1 : 0.05f;
+                    if (rivet) rivet.parent.localPosition = new Vector3(Mathf.Sin(t * 17) * 0.01f, HangY + Mathf.Sin(t * 11) * 0.015f, 0);
+                    if (sparkLight) sparkLight.intensity = UnityEngine.Random.value < 0.25f ? 3 : 0;
+                    break;
+                }
+                case 2:
+                {
+                    // the beam gutters out, then Rivet drops onto the dais with a heavy clang
+                    SetBeam(t < 0.35f ? (Mathf.PerlinNoise(t * 30, 2) > 0.5f ? 0.6f : 0.15f) * (1 - t / 0.35f) : 0);
+                    const float g = 9.8f, start = 0.4f, rest = DaisTop + 0.18f;
+                    float ft = Mathf.Max(0, t - start), y = HangY - 0.5f * g * ft * ft;
+                    if (y <= rest)
+                    {
+                        float since = ft - Mathf.Sqrt(2 * (HangY - rest) / g);
+                        y = rest + Mathf.Abs(Mathf.Sin(since * 14)) * 0.05f * Mathf.Exp(-since * 7);
+                        if (!clanged) { clanged = true; Dust(setRoot.transform, new Vector3(0, DaisTop + 0.02f, 0), 30); }
+                        pos += new Vector3(0, Mathf.Sin(since * 60) * 0.012f * Mathf.Exp(-since * 9), 0);
+                    }
+                    float tumble = Mathf.Min(ft, 0.42f); // he stops turning when he lands
+                    if (rivet) { rivet.parent.localPosition = new Vector3(0, y, 0); rivet.localRotation = Quaternion.Euler(tumble * 40, 0, tumble * 25); }
+                    if (sparkLight) sparkLight.intensity = UnityEngine.Random.value < 0.15f ? 2.5f : 0;
+                    lens = 1;
+                    break;
+                }
+                case 3:
+                    lens = 0.35f + 0.2f * Mathf.Sin(t * 0.8f);
+                    break;
+                case 4:
+                    if (rivet)
+                    {
+                        // the eye flickers, then glows steady blue
+                        float p = t < 1.2f ? (Mathf.PerlinNoise(t * 12, 0) > 0.55f ? 0.5f : 0.08f) : Mathf.Min(1f, 0.5f + (t - 1.2f) * 0.5f);
+                        SetCore(p, RivetGame.EyeBlue);
+                        if (rivetLight) rivetLight.intensity *= 0.15f; // the camera is close: keep the eye from blowing out
+                        if (rays) { rays.gameObject.SetActive(t > 1.6f); rays.localRotation = Quaternion.Euler(0, 0, t * 8); raysMat.SetColor("_BaseColor", new Color(RivetGame.EyeBlue.r, RivetGame.EyeBlue.g, RivetGame.EyeBlue.b, Mathf.Clamp01((t - 1.6f) * 0.6f) * 0.28f)); }
+                    }
+                    break;
             }
-            if (index == 3 && rivet)
+            SetLenses(lens);
+            stripMat.SetColor("_EmissionColor", StripWhite * 2f * strip);
+            stripSpot.intensity = (index == 3 ? 3.2f : 1.2f) * strip;
+            emergencyLight.intensity = 1.4f;
+            cam.transform.position = pos;
+        }
+
+        void BeamQuad(Transform parent, string name, float width, float z, Material m)
+        {
+            var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
+            q.name = name; q.transform.SetParent(parent, false);
+            q.transform.localPosition = new Vector3(0, (BeamTop + BeamBottom) / 2, z);
+            q.transform.localScale = new Vector3(width, BeamTop - BeamBottom, 1);
+            q.GetComponent<Renderer>().sharedMaterial = m;
+        }
+
+        GameObject MeshObj(Transform parent, string name, Mesh mesh, Vector3 pos, Material m)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false); go.transform.localPosition = pos;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
+            return go;
+        }
+
+        static Vector3[] Bezier(Vector3 a, Vector3 b, Vector3 c, int n)
+        {
+            var pts = new Vector3[n + 1];
+            for (int i = 0; i <= n; i++) { float u = i / (float)n; pts[i] = (1 - u) * (1 - u) * a + 2 * u * (1 - u) * b + u * u * c; }
+            return pts;
+        }
+
+        // A cable through the points, as cylinder segments under one parent.
+        GameObject Cable(Transform parent, Vector3[] pts, float radius, Material m)
+        {
+            var root = new GameObject("Cable"); root.transform.SetParent(parent, false);
+            for (int i = 0; i < pts.Length - 1; i++)
             {
-                // the eye flickers, then glows steady blue
-                float p = t < 1.2f ? (Mathf.PerlinNoise(t * 12, 0) > 0.55f ? 0.5f : 0.08f) : Mathf.Min(1f, 0.5f + (t - 1.2f) * 0.5f);
-                SetCore(p, RivetGame.EyeBlue);
-                if (rays) { rays.gameObject.SetActive(t > 1.6f); rays.localRotation = Quaternion.Euler(0, 0, t * 8); raysMat.SetColor("_BaseColor", new Color(RivetGame.EyeBlue.r, RivetGame.EyeBlue.g, RivetGame.EyeBlue.b, Mathf.Clamp01((t - 1.6f) * 0.6f) * 0.28f)); }
+                var seg = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(seg.GetComponent<Collider>());
+                seg.transform.SetParent(root.transform, false);
+                var d = pts[i + 1] - pts[i];
+                seg.transform.localPosition = (pts[i] + pts[i + 1]) / 2;
+                seg.transform.localRotation = Quaternion.FromToRotation(Vector3.up, d);
+                seg.transform.localScale = new Vector3(radius * 2, d.magnitude / 2 + radius * 0.5f, radius * 2);
+                seg.GetComponent<Renderer>().sharedMaterial = m;
+            }
+            return root;
+        }
+
+        // A zig-zag crack of thin dark slivers on the floor (wall: false) or across the vault panels.
+        void Crack(Transform parent, Vector3 start, int dir, int segments, int seed, bool wall)
+        {
+            var m = Lit(new Color(0.01f, 0.01f, 0.012f), 0, 0.05f);
+            var rng = new System.Random(seed);
+            var p = start;
+            for (int s = 0; s < segments; s++)
+            {
+                float len = 0.12f + (float)rng.NextDouble() * 0.14f, ang = (float)(rng.NextDouble() * 70 - 35);
+                var step = Quaternion.Euler(0, 0, ang) * new Vector3(dir * len, 0, 0);
+                if (!wall) step = new Vector3(step.x, 0, step.y);
+                var mid = p + step / 2;
+                var euler = wall ? new Vector3(0, 0, Mathf.Atan2(step.y, step.x) * Mathf.Rad2Deg) : new Vector3(0, -Mathf.Atan2(step.z, step.x) * Mathf.Rad2Deg, 0);
+                Shot(Box("Crack", parent, mid, new Vector3(len, wall ? 0.012f : 0.002f, wall ? 0.01f : 0.012f), m, euler));
+                p += step;
             }
         }
 
-        bool beamLanded;
+        void Sparks(Transform parent, Vector3 at, float probability)
+        {
+            var go = Shot(new GameObject("Sparks")); go.transform.SetParent(parent, false); go.transform.localPosition = at;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main; main.loop = true; main.duration = 0.4f; main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.6f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 1.6f); main.gravityModifier = 0.9f; main.maxParticles = 60;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.006f, 0.014f); main.startColor = new Color(1f, 0.78f, 0.45f, 1);
+            var em = ps.emission; em.rateOverTime = 0;
+            var burst = new ParticleSystem.Burst(0, 4, 10) { probability = probability };
+            em.SetBursts(new[] { burst });
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.02f;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            var mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")); LevelLighting.SetAdditive(mat);
+            r.sharedMaterial = mat; r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.04f; r.lengthScale = 2f;
+            ps.Play();
+        }
+
+        // Grit shaken loose from the ceiling during the tremor, falling as fine streaks.
+        void FallingDust(Transform parent)
+        {
+            var go = Shot(new GameObject("Falling Dust")); go.transform.SetParent(parent, false); go.transform.localPosition = new Vector3(0, 3.2f, 0.6f);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main; main.loop = true; main.prewarm = true; main.startLifetime = 2.2f; main.startSpeed = 0.3f;
+            main.gravityModifier = 0.12f; main.maxParticles = 400; main.startSize = new ParticleSystem.MinMaxCurve(0.002f, 0.005f);
+            main.startColor = new Color(0.62f, 0.6f, 0.56f, 0.7f);
+            var em = ps.emission; em.rateOverTime = 150;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(5f, 0.1f, 2.4f); sh.rotation = new Vector3(90, 0, 0);
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = LevelEffects.AlphaBlend(); r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.06f; r.lengthScale = 3f;
+            ps.Play();
+        }
+
+        // The stasis beam: brightest down its centre with soft edges, faint bands, fading at both rings.
+        static Texture2D stasisTex;
+        static Texture2D StasisTexture()
+        {
+            if (stasisTex) return stasisTex;
+            const int w = 64, h = 128;
+            stasisTex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Stasis Beam" };
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (x + 0.5f) / w - 0.5f, v = (y + 0.5f) / h;
+                    float across = Mathf.Exp(-u * u / 0.006f) * 0.8f + Mathf.Exp(-u * u / 0.05f) * 0.5f;
+                    float ends = Mathf.Clamp01(v * 12) * Mathf.Clamp01((1 - v) * 12);
+                    float bands = 0.82f + 0.18f * Mathf.Sin(v * 70);
+                    px[y * w + x] = new Color(1, 1, 1, Mathf.Clamp01(across * ends * bands));
+                }
+            stasisTex.SetPixels(px); stasisTex.Apply();
+            return stasisTex;
+        }
+
+        // A pointy-topped hexagonal plate of circumradius 1 and depth 1, front face at z = -0.5 (no back face).
+        static Mesh hexMesh;
+        static Mesh HexPrism()
+        {
+            if (hexMesh) return hexMesh;
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
+            var c = new Vector3[6];
+            for (int i = 0; i < 6; i++) { float a = (90 + i * 60) * Mathf.Deg2Rad; c[i] = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0); }
+            v.Add(new Vector3(0, 0, -0.5f)); n.Add(Vector3.back);
+            for (int i = 0; i < 6; i++) { v.Add(c[i] + new Vector3(0, 0, -0.5f)); n.Add(Vector3.back); }
+            for (int i = 0; i < 6; i++) { tri.Add(0); tri.Add(1 + (i + 1) % 6); tri.Add(1 + i); }
+            for (int i = 0; i < 6; i++)
+            {
+                var a = c[i]; var b = c[(i + 1) % 6]; var nn = ((a + b) / 2).normalized;
+                int k = v.Count;
+                v.Add(a + new Vector3(0, 0, -0.5f)); v.Add(b + new Vector3(0, 0, -0.5f)); v.Add(b + new Vector3(0, 0, 0.5f)); v.Add(a + new Vector3(0, 0, 0.5f));
+                for (int j = 0; j < 4; j++) n.Add(nn);
+                tri.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 });
+            }
+            hexMesh = new Mesh { name = "Hex Plate" };
+            hexMesh.SetVertices(v); hexMesh.SetNormals(n); hexMesh.SetTriangles(tri, 0); hexMesh.RecalculateBounds();
+            return hexMesh;
+        }
+
+        // A ring lying flat in the XZ plane: radius R to the tube's centre, tube radius r.
+        static Mesh Torus(float R, float r, int seg = 48, int sides = 10)
+        {
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
+            for (int i = 0; i <= seg; i++)
+            {
+                float a = i * Mathf.PI * 2 / seg; var c = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                for (int j = 0; j <= sides; j++)
+                {
+                    float b = j * Mathf.PI * 2 / sides; var nn = c * Mathf.Cos(b) + Vector3.up * Mathf.Sin(b);
+                    v.Add(c * R + nn * r); n.Add(nn);
+                }
+            }
+            for (int i = 0; i < seg; i++)
+                for (int j = 0; j < sides; j++)
+                {
+                    int k = i * (sides + 1) + j;
+                    tri.AddRange(new[] { k, k + 1, k + sides + 1, k + 1, k + sides + 2, k + sides + 1 });
+                }
+            var m = new Mesh { name = "Torus" };
+            m.SetVertices(v); m.SetNormals(n); m.SetTriangles(tri, 0); m.RecalculateBounds();
+            return m;
+        }
 
         Material Concrete(Color tint, float tiles)
         {
@@ -346,69 +627,6 @@ namespace Rivet.Game
             RivetGame.DetailConcrete(m);
             m.SetTextureScale("_BaseMap", new Vector2(tiles, tiles * 0.6f));
             return m;
-        }
-
-        void Splinters(Transform parent, Vector3 at)
-        {
-            var go = Shot(new GameObject("Impact")); go.transform.SetParent(parent, false); go.transform.localPosition = at;
-            var ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = ps.main; main.loop = false; main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.6f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.8f); main.gravityModifier = 0.6f; main.maxParticles = 80;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.06f); main.startColor = new Color(0.55f, 0.42f, 0.26f, 1);
-            main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
-            var em = ps.emission; em.rateOverTime = 0; em.SetBursts(new[] { new ParticleSystem.Burst(0, 50) });
-            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Hemisphere; sh.radius = 0.2f; sh.rotation = new Vector3(-90, 0, 0);
-            var r = go.GetComponent<ParticleSystemRenderer>();
-            r.sharedMaterial = LevelEffects.AlphaBlend();
-            r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.05f; r.lengthScale = 2.5f;
-            ps.Play();
-            Dust(parent, at + new Vector3(0, 0.05f, 0), 60);
-        }
-
-        GameObject Catwalk(Transform parent, float x0, float x1, float y, float tilt, bool pivotRight = false)
-        {
-            var root = new GameObject("Catwalk");
-            root.transform.SetParent(parent, false);
-            float pivotX = pivotRight ? x1 : x0;
-            root.transform.localPosition = new Vector3(pivotX, y, 0.3f);
-            root.transform.localEulerAngles = new Vector3(0, 0, tilt);
-            int n = Mathf.Max(1, Mathf.RoundToInt((x1 - x0) / 0.4f));
-            for (int s = 0; s < n; s++)
-            {
-                float lx = (pivotRight ? -(x1 - x0) : 0) + s * 0.4f;
-                if (!kit.Spawn(s % 3 == 1 ? "GantrySegRot2" : "GantrySegRot", root.transform, new Vector3(lx, 0, 0)))
-                    Box("Deck", root.transform, new Vector3(lx + 0.2f, -0.03f, 0), new Vector3(0.4f, 0.06f, 1f), rust);
-            }
-            return root;
-        }
-
-        // A painted hazard pictogram (yellow warning triangle with an exclamation mark) in place of stencilled words.
-        void WarningSign(Transform parent, Vector3 pos)
-        {
-            var root = new GameObject("Warning Sign").transform;
-            root.SetParent(parent, false); root.localPosition = pos;
-            Triangle(root, 0.21f, 0f, Lit(new Color(0.85f, 0.62f, 0.08f)));
-            Triangle(root, 0.15f, -0.002f, Lit(new Color(0.05f, 0.05f, 0.05f)), -0.02f);
-            Triangle(root, 0.11f, -0.004f, Lit(new Color(0.85f, 0.62f, 0.08f)), -0.032f);
-            var mark = Lit(new Color(0.05f, 0.05f, 0.05f));
-            Box("Mark", root, new Vector3(0, 0.0f, -0.006f), new Vector3(0.014f, 0.05f, 0.004f), mark);
-            Box("Dot", root, new Vector3(0, -0.045f, -0.006f), new Vector3(0.014f, 0.014f, 0.004f), mark);
-        }
-
-        // An upward-pointing triangle facing the camera, side length `side`, centred on the triangle's centroid
-        // (shifted down by `dy`).
-        void Triangle(Transform parent, float side, float z, Material m, float dy = 0)
-        {
-            float h = side * 0.866f;
-            var mesh = new Mesh();
-            mesh.vertices = new[] { new Vector3(-side / 2, -h / 3 + dy, z), new Vector3(0, 2 * h / 3 + dy, z), new Vector3(side / 2, -h / 3 + dy, z) };
-            mesh.triangles = new[] { 0, 1, 2 };
-            mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            var go = new GameObject("Triangle");
-            go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterial = m;
         }
 
         GameObject RaysQuad(Transform at, Color c)
@@ -445,13 +663,13 @@ namespace Rivet.Game
             return raysTex;
         }
 
-        void Motes(Transform parent, Vector3 center, Vector3 size, int count)
+        void Motes(Transform parent, Vector3 center, Vector3 size, int count, float scale = 1)
         {
             var go = new GameObject("Motes"); go.transform.SetParent(parent, false); go.transform.localPosition = center;
             var ps = go.AddComponent<ParticleSystem>();
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main; main.loop = true; main.prewarm = true; main.startLifetime = 10; main.startSpeed = 0;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.008f, 0.02f); main.maxParticles = count;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.008f * scale, 0.02f * scale); main.maxParticles = count;
             main.startColor = new Color(1, 1, 0.92f, 0.5f);
             var em = ps.emission; em.rateOverTime = count / 10f;
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = size;
@@ -468,7 +686,7 @@ namespace Rivet.Game
             var ps = go.AddComponent<ParticleSystem>();
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main; main.loop = true; main.startLifetime = 3; main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.3f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.006f, 0.022f); main.gravityModifier = 0.05f; main.maxParticles = count * 3;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.002f, 0.007f); main.gravityModifier = 0.05f; main.maxParticles = count * 3;
             main.startColor = new Color(0.6f, 0.55f, 0.45f, 0.6f);
             var em = ps.emission; em.rateOverTime = count;
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(1.6f, 0.1f, 0.6f);
@@ -483,6 +701,7 @@ namespace Rivet.Game
             cam.transform.position = t.TransformPoint(localPos);
             cam.transform.rotation = Quaternion.LookRotation(t.TransformPoint(localLook) - cam.transform.position);
             cam.fieldOfView = fov;
+            camBasePos = cam.transform.position;
         }
 
         // ---------- rooftop: the beacon ----------

@@ -163,10 +163,41 @@ namespace Rivet.Game
             Add("slamLand", s => { s.Noise(0.45f, 0.45f, 240); s.Tone(48, 0.45f, Wave.Square, 0.06f, -18); s.Noise(0.2f, 0.2f, 2600, 0.02f); });
             Add("wreck", s => { s.Noise(0.35f, 0.3f, 3200); s.Tone(1100, 0.3f, Wave.Square, 0.03f, -950); s.Tone(90, 0.3f, Wave.Sawtooth, 0.04f, -50, 0.05f); });
 
-            // cutscene images (csSound / roofSound)
-            Add("intro1", s => { s.Tone(90, 0.5f, Wave.Sawtooth, 0.03f, -40); s.Noise(0.3f, 0.08f, 900); s.Noise(0.6f, 0.3f, 400, 0.18f); s.Tone(70, 0.6f, Wave.Sawtooth, 0.05f, -35, 0.18f); });
-            Add("intro2", s => { s.Noise(0.9f, 0.45f, 140); s.Noise(0.5f, 0.2f, 1600); s.Tone(55, 0.7f, Wave.Sawtooth, 0.05f, -20); });
-            Add("intro3", s => { s.Tone(90, 1.1f, Wave.Sawtooth, 0.035f, 700); s.Tone(660, 0.25f, Wave.Triangle, 0.05f, 0, 0.9f); s.Tone(990, 0.4f, Wave.Triangle, 0.05f, 0, 1.05f); });
+            // cutscene images: "The stasis beam" (spec section 22) and the prototype's roofSound
+            Add("stasis0", s =>
+            {
+                // the vault's low hum, and the Watcher's lenses chirping slowly, like a heartbeat
+                s.Tone(60, 2.8f, Wave.Sine, 0.05f, -4); s.Tone(120, 2.8f, Wave.Triangle, 0.015f, -6);
+                for (int k = 0; k < 3; k++) { s.Tone(2400, 0.05f, Wave.Sine, 0.025f, 300, 0.35f + k * 0.95f); s.Tone(2900, 0.05f, Wave.Sine, 0.018f, 200, 0.45f + k * 0.95f); }
+            });
+            Add("stasis1", s =>
+            {
+                // the tremor's rumble with the conduits crackling and sparking
+                s.Noise(2.6f, 0.45f, 90); s.Noise(1.8f, 0.12f, 400, 0.2f); s.Tone(38, 2.6f, Wave.Sine, 0.07f, -6);
+                var r = new System.Random(4);
+                for (int k = 0; k < 10; k++) s.Noise(0.03f + (float)r.NextDouble() * 0.05f, 0.14f, 4500 + (float)r.NextDouble() * 2500, 0.2f + (float)r.NextDouble() * 2f);
+                s.Tone(900, 1.2f, Wave.Sine, 0.012f, -500, 0.3f);
+            });
+            Add("stasis2", s =>
+            {
+                // the beam's whine drops out, then Rivet lands on the dais with a heavy clang (he lands at ~0.85 s)
+                s.Tone(1100, 0.4f, Wave.Sine, 0.04f, -700); s.Noise(0.25f, 0.08f, 5000);
+                s.Noise(0.5f, 0.42f, 320, 0.85f); s.Tone(150, 0.35f, Wave.Square, 0.04f, -60, 0.85f);
+                s.Tone(620, 1.1f, Wave.Triangle, 0.035f, -20, 0.85f); s.Tone(1470, 0.8f, Wave.Sine, 0.015f, -30, 0.86f);
+            });
+            Add("stasis3", s =>
+            {
+                // grit trickling down in the dark
+                var r = new System.Random(12);
+                for (int k = 0; k < 16; k++) s.Noise(0.04f + (float)r.NextDouble() * 0.06f, 0.05f + (float)r.NextDouble() * 0.05f, 2500 + (float)r.NextDouble() * 3500, (float)r.NextDouble() * 2.2f);
+                s.Noise(2.4f, 0.05f, 200);
+            });
+            Add("stasis4", s =>
+            {
+                // Rivet powering up: a rising hum, then the eye's chime
+                s.Tone(80, 1.8f, Wave.Sawtooth, 0.03f, 220); s.Tone(160, 1.8f, Wave.Triangle, 0.02f, 440);
+                s.Tone(660, 0.25f, Wave.Triangle, 0.05f, 0, 1.25f); s.Tone(990, 0.5f, Wave.Triangle, 0.05f, 0, 1.4f);
+            });
             Add("roof0", s => { s.Noise(1.6f, 0.12f, 300); s.Tone(55, 1.6f, Wave.Sine, 0.03f, -10); });
             Add("roof1", s => { s.Tone(110, 2.2f, Wave.Sine, 0.04f); s.Tone(220, 2.2f, Wave.Triangle, 0.02f, 4); s.Tone(880, 1.4f, Wave.Sine, 0.015f, 40, 0.3f); });
             Add("roof2", s =>
