@@ -46,7 +46,7 @@ namespace Rivet.Tests
             Assert.AreEqual(3, Yard().health);
             Assert.AreEqual(3, Levels.HexagonsFor(0));
             Assert.AreEqual(4, Levels.HexagonsFor(Levels.ActTwoStart));
-            Assert.AreEqual(4, new RivetSim(Levels.Get(10), 0) { HexMax = Levels.HexagonsFor(10) }.health);
+            Assert.AreEqual(4, new RivetSim(Levels.Get(11), 0) { HexMax = Levels.HexagonsFor(11) }.health);
         }
 
         [Test]

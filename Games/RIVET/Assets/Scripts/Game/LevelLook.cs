@@ -15,26 +15,27 @@ namespace Rivet.Game
         public float temperature, tint, saturation = float.NaN, exposure = float.NaN;
         public Color filter = Color.white;
         public bool dockDoor;           // L1: a big warm loading-dock door light from the right edge
-        public bool vatUplight;         // L4: green up-light from the vats onto the back wall
-        public float skyFromAbove;      // L8-10: light from the top of the shaft, 0 = none
+        public bool vatUplight;         // L5: green up-light from the vats onto the back wall
+        public float skyFromAbove;      // L9-11: light from the top of the shaft, 0 = none
 
-        // index: the built-in level (0-9); anything else (custom levels, challenges) gets the plain recipe
+        // index: the built-in level (0-13); anything else (custom levels, challenges) gets the plain recipe
         public static LevelLook For(int index) => index switch
         {
             0 => new LevelLook { dockDoor = true, temperature = 6 },                                         // Loading Floor
-            1 => new LevelLook { skyScale = 1.25f, lampScale = 0.6f, temperature = -18, saturation = -22 },   // Abandoned Warehouse: cold and quiet
-            2 => new LevelLook { beaconScale = 2.6f, lampScale = 0.8f, temperature = 10, filter = new Color(1f, 0.95f, 0.88f) }, // Freight Lifts: amber beacons
-            3 => new LevelLook { vatUplight = true, tint = -8, skyScale = 0.85f },                           // Chemical Vats
-            4 => new LevelLook { acidScale = 1.7f, skyScale = 0.6f, lampScale = 0.6f, tint = -12 },          // Acid Hall: the acid is the key light
-            5 => new LevelLook { beaconScale = 2.2f, filter = new Color(1f, 0.9f, 0.9f), skyScale = 0.8f },  // Sinking Lifts: red beacons dominate
-            6 => new LevelLook { lamp = new Color(1f, 0.55f, 0.28f), lampScale = 1.2f, moteScale = 1.8f, temperature = 12, saturation = -4 }, // Rotting Gantries
-            7 => new LevelLook { skyFromAbove = 0.5f },                                                       // Stairwell Shaft
-            8 => new LevelLook { skyFromAbove = 0.8f, exposure = 1.0f },                                      // Rusted Stack
-            9 => new LevelLook { skyFromAbove = 1.2f, exposure = 1.15f, temperature = 8 },                   // Chain Tower: near-daylight at the top
+            1 => new LevelLook { acidScale = 1.4f, lampScale = 0.8f, tint = -6 },                           // Spillway: the acid pits light the floor
+            2 => new LevelLook { skyScale = 1.25f, lampScale = 0.6f, temperature = -18, saturation = -22 },   // Abandoned Warehouse: cold and quiet
+            3 => new LevelLook { beaconScale = 2.6f, lampScale = 0.8f, temperature = 10, filter = new Color(1f, 0.95f, 0.88f) }, // Freight Lifts: amber beacons
+            4 => new LevelLook { vatUplight = true, tint = -8, skyScale = 0.85f },                           // Chemical Vats
+            5 => new LevelLook { acidScale = 1.7f, skyScale = 0.6f, lampScale = 0.6f, tint = -12 },          // Acid Hall: the acid is the key light
+            6 => new LevelLook { beaconScale = 2.2f, filter = new Color(1f, 0.9f, 0.9f), skyScale = 0.8f },  // Sinking Lifts: red beacons dominate
+            7 => new LevelLook { lamp = new Color(1f, 0.55f, 0.28f), lampScale = 1.2f, moteScale = 1.8f, temperature = 12, saturation = -4 }, // Rotting Gantries
+            8 => new LevelLook { skyFromAbove = 0.5f },                                                       // Stairwell Shaft
+            9 => new LevelLook { skyFromAbove = 0.8f, exposure = 1.0f },                                      // Rusted Stack
+            10 => new LevelLook { skyFromAbove = 1.2f, exposure = 1.15f, temperature = 8 },                   // Chain Tower: near-daylight at the top
             // Act Two, The Devastation: smoky dusk, warmer and darker as the fires get closer
-            10 => new LevelLook { temperature = 14, saturation = -18, exposure = 1.5f, filter = new Color(1f, 0.93f, 0.86f) },  // Fallen Overpass
-            11 => new LevelLook { temperature = 18, saturation = -14, exposure = 1.5f, filter = new Color(1f, 0.9f, 0.82f) }, // Broken Streets
-            12 => new LevelLook { temperature = 24, saturation = -8, exposure = 1.5f, filter = new Color(1f, 0.86f, 0.76f) },   // Burning Blocks
+            11 => new LevelLook { temperature = 14, saturation = -18, exposure = 1.5f, filter = new Color(1f, 0.93f, 0.86f) },  // Fallen Overpass
+            12 => new LevelLook { temperature = 18, saturation = -14, exposure = 1.5f, filter = new Color(1f, 0.9f, 0.82f) }, // Broken Streets
+            13 => new LevelLook { temperature = 24, saturation = -8, exposure = 1.5f, filter = new Color(1f, 0.86f, 0.76f) },   // Burning Blocks
             _ => new LevelLook(),
         };
 

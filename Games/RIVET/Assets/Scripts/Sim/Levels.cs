@@ -15,24 +15,25 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 13;
-        public const int ActTwoStart = 10;   // Levels 11-13: Act Two, The Devastation
+        public static int Count => 14;
+        public const int ActTwoStart = 11;   // Levels 12-14: Act Two, The Devastation
 
         public static LevelDef Get(int i) => i switch
         {
             0 => LoadingFloor(),
-            1 => AbandonedWarehouse(),
-            2 => FreightLifts(),
-            3 => ChemicalVats(),
-            4 => AcidHall(),
-            5 => SinkingLifts(),
-            6 => RottingGantries(),
-            7 => StairwellShaft(),
-            8 => RustedStack(),
-            9 => ChainTower(),
-            10 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in Act Two
-            11 => BrokenStreets(),
-            12 => BurningBlocks(),
+            1 => Spillway(),          // Matt (2026-10-24): a new warehouse level straight after Level 1
+            2 => AbandonedWarehouse(),
+            3 => FreightLifts(),
+            4 => ChemicalVats(),
+            5 => AcidHall(),
+            6 => SinkingLifts(),
+            7 => RottingGantries(),
+            8 => StairwellShaft(),
+            9 => RustedStack(),
+            10 => ChainTower(),
+            11 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in Act Two
+            12 => BrokenStreets(),
+            13 => BurningBlocks(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
@@ -50,13 +51,17 @@ namespace Rivet.Sim
             return (magnet, dbl);
         }
 
-        // Act Two: Rivet has his Static Burst from Level 11 on; it's how he frees himself from a pile of Scampers.
+        // Backdrops are dressed with a random seed per level. Each level keeps the seed it had before The Spillway went
+        // in at Level 2, so the levels that moved up a number look exactly as they did; The Spillway has its own.
+        public static int BackdropSeed(int i) => i <= 0 ? i : i == 1 ? 20 : i - 1;
+
+        // Act Two: Rivet has his Static Burst from Level 12 on; it's how he frees himself from a pile of Scampers.
         public static bool BurstFrom(int i) => i >= ActTwoStart;
 
         // Rivet's health hexagons: three to start, one more for each act he reaches (Act Two: four).
         public static float HexagonsFor(int i) => i >= ActTwoStart ? 4 : 3;
 
-        // Glide is bought in Act Two (the Level 11 Upgrade Chamber).
+        // Glide is bought in Act Two (the Level 12 Upgrade Chamber).
         public static bool GlideBefore(int i)
         {
             for (int k = 0; k < i; k++) if (Get(k).cubby?.grants == "glide") return true;
@@ -387,6 +392,50 @@ namespace Rivet.Sim
             lamps = new List<Vector2> { new(2500, 170), new(4300, 180) },
         };
 
+        // Level 2 (Matt, 2026-10-24): ramps and acid pits too wide to clear. Each ramp launches Rivet onto a post standing
+        // in the acid, and he jumps from the post to the far side; a jump at the top of a ramp falls short. The floors
+        // between the pits are long enough for a skilled player to take the whole level in one unbroken roll (see
+        // SpillwayTests). Pits 520-800 px; posts land the ramp launch at any speed; the last pit has two posts.
+        static LevelDef Spillway() => new LevelDef
+        {
+            name = "The Spillway",
+            xMax = 5600,
+            camMin = 40,
+            polys = new List<Vector2[]>
+            {
+                P(-300,FB, -300,-300, -60,-300, -60,460, 750,460, 750,FB),
+                P(840,FB, 840,460, 1070,460, 1070,FB),                       // post 1
+                P(1270,FB, 1270,460, 1900,460, 1900,FB),
+                P(2000,FB, 2000,460, 2200,460, 2200,FB),                     // post 2
+                P(2460,FB, 2460,460, 3050,460, 3050,FB),
+                P(3140,FB, 3140,460, 3330,460, 3330,FB),                     // post 3a
+                P(3560,FB, 3560,460, 3700,460, 3700,FB),                     // post 3b
+                P(3850,FB, 3850,460, 4300,460, 4300,FB),
+                P(4420,FB, 4420,460, 4640,460, 4640,FB),                     // post 4
+                P(4900,FB, 4900,460, 5600,460, 5600,-300, 5900,-300, 5900,FB),
+            },
+            ramps = new List<Ramp> { new(600, 750, 60), new(1750, 1900, 60), new(2900, 3050, 60), new(4150, 4300, 60) },
+            toxic = new List<Vector3> { Acid(750,1270), Acid(1900,2460), Acid(3050,3850), Acid(4300,4900) },
+            signs = new List<Sign>
+            {
+                new(80, 250, "THE RAMPS FALL SHORT."),
+                new(80, 295, "LAND ON THE POST,"),
+                new(80, 340, "THEN JUMP ▲", false, "THEN JUMP (A)"),
+            },
+            barrels = new List<Vector2> { new(1560,460), new(2700,460), new(5300,460) },
+            cells = new List<Vector2>
+            {
+                new(420,420), new(795,372), new(990,428), new(1190,318),
+                new(1950,370), new(2130,428), new(2340,312),
+                new(3100,370), new(3450,312), new(3780,328),
+                new(4350,370), new(4560,428), new(4800,312), new(5150,420),
+            },
+            checkpoints = new List<Vector2> { new(60,460), new(1450,460), new(2600,460), new(3950,460) },
+            exit = new Vector2(5450, 460),
+            skylights = new List<Vector2Int> { new(200,0), new(800,1), new(1400,0), new(2000,1), new(2600,0), new(3200,1), new(3800,0), new(4400,1), new(5000,0), new(5450,1) },
+            lamps = new List<Vector2> { new(1500,175), new(3950,180), new(5250,170) },
+        };
+
         // ================= Act Two: The Devastation =================
         // The ruined city streets. Street level is y 460. Deep cracks are gaps with jagged walls (a fall is fatal),
         // toxic pits are gaps holding waste at y 500, wrecked vehicles are climbed over (VehicleDef profiles), Scampers
@@ -413,7 +462,7 @@ namespace Rivet.Sim
 
         static List<ScamperDef> Packs(params IEnumerable<ScamperDef>[] packs) { var l = new List<ScamperDef>(); foreach (var p in packs) l.AddRange(p); return l; }
 
-        // Level 12: the broken streets. Cars to climb, two cracks, a toxic pit, a lone Scamper under the signs, then
+        // Level 13: the broken streets. Cars to climb, two cracks, a toxic pit, a lone Scamper under the signs, then
         // packs of two and three; tremors (from the van roof on) shake debris off the ruins before the second crack
         // and over the bus. Docs/Reviews/Level11_Flow_Review_v1.md fixes 1, 2, 4 and 5 (written when this was Level 11).
         // Thrown wrecks (Docs/Reviews/ActTwo_Orbs_Vehicles_Review_v1.md): an upturned car bridges the widest crack and
@@ -457,7 +506,7 @@ namespace Rivet.Sim
             fires = Pts(745,325, 2300,460, 3900,460, 5900,190, 6950,460),
         };
 
-        // Level 11, Act Two's first: the fallen overpass. Its broken deck hangs over the street with the exit on top,
+        // Level 12, Act Two's first: the fallen overpass. Its broken deck hangs over the street with the exit on top,
         // out of reach. The street runs on under it, past Scamper packs and a toxic pit, up a rubble slope onto a
         // rooftop where the Upgrade Chamber sells Glide. Then Rivet jumps off the roof edge and glides back over the
         // street to the deck. Being first, it introduces the Scampers (a lone one under the signs), Static Burst and
@@ -506,7 +555,7 @@ namespace Rivet.Sim
             fires = Pts(785,325, 2150,210, 3000,460, 4300,460, 5400,330),
         };
 
-        // Level 13: glide put to work. A crevasse too wide to jump, a toxic lake, debris over the middle blocks and a
+        // Level 14: glide put to work. A crevasse too wide to jump, a toxic lake, debris over the middle blocks and a
         // long glide off a van's roof over a second crevasse, with three packs of Scampers along the way. Thrown wrecks: a car
         // dropped nose-down on another at the lake's edge (the launch over it) and one dropped on the van (a higher perch).
         static LevelDef BurningBlocks() => new LevelDef

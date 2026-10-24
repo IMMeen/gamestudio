@@ -22,7 +22,7 @@ namespace Rivet.Tests
         [Test]
         public void Level6_RidingASinkingLiftDown_IsADeath()
         {
-            var sim = Load(5);
+            var sim = Load(6);
             var lift = sim.lifts[0]; // 440 -> 610, below the acid surface at 545
             Assert.IsTrue(lift.Dips);
             PlaceOn(sim, lift.x + lift.w / 2, lift.y);
@@ -34,7 +34,7 @@ namespace Rivet.Tests
         [Test]
         public void Level6_LiftPhaseOffsets_StaggerTheWave()
         {
-            var sim = Load(5);
+            var sim = Load(6);
             sim.Step(Dt, new SimInput());
             // y = y0 + (y1 - y0) * (1 - cos(2*pi*(t/T + ph))) / 2, sampled just after t = 0
             Assert.That(sim.lifts[1].y, Is.EqualTo(330 + (600 - 330) * 0.5f).Within(2f), "ph 0.25 starts halfway");
@@ -44,7 +44,7 @@ namespace Rivet.Tests
         [Test]
         public void Level7_StartsWithJumpAndMagnetism_NotDoubleJump()
         {
-            var sim = Load(6);
+            var sim = Load(7);
             Assert.IsTrue(sim.canJump && sim.canMagnet);
             Assert.IsFalse(sim.canDouble);
             Assert.IsTrue(sim.ExitLocked, "Level 7's exit needs Double Jump");
@@ -75,12 +75,12 @@ namespace Rivet.Tests
         [Test]
         public void Level7_ExitLedge_NeedsDoubleJump()
         {
-            var without = Load(6);
+            var without = Load(7);
             foreach (var o in without.orbs) o.got = true;
             PlaceOn(without, 5900, 460);
             Assert.IsFalse(TryReachExitLedge(without), "A single jump must not reach the exit ledge");
 
-            var with = Load(6, wallet: 50);
+            var with = Load(7, wallet: 50);
             foreach (var o in with.orbs) o.got = true;
             PlaceOn(with, 6000, 460);
             for (int i = 0; i < 6 / Dt && with.infuse <= 0; i++) with.Step(Dt, new SimInput { move = 1 });
@@ -96,7 +96,7 @@ namespace Rivet.Tests
         public void Level7_HasTooFewOrbsForTheBayOnItsOwn()
         {
             // Spec: the bay costs 50 but the level holds 17, so players must carry orbs in.
-            var def = Levels.Get(6);
+            var def = Levels.Get(7);
             Assert.AreEqual(17, def.cells.Count);
             Assert.AreEqual(50, def.cubby.cost);
         }
@@ -104,7 +104,7 @@ namespace Rivet.Tests
         [Test]
         public void DoubleJump_ReachesAbout217px()
         {
-            var sim = Load(6);
+            var sim = Load(7);
             sim.canDouble = true;
             PlaceOn(sim, 200, 460);
             for (int i = 0; i < 0.5f / Dt; i++) sim.Step(Dt, new SimInput());

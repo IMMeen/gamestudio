@@ -1,5 +1,5 @@
 // Spec stills: jumps the running game to a level and puts Rivet at a named spot. Reads "level spot" from
-// Temp/shot.txt, where level is 0-9 and spot is "start", "mid" (the middle checkpoint) or "exit" (just before the exit).
+// Temp/shot.txt, where level is 0-13 (0-based) and spot is "start", "mid" (the middle checkpoint) or "exit" (just before the exit).
 // Run with: unity command eval_file --file Tools/Docs/shot_goto.cs (play mode).
 UnityEngine.Application.runInBackground = true;
 var parts = System.IO.File.ReadAllText("Temp/shot.txt").Trim().Split(' ');

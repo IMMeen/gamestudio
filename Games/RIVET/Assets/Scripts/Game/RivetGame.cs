@@ -920,7 +920,7 @@ namespace Rivet.Game
                 LevelDressing.Build(sim.level, levelRoot.transform, concreteTexture, Resources.Load<Texture2D>("RivetTextures/ConcreteNormal"));
 
             // parallax backdrop for the level's Background setting (warehouse, vats or tower)
-            Backdrop.Build(sim.level, Mathf.Max(0, levelIndex), levelRoot.transform, cam);
+            Backdrop.Build(sim.level, Levels.BackdropSeed(Mathf.Max(0, levelIndex)), levelRoot.transform, cam);
         }
 
         // ---------------- loop ----------------
@@ -967,9 +967,9 @@ namespace Rivet.Game
                 return;
             }
 
-            // quick level pick while playing (1-9, 0 = Level 10)
+            // quick level pick while playing (1-9, 0 = Level 10; later levels from the title grid)
             if (kb != null)
-                for (int n = 0; n < Levels.Count; n++)
+                for (int n = 0; n < Mathf.Min(Levels.Count, 10); n++)
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }
             if ((kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame))
             {
