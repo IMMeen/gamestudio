@@ -131,7 +131,7 @@ namespace Rivet.Sim
             if (live && !slamming && lashGrace <= 0)
                 foreach (var tn in w.tentacles)
                     if (tn.state == TentacleState.Pinned && x > tn.x0 - R && x < tn.x1 + R && y + R > d.y - LASH_THICK)
-                        if (Hurt(TRAP_DAMAGE, x < tn.aim ? tn.x0 - 1 : tn.x1 + 1)) return true;
+                        if (Hurt(TRAP_DAMAGE, x < tn.aim ? x + 1 : x - 1)) return true;   // knocked off toward the nearer end
 
             // the Eye Blast
             if (w.blast == BlastState.Charge)

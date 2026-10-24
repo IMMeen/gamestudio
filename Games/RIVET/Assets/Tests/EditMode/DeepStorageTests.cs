@@ -700,6 +700,23 @@ namespace Rivet.Tests
         }
 
         [Test]
+        public void Level5_APinnedTentacle_KnocksRivetOffTowardItsNearerEnd()
+        {
+            var sim = Levels.NewSim(4);
+            var w = sim.watcher;
+            Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
+            var tn = w.tentacles[2];
+            tn.state = RivetSim.TentacleState.Pinned; tn.t = 0; tn.aim = 1600; tn.x0 = 1490; tn.x1 = 1710; w.rest = 99;
+            Place(sim, 1560, 460);
+            sim.Step(Dt, new SimInput());
+            Assert.AreEqual(1, sim.hurts);
+            Assert.Less(sim.vx, 0f, "left of the joint: knocked left, off the tentacle");
+            Place(sim, 1650, 460); sim.hurtT = 0;
+            sim.Step(Dt, new SimInput());
+            Assert.Greater(sim.vx, 0f, "right of the joint: knocked right");
+        }
+
+        [Test]
         public void Level5_EyeBlast_IsJumped_OrBlockedByAShield()
         {
             var sim = Levels.NewSim(4);
