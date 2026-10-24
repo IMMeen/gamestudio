@@ -68,6 +68,9 @@ namespace Rivet.Game
         LoaderVisuals loaderFx;
         ScamperVisuals scamperFx;
         CityVisuals cityFx;
+        DeepStorageVisuals vaultFx;
+        SentryVisuals sentryFx;
+        WatcherVisuals watcherFx;
         GameObject signsRoot;
         float liftRoofY;
         readonly List<(Transform pivot, RivetSim.Chain ch)> chainObjs = new();
@@ -254,7 +257,11 @@ namespace Rivet.Game
             {
                 // the end of Act One: The Watcher's destruction powers the teleporter, which sends Rivet up into the warehouse
                 int wallet = sim.wallet;
-                PlayCutscene(Cutscenes.Scene.Teleporter, () => { LoadLevel(Levels.WarehouseStart, wallet); Play(); });
+                PlayCutscene(Cutscenes.Scene.Teleporter, () =>
+                {
+                    LoadLevel(Levels.WarehouseStart, wallet); Play();
+                    if (fx) fx.TeleportPop(RivetSpace.ToWorld(sim.x, sim.y));   // he materialises on the dead pad
+                });
             }
             else if (levelIndex + 1 == Levels.CityStart)
             {
@@ -316,9 +323,10 @@ namespace Rivet.Game
             levelStartWallet = sim.wallet;
 
             levelRoot = new GameObject("Level");
-            bool city = def.backdrop == "city";
-            // the city streets: darker, sootier concrete and no safety paint
-            LevelBuilder.Build(def, levelRoot.transform, city ? StreetMat() : concreteMat, rubbleMat, crateMat, city ? null : paintMat, buildCrates: !kit.Has("Crate"));
+            bool city = def.backdrop == "city", vault = def.backdrop == "vault";
+            // the city streets: darker, sootier concrete and no safety paint; Deep Storage: machined graphite plate, and
+            // its crates are steel blast barriers
+            LevelBuilder.Build(def, levelRoot.transform, city ? StreetMat() : vault ? VaultMat() : concreteMat, rubbleMat, vault ? BarrierMat() : crateMat, city ? null : paintMat, buildCrates: vault || !kit.Has("Crate"));
             // each built-in level has its own light signature (LevelLook); custom levels and challenges use the plain recipe
             look = LevelLook.For(mode == Mode.Story && !IsChallenge && state != State.Editor ? levelIndex : -1);
             BuildProps(def);
@@ -329,12 +337,16 @@ namespace Rivet.Game
                     || sim.canGlide || sim.canBurst || def.cubby?.grants == "glide"
                 ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
             SetupCameraAndLights();
+            vaultFx = vault ? DeepStorageVisuals.Build(def, levelRoot.transform, () => sim, fx, mode == Mode.Story ? levelIndex : -1) : null;
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
             // Corrupted Robots (sandbox section 9); after SurfaceMatte, since they keep per-robot sensor materials
             loaderFx = def.loaders.Count > 0 ? LoaderVisuals.Build(levelRoot.transform, () => sim, fx) : null;
             // Act Two: the ruined city (wrecks, ruins, fires, tremor debris) and the Scampers
             cityFx = city ? CityVisuals.Build(def, levelRoot.transform, () => sim, fx, StreetMat()) : null;
             scamperFx = def.scampers.Count > 0 ? ScamperVisuals.Build(levelRoot.transform, () => sim, fx) : null;
+            // Deep Storage: the Watcher's sentries and the Watcher itself
+            sentryFx = def.rollers.Count + def.sparkers.Count + def.docks.Count > 0 || def.watcher != null ? SentryVisuals.Build(levelRoot.transform, () => sim, fx) : null;
+            watcherFx = def.watcher != null ? WatcherVisuals.Build(levelRoot.transform, () => sim, fx) : null;
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
             camY = def.vertical ? Mathf.Clamp(sim.y - H * 0.58f, def.roof - 60, 40) : Mathf.Clamp(sim.y - 420, def.camMin, 300);
@@ -390,7 +402,15 @@ namespace Rivet.Game
                 var over = cam.WorldToScreenPoint(RivetSpace.ToWorld(l.x, l.def.y - RivetSim.LOADER_H - 30, 0));
                 h.SetBoss(k, over, l.hp, l.hpMax, !l.destroyed && over.x > -40 && over.x < Screen.width + 40);
             }
-            h.HideBossesFrom(sim.loaders.Count);
+            int bosses = sim.loaders.Count;
+            if (sim.watcher != null)
+            {
+                // The Watcher's six red hexagons, one per tentacle, over the arena once the fight starts
+                var wt = sim.watcher;
+                var over = cam.WorldToScreenPoint(RivetSpace.ToWorld(Mathf.Clamp(sim.x, wt.def.x0 + 200, wt.def.x1 - 200), 60, 0));
+                h.SetBoss(bosses++, over, wt.hp, RivetSim.WATCHER_HP, wt.state == RivetSim.WatcherState.Fight || wt.state == RivetSim.WatcherState.Dying);
+            }
+            h.HideBossesFrom(bosses);
         }
 
         // ---------------- challenge mode ----------------
@@ -460,6 +480,17 @@ namespace Rivet.Game
         // Act Two's toxic waste: murkier and yellower than the warehouse acid, glowing less
         Material wasteMat;
         Material WasteMat() => wasteMat ? wasteMat : wasteMat = Mat(new Color(0.2f, 0.24f, 0.04f), 0, 0.9f, new Color(0.55f, 0.75f, 0.1f) * 0.18f);
+
+        // Deep Storage: dark machined plate (the concrete's grain under a cold graphite tint) and steel blast barriers
+        Material vaultMat, barrierMat;
+        Material VaultMat()
+        {
+            if (vaultMat) return vaultMat;
+            vaultMat = new Material(concreteMat) { name = "Vault Plate", color = new Color(0.4f, 0.42f, 0.47f) };
+            vaultMat.SetFloat("_Metallic", 0.3f);
+            return vaultMat;
+        }
+        Material BarrierMat() => barrierMat ? barrierMat : barrierMat = Mat(new Color(0.24f, 0.25f, 0.28f), 0.6f, 0.35f);
 
         Material streetMat;
         Material StreetMat()
@@ -606,13 +637,15 @@ namespace Rivet.Game
 
             BuildExit(def, props);
             if (def.cubby != null) BuildBay(def.cubby, props);
+            arrivalPad = null;
+            if (mode == Mode.Story && levelIndex == Levels.WarehouseStart && !IsChallenge) BuildArrivalPad(def, props);
 
             // the signs are grouped so the menus can hide them (they'd read through the title panel)
             // stencilled steel sign plates (SignPlates)
             signsRoot = SignPlates.Build(def.signs, props, def.vertical ? 770 : float.MaxValue);
 
-            // crates
-            if (kit.Has("Crate"))
+            // crates (Deep Storage's are blast barriers, built with the terrain)
+            if (kit.Has("Crate") && def.backdrop != "vault")
                 for (int i = 0; i < def.crates.Count; i++)
                 {
                     var c = def.crates[i];
@@ -675,6 +708,33 @@ namespace Rivet.Game
             }
             // the exit's energy curtain is drawn by LevelEffects
             exitLight = PointLight("Exit Light", exitRoot, RivetSpace.ToWorld(ex + RivetSim.EXIT_W / 2, ey - RivetSim.EXIT_H / 2, -1.2f), new Color(0.4f, 1f, 0.6f), 4f, 3.5f);
+        }
+
+        // Level 6: the long-dead teleporter pad in a dusty corner of the warehouse, where Rivet arrives from Deep Storage.
+        // It flares green as the level starts, then settles back to dead.
+        Material arrivalPad; Light arrivalLight; float arrivalT;
+        void BuildArrivalPad(LevelDef def, Transform props)
+        {
+            var c = def.checkpoints[0];
+            var root = new GameObject("Dead Teleporter Pad").transform; root.SetParent(props, false);
+            root.localPosition = RivetSpace.ToWorld(c.x, c.y, 0.5f);
+            arrivalPad = Mat(new Color(0.12f, 0.12f, 0.1f), 0.2f, 0.1f, Color.black);
+            Prim(PrimitiveType.Cylinder, "Pad", root, new Vector3(0, 0.02f, 0), new Vector3(0.72f, 0.02f, 0.72f), arrivalPad);
+            Prim(PrimitiveType.Cylinder, "Pad Rim", root, new Vector3(0, 0.01f, 0), new Vector3(0.84f, 0.015f, 0.84f), rustMat);
+            foreach (float sx in new[] { -0.62f, 0.62f })
+                if (!kit.Spawn("Pylon", root, new Vector3(sx, 0, 0.12f)))
+                    Prim(PrimitiveType.Cube, "Pylon", root, new Vector3(sx, 0.56f, 0.12f), new Vector3(0.08f, 1.12f, 0.3f), rustMat);
+            arrivalLight = PointLight("Pad Light", root, new Vector3(0, 0.5f, -1.6f), EyeBeacon, 4f, 0);
+            arrivalT = 0;
+        }
+
+        void UpdateArrivalPad()
+        {
+            if (!arrivalPad) return;
+            arrivalT += Time.deltaTime;
+            float k = arrivalT < 0.15f ? 1 : Mathf.Clamp01(1 - (arrivalT - 0.15f) / 2.5f);
+            arrivalPad.SetColor("_EmissionColor", EyeBeacon * 3.5f * k * (Random.value > 0.12f ? 1 : 0.3f));
+            arrivalLight.intensity = 6 * k;
         }
 
         void BuildBay(Cubby cb, Transform props)
@@ -922,7 +982,7 @@ namespace Rivet.Game
 
             LevelLighting.Build(sim.level, levelRoot.transform, kit.Get("Lamp"), look);
             // lit back wall for the lights to land on, and atmospheric haze (art review items 2 and 6)
-            if (sim.level.backdrop != "city")   // the city has its ruins instead of a warehouse wall (CityVisuals)
+            if (sim.level.backdrop != "city" && sim.level.backdrop != "vault")   // the city has its ruins (CityVisuals), Deep Storage its vault (DeepStorageVisuals)
                 LevelDressing.Build(sim.level, levelRoot.transform, concreteTexture, Resources.Load<Texture2D>("RivetTextures/ConcreteNormal"));
 
             // parallax backdrop for the level's Background setting (warehouse, vats or tower)
@@ -1144,6 +1204,12 @@ namespace Rivet.Game
                     case SimEvent.ScamperCling: shake = 2; break;
                     case SimEvent.Overwhelmed: shake = 6; break;
                     case SimEvent.DebrisCrash: shake = Mathf.Max(shake, 4); break;
+                    case SimEvent.HatchBreak: shake = Mathf.Max(shake, 6); break;
+                    case SimEvent.LashStrike: shake = Mathf.Max(shake, 5); break;
+                    case SimEvent.TentacleSnap: shake = Mathf.Max(shake, 6); break;
+                    case SimEvent.WatcherCrash: shake = Mathf.Max(shake, 12); break;
+                    case SimEvent.WatcherWakes: shake = Mathf.Max(shake, 3); ui.Banner("THE WATCHER", "Slam its glowing joints", 3f, new Color(1f, 0.35f, 0.7f)); break;
+                    case SimEvent.TeleporterOn: ui.Banner("THE TELEPORTER IS LIVE", "", 3f); break;
                     case SimEvent.TurretFire:
                         if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);
                         break;
@@ -1233,6 +1299,24 @@ namespace Rivet.Game
                 case SimEvent.SlamLand: audioFx.Play("slamLand"); audioFx.Rumble(0.9f, 0.6f, 220); break;
                 case SimEvent.ScamperDestroyed: audioFx.Play("wreck", 0.7f); break;
                 case SimEvent.LoaderDestroyed: audioFx.Play("wreck"); audioFx.Play("loaderSmash", 0.6f); audioFx.Rumble(0.9f, 0.5f, 400); break;
+                case SimEvent.SentrySense: audioFx.Play("sentrySense", 0.7f); break;
+                case SimEvent.RollerCharge: audioFx.Play("rollerCharge", 0.7f); break;
+                case SimEvent.RollerFire: audioFx.Play("rollerFire", 0.8f); audioFx.Rumble(0.2f, 0.3f, 120); break;
+                case SimEvent.SparkerLaunch: audioFx.Play("sparkerLaunch", 0.5f); break;
+                case SimEvent.SparkerLock: audioFx.Play("sparkerLock", 0.6f); break;
+                case SimEvent.SparkerDive: audioFx.Play("sparkerDive", 0.6f); break;
+                case SimEvent.SparkerBurst: audioFx.Play("sparkerBurst", 0.8f); audioFx.Rumble(0.4f, 0.6f, 140); break;
+                case SimEvent.SentryDestroyed: audioFx.Play("wreck", 0.8f); break;
+                case SimEvent.HatchBreak: audioFx.Play("hatchBreak"); audioFx.Rumble(0.8f, 0.5f, 260); break;
+                case SimEvent.WatcherWakes: audioFx.Play("watcherWakes"); audioFx.Rumble(0.4f, 0.1f, 1200); break;
+                case SimEvent.LashRear: audioFx.Play("lashRear", 0.7f); break;
+                case SimEvent.LashStrike: audioFx.Play("lashStrike"); audioFx.Rumble(0.8f, 0.4f, 220); break;
+                case SimEvent.EyeBlastCharge: audioFx.Play("eyeCharge", 0.8f); break;
+                case SimEvent.EyeBlastFire: audioFx.Play("eyeFire", 0.7f); break;
+                case SimEvent.TentacleSnap: audioFx.Play("tentacleSnap"); audioFx.Rumble(0.9f, 0.6f, 300); break;
+                case SimEvent.WatcherDestroyed: audioFx.Play("watcherOverload"); break;
+                case SimEvent.WatcherCrash: audioFx.Play("watcherCrash"); audioFx.Rumble(1f, 0.4f, 900); break;
+                case SimEvent.TeleporterOn: audioFx.Play("teleporterOn"); break;
             }
         }
 
@@ -1365,7 +1449,8 @@ namespace Rivet.Game
             if (bayPlate && sim.level.cubby != null)
                 bayPlate.color = sim.cubbyUsed ? new Color(1f, 0.7f, 0.3f) : sim.wallet >= sim.level.cubby.cost ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.35f, 0.3f);
 
-            var exitCol = sim.ExitLocked ? new Color(1f, 0.3f, 0.25f) : new Color(0.4f, 1f, 0.6f);
+            // locked exits glow red; The Watcher's teleporter is simply dark until it's destroyed
+            var exitCol = sim.ExitLocked ? (sim.level.requires == "watcher" ? new Color(0.03f, 0.04f, 0.035f) : new Color(1f, 0.3f, 0.25f)) : new Color(0.4f, 1f, 0.6f);
             if (fx)
             {
                 fx.UpdateExit(exitCol);
@@ -1375,6 +1460,7 @@ namespace Rivet.Game
                 if (bayMeter) bayMeter.Set(sim.BayFill, sim.bayDraining);
             }
             if (exitLight) exitLight.color = exitCol;
+            UpdateArrivalPad();
             if (exitEmitMat) { exitEmitMat.color = exitCol; exitEmitMat.SetColor("_EmissionColor", exitCol * 4f); }
         }
 

@@ -126,7 +126,7 @@ namespace Rivet.Game
             var v = Vertical(panel, 6, new RectOffset(28, 28, 18, 18));
 
             Label(v, "RIVET", 72, Amber, FontStyles.Bold, 76).characterSpacing = 18;
-            Label(v, "ACT 1: THE ABANDONED WAREHOUSE", 15, Dim, FontStyles.Normal, 22).characterSpacing = 6;
+            Label(v, "DEEP STORAGE  ·  THE WAREHOUSE  ·  THE CITY", 15, Dim, FontStyles.Normal, 22).characterSpacing = 6;
             Spacer(v, 6);
             startButton = MakeButton(v, "Start the game", 18, 34, () => StartGame?.Invoke());
             challengeButton = MakeButton(v, "Challenge mode", 15, 28, () => ChallengeMode?.Invoke());
@@ -140,7 +140,7 @@ namespace Rivet.Game
             grid.SetParent(v, false);
             var gl = grid.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
             // six across: Levels 1-13 (Act 1, then Act Two), then the Sandbox (a test level where Rivet has every power)
-            gl.cellSize = new Vector2(80, 46); gl.spacing = new Vector2(4, 4);
+            gl.cellSize = new Vector2(74, 46); gl.spacing = new Vector2(4, 4);
             gl.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = GridCols;
             gl.childAlignment = TextAnchor.UpperCenter;
             int rows = (levelCount + 1 + GridCols - 1) / GridCols;
@@ -186,9 +186,9 @@ namespace Rivet.Game
             Label(v, $"Build v{Application.version}", 9, Dim, FontStyles.Normal, 12); // so testers can say which build they played
         }
 
-        const int GridCols = 6;
+        const int GridCols = 7;   // 19 levels and the Sandbox in three rows
 
-        // Explicit navigation so the stick/arrows move predictably: Start, then the 6-wide level grid, then Controls.
+        // Explicit navigation so the stick/arrows move predictably: Start, then the 7-wide level grid, then Controls.
         void WireTitleNavigation(List<UnityEngine.UI.Button> levels, UnityEngine.UI.Button controls)
         {
             const int cols = GridCols;

@@ -374,13 +374,17 @@ namespace Rivet.Game
             pickers.SetActive(true); Clear(pickerContent);
             RivetUI.Label(pickerContent, "EDIT", 40, Amber, FontStyles.Bold, 48).characterSpacing = 10;
             RivetUI.Label(pickerContent, "Choose a level to edit, or build a new one", 13, Dim, FontStyles.Normal, 20);
-            var grid = Grid(pickerContent, 5, 132, 44, 148);
+            int rows = Mathf.CeilToInt((Levels.Count + 1) / 5f);
+            var grid = Grid(pickerContent, 5, 132, 44, rows * 48);
             UnityEngine.UI.Button first = null;
             for (int i = 0; i < Levels.Count; i++)
             {
                 int idx = i;
-                var b = RivetUI.MakeButton(grid, $"<size=14>Level {i + 1}{(store.IsEdited(i) ? " • edited" : "")}</size>\n<size=10>{Levels.Get(i).name}</size>", 12, 44, () => Enter(idx, -1));
-                first ??= b;
+                // Deep Storage's sentries, hatches and The Watcher aren't in the editor's documents: built in code only
+                bool locked = Levels.IsDeepStorage(i);
+                var b = RivetUI.MakeButton(grid, $"<size=14>Level {i + 1}{(locked ? " • built in code" : store.IsEdited(i) ? " • edited" : "")}</size>\n<size=10>{Levels.Get(i).name}</size>", 12, 44, () => Enter(idx, -1));
+                b.interactable = !locked;
+                if (!locked) first ??= b;
             }
             int sb = LevelStore.SandboxSlot;
             RivetUI.MakeButton(grid, $"<size=14>Sandbox{(store.IsEdited(sb) ? " • edited" : "")}</size>\n<size=10>Every power, every threat</size>", 12, 44, () => Enter(sb, -1));

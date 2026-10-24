@@ -125,6 +125,7 @@ namespace Rivet.Game
             float camDist = (H / 2 / 100f) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             string bd = string.IsNullOrEmpty(def.backdrop) ? (def.vertical ? "tower" : "warehouse") : def.backdrop;
             if (bd == "city") { BuildSky(root.transform, cam, Hex("#3a2a24"), Hex("#7a4a2c")); City(def, levelIndex, root.transform, camDist); return root; }
+            if (bd == "vault") { BuildSky(root.transform, cam, Hex("#0c0e12"), Hex("#050608")); return root; }   // Deep Storage: buried, nothing beyond its walls
             BuildSky(root.transform, cam);
             if (bd == "tower") Tower(def, levelIndex, root.transform, camDist);
             else Warehouse(def, levelIndex, root.transform, camDist, bd == "vats");

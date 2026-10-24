@@ -85,5 +85,29 @@ namespace Rivet.Tests
             }
             finally { Directory.Delete(dir, true); }
         }
+
+        // A file saved before build v0.8.0 (no "layout") numbered the warehouse from 0 and the Sandbox 14: Deep Storage
+        // went in front, so its edits move up five slots.
+        [Test]
+        public void Store_MovesOldEditsUpPastDeepStorage()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "rivet-test-" + System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var floor = LevelDoc.FromLevel(Levels.Get(Levels.WarehouseStart)).ToJson();
+                var sandbox = LevelDoc.FromLevel(Sandbox.Level()).ToJson();
+                File.WriteAllText(Path.Combine(dir, "rivet-levels-v1.json"), "{\"edits\":{\"0\":" + floor + ",\"14\":" + sandbox + "},\"custom\":[]}");
+                var s = new LevelStore(dir);
+                Assert.IsFalse(s.IsEdited(0), "Level 1 is Deep Storage now");
+                Assert.IsTrue(s.IsEdited(Levels.WarehouseStart), "the old Level 1 edit is the Loading Floor's, Level 6");
+                Assert.IsTrue(s.IsEdited(LevelStore.SandboxSlot));
+                s.Save();
+                var again = new LevelStore(dir);
+                Assert.IsTrue(again.IsEdited(Levels.WarehouseStart), "saved in the new layout, it isn't moved again");
+                Assert.IsFalse(again.IsEdited(Levels.WarehouseStart + 5));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
     }
 }

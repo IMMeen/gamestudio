@@ -30,7 +30,14 @@ namespace Rivet.Game
             "Rivet’s eye flared green. Now there was somewhere to go.",
         };
 
-        static readonly Vector3 IntroOrigin = new(0, 200, 0), RoofOrigin = new(0, 400, 0);
+        static readonly string[] TeleCaptions =
+        {
+            "The Watcher lay wrecked. Across the well, the teleporter flickered into life.",
+            "Rivet rolled onto the pad, and the light took him up.",
+            "In a forgotten corner of a warehouse, a long-dead pad flared green.",
+        };
+
+        static readonly Vector3 IntroOrigin = new(0, 200, 0), RoofOrigin = new(0, 400, 0), TeleOrigin = new(0, 600, 0), ArrivalOffset = new(40, 0, 0);
         static readonly Color Amber = new(0.95f, 0.64f, 0.23f);
 
         Camera cam;
@@ -71,9 +78,9 @@ namespace Rivet.Game
         public void Play(Scene which, Action whenDone)
         {
             scene = which; onEnd = whenDone;
-            captions = which == Scene.Intro ? IntroCaptions : RoofCaptions;
+            captions = which == Scene.Intro ? IntroCaptions : which == Scene.Teleporter ? TeleCaptions : RoofCaptions;
             savedBg = cam.backgroundColor; savedFov = cam.fieldOfView; savedFar = cam.farClipPlane;
-            cam.farClipPlane = which == Scene.Intro ? 40 : 260; // the rooftop city runs out to 160 units
+            cam.farClipPlane = which == Scene.Rooftop ? 260 : 40; // the rooftop city runs out to 160 units
             BuildSet();
             chrome.SetActive(true);
             skipLabel.text = which == Scene.Intro ? "Skip intro" : "Skip";
@@ -111,8 +118,9 @@ namespace Rivet.Game
             {
                 if (scene == Scene.Intro) audioFx.Play("stasis" + i);
                 else if (scene == Scene.Rooftop) audioFx.Play("roof" + i);
+                else audioFx.Play("tele" + i);
             }
-            if (scene == Scene.Intro) SetupIntroShot(i); else SetupRoofShot(i);
+            if (scene == Scene.Intro) SetupIntroShot(i); else if (scene == Scene.Teleporter) SetupTeleShot(i); else SetupRoofShot(i);
         }
 
         // ---------------- per frame ----------------
@@ -136,7 +144,7 @@ namespace Rivet.Game
             if (skip) { Finish(); return; }
             if (next && shotTime > 0.15f) { Next(); return; }
 
-            if (scene == Scene.Intro) AnimateIntro(); else AnimateRoof();
+            if (scene == Scene.Intro) AnimateIntro(); else if (scene == Scene.Teleporter) AnimateTele(); else AnimateRoof();
         }
 
         // ---------------- sets ----------------
@@ -175,10 +183,10 @@ namespace Rivet.Game
         void BuildSet()
         {
             if (setRoot) Destroy(setRoot);
-            setRoot = new GameObject(scene == Scene.Intro ? "Intro Set" : "Rooftop Set");
+            setRoot = new GameObject(scene + " Set");
             setRoot.transform.SetParent(transform, false);
-            setRoot.transform.position = scene == Scene.Intro ? IntroOrigin : RoofOrigin;
-            if (scene == Scene.Intro) BuildIntroSet(); else BuildRoofSet();
+            setRoot.transform.position = scene == Scene.Intro ? IntroOrigin : scene == Scene.Teleporter ? TeleOrigin : RoofOrigin;
+            if (scene == Scene.Intro) BuildIntroSet(); else if (scene == Scene.Teleporter) BuildTeleSet(); else BuildRoofSet();
         }
 
         Transform SpawnRivet(Transform parent, Vector3 pos, bool dusty)
@@ -574,7 +582,7 @@ namespace Rivet.Game
 
         // A pointy-topped hexagonal plate of circumradius 1 and depth 1, front face at z = -0.5 (no back face).
         static Mesh hexMesh;
-        static Mesh HexPrism()
+        internal static Mesh HexPrism()
         {
             if (hexMesh) return hexMesh;
             var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
@@ -597,7 +605,7 @@ namespace Rivet.Game
         }
 
         // A ring lying flat in the XZ plane: radius R to the tube's centre, tube radius r.
-        static Mesh Torus(float R, float r, int seg = 48, int sides = 10)
+        internal static Mesh Torus(float R, float r, int seg = 48, int sides = 10)
         {
             var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
             for (int i = 0; i <= seg; i++)
@@ -702,6 +710,264 @@ namespace Rivet.Game
             cam.transform.rotation = Quaternion.LookRotation(t.TransformPoint(localLook) - cam.transform.position);
             cam.fieldOfView = fov;
             camBasePos = cam.transform.position;
+        }
+
+        // ---------- "The teleporter" (spec section 22) ----------
+        // 1 The Watcher wrecked in its well, the teleporter's pylons and pad flickering on green across the floor;
+        // 2 Rivet rolls onto the pad, arcs leap from both pylons into him, he stretches into a streak of green light and
+        // is gone up the column; 3 a dusty corner of the warehouse, a long-dead pad flares green and he materialises in
+        // sparks under the skylights. The arrival set sits beside the well's (ArrivalOffset).
+        static readonly Color TeleGreen = new(0.4f, 1f, 0.55f);
+        const float PadX = 2.5f;
+        Material padGlow, arrivalGlow, arcMat, columnMat; Light padLight, arrivalLight; Transform column;
+        readonly List<Material> pylonEmitters = new();
+        readonly List<LineRenderer> arcs = new();
+        readonly List<Transform> pylonTops = new();
+        bool sparked;
+
+        void BuildTeleSet()
+        {
+            var t = setRoot.transform;
+            pylonEmitters.Clear(); pylonTops.Clear(); arcs.Clear();
+            LevelLighting.SetAmbient(new Color(0.03f, 0.034f, 0.045f));
+            cam.backgroundColor = new Color(0.004f, 0.005f, 0.007f);
+            plateMat = Lit(new Color(0.2f, 0.21f, 0.23f), 0.5f, 0.3f);
+
+            // the well: plate floor with a hazard edge, a wall of vault panels, a red emergency lamp
+            Box("Floor", t, new Vector3(0.5f, -0.1f, 1), new Vector3(14, 0.2f, 6), plateMat);
+            Box("Hazard", t, new Vector3(0.5f, 0.002f, -1.2f), new Vector3(14, 0.003f, 0.09f), Lit(new Color(0.75f, 0.55f, 0.08f), 0, 0.2f));
+            var black = Lit(new Color(0.03f, 0.03f, 0.03f));
+            for (int s = 0; s < 52; s++) Box("Hazard Bar", t, new Vector3(-6f + s * 0.25f, 0.003f, -1.2f), new Vector3(0.12f, 0.003f, 0.091f), black);
+            VaultPanels(t, -6.5f, 7.5f, 0, 7, 2.6f, 77);
+            Box("Emergency Lamp", t, new Vector3(-4.6f, 3.2f, 2.45f), new Vector3(0.14f, 0.2f, 0.08f), Lit(Color.black, 0, 0.5f, new Color(1f, 0.3f, 0.1f) * 3f));
+            AddLight(t, "Emergency Glow", LightType.Point, new Vector3(-4.4f, 3.0f, 1.6f), new Color(1f, 0.3f, 0.1f), 2.2f, 5);
+            AddLight(t, "Fill", LightType.Point, new Vector3(0, 3.5f, -4), new Color(0.45f, 0.5f, 0.6f), 1.4f, 12);
+
+            // The Watcher, torn from its cables and lying wrecked, its eye dark
+            var rig = WatcherVisuals.BuildRig(t);
+            rig.root.localPosition = new Vector3(-2.6f, 1.6f, 1.5f);
+            rig.root.localRotation = Quaternion.Euler(0, 0, -64);
+            foreach (var m in new[] { rig.eyeGlass, rig.irisMat, rig.pupilMat, rig.lensMat }) m.SetColor("_EmissionColor", Color.black);
+            rig.pupil.gameObject.SetActive(false);
+            float[] roots = { -2.1f, -1.3f, -0.5f, 0.5f, 1.3f, 2.1f };
+            for (int i = 0; i < rig.tentacles.Count; i++)
+            {
+                rig.tentacleMats[i].SetColor("_EmissionColor", Color.black);
+                var r = t.InverseTransformPoint(rig.root.TransformPoint(new Vector3(roots[i] * 0.55f, -1.1f, -0.4f)));
+                var tip = new Vector3(r.x + 1.2f + i * 0.35f, 0.1f, -0.3f - i * 0.08f);
+                WatcherVisuals.Lay(rig, i, WatcherVisuals.Curve(r, r + new Vector3(0.4f, -0.5f, 0), tip + new Vector3(-0.6f, 0.4f, 0), tip));
+            }
+            var key = AddLight(t, "Wreck Key", LightType.Spot, new Vector3(1.5f, 6.5f, -3.5f), new Color(0.7f, 0.78f, 0.9f), 70, 18, new Vector3(-2.4f, 1.2f, 1.2f), 40);
+            key.shadows = LightShadows.Soft;
+            WreckSmoke(t, new Vector3(-2.4f, 0.8f, 1.2f));
+            WreckSmoke(t, new Vector3(-1.2f, 0.4f, 0.6f));
+
+            // the teleporter across the well
+            padGlow = Lit(new Color(0.06f, 0.1f, 0.08f), 0.2f, 0.1f, Color.black);
+            Pad(t, new Vector3(PadX, 0, 0.3f), padGlow, out padLight);
+            column = GameObject.CreatePrimitive(PrimitiveType.Quad).transform; Destroy(column.GetComponent<Collider>());
+            column.gameObject.name = "Light Column"; column.SetParent(t, false);
+            columnMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")); LevelLighting.SetAdditive(columnMat);
+            columnMat.SetTexture("_BaseMap", LevelLighting.BeamTexture());
+            column.GetComponent<Renderer>().sharedMaterial = columnMat;
+            arcMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")); LevelLighting.SetAdditive(arcMat);
+            Motes(t, new Vector3(0.5f, 1.6f, 0.6f), new Vector3(10, 3, 2), 70, 0.4f);
+
+            // the warehouse corner, beside the well: concrete, crates, skylight shafts and a long-dead pad
+            var a = new GameObject("Arrival").transform; a.SetParent(t, false); a.localPosition = ArrivalOffset;
+            var concrete = Concrete(new Color(0.42f, 0.42f, 0.42f), 5);
+            Box("Floor", a, new Vector3(0, -0.25f, 1.5f), new Vector3(12, 0.5f, 7), concrete);
+            Box("Back Wall", a, new Vector3(0, 3.5f, 3.2f), new Vector3(12, 8, 0.4f), Concrete(new Color(0.34f, 0.34f, 0.34f), 4));
+            foreach (float px in new[] { -2.8f, 2.9f }) Box("Pilaster", a, new Vector3(px, 3.5f, 2.9f), new Vector3(0.5f, 8, 0.3f), Concrete(new Color(0.3f, 0.3f, 0.3f), 4));
+            foreach (var (x, y, s) in new[] { (1.65f, 0.4f, 0.8f), (2.45f, 0.4f, 0.8f), (2.05f, 1.2f, 0.8f) })
+            {
+                var crate = new GameObject("Crate"); crate.transform.SetParent(a, false); crate.transform.localPosition = new Vector3(x, y, 0.9f);
+                if (!kit.Spawn("Crate", crate.transform, Vector3.zero, Vector3.one * s)) Box("Crate", crate.transform, Vector3.zero, Vector3.one * s, Lit(new Color(0.4f, 0.28f, 0.16f)));
+            }
+            arrivalGlow = Lit(new Color(0.08f, 0.1f, 0.08f), 0.2f, 0.1f, Color.black);
+            Pad(a, new Vector3(0, 0, 0.3f), arrivalGlow, out arrivalLight, rusty: true);
+            foreach (float sx in new[] { -1.6f, 0.9f }) SkylightShaft(a, sx);
+            AddLight(a, "Fill", LightType.Point, new Vector3(0.5f, 2.5f, -2.5f), new Color(0.6f, 0.66f, 0.62f), 7f, 12);
+            Motes(a, new Vector3(0, 2f, 0.6f), new Vector3(6, 4, 2), 60, 0.4f);
+        }
+
+        // a teleporter pad between two pylons (the exit's own pylons from the prop kit)
+        void Pad(Transform parent, Vector3 at, Material glow, out Light light, bool rusty = false)
+        {
+            var root = new GameObject("Teleporter Pad").transform; root.SetParent(parent, false); root.localPosition = at;
+            var rim = Lit(rusty ? new Color(0.3f, 0.2f, 0.14f) : new Color(0.32f, 0.34f, 0.36f), 0.8f, 0.4f); rim.SetFloat("_Cull", 0);
+            var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(disc.GetComponent<Collider>());
+            disc.transform.SetParent(root, false); disc.transform.localPosition = new Vector3(0, 0.02f, 0); disc.transform.localScale = new Vector3(0.72f, 0.02f, 0.72f);
+            glow.SetFloat("_Cull", 0);
+            disc.GetComponent<Renderer>().sharedMaterial = glow;
+            MeshObj(root, "Pad Ring", Torus(0.4f, 0.04f), new Vector3(0, 0.04f, 0), rim);
+            foreach (float sx in new[] { -0.62f, 0.62f })
+            {
+                var p = kit.Spawn("Pylon", root, new Vector3(sx, 0, 0.1f));
+                if (p)
+                {
+                    var m = PropKit.InstanceMaterial(p, "Pylon_Emitter");
+                    if (m) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black); if (!rusty) pylonEmitters.Add(m); }
+                }
+                else Box("Pylon", root, new Vector3(sx, 0.56f, 0.1f), new Vector3(0.08f, 1.12f, 0.3f), Lit(new Color(0.16f, 0.16f, 0.18f), 0.8f, 0.5f));
+                var top = new GameObject("Pylon Top").transform; top.SetParent(root, false); top.localPosition = new Vector3(sx * 0.92f, 0.95f, 0);
+                if (!rusty) pylonTops.Add(top);
+            }
+            light = AddLight(root, "Pad Light", LightType.Point, new Vector3(0, 0.6f, -1.2f), TeleGreen, 0, 4);
+        }
+
+        void SkylightShaft(Transform parent, float x)
+        {
+            var sky = AddLight(parent, "Skylight", LightType.Spot, new Vector3(x - 0.6f, 6f, -0.4f), new Color(0.82f, 0.95f, 0.86f), 40, 12, new Vector3(x + 0.4f, 0, 0.5f), 32);
+            sky.shadows = LightShadows.Soft;
+            var beam = new GameObject("Shaft"); beam.transform.SetParent(parent, false);
+            var mesh = new Mesh();
+            mesh.vertices = new[] { new Vector3(x - 1.1f, 6, 1.4f), new Vector3(x - 0.2f, 6, 1.4f), new Vector3(x + 1.0f, 0, 1.4f), new Vector3(x - 0.2f, 0, 1.4f) };
+            mesh.uv = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            beam.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var bm = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            LevelLighting.SetAdditive(bm); bm.SetTexture("_BaseMap", LevelLighting.BeamTexture());
+            bm.SetColor("_BaseColor", new Color(0.82f, 0.95f, 0.86f, 0.16f));
+            beam.AddComponent<MeshRenderer>().sharedMaterial = bm;
+        }
+
+        // A wall of hexagonal vault panels from x0 to x1, y0 to y1, at depth z.
+        void VaultPanels(Transform parent, float x0, float x1, float y0, float y1, float z, int seed)
+        {
+            var hex = HexPrism();
+            var panel = Lit(new Color(0.15f, 0.16f, 0.18f), 0.45f, 0.28f); panel.SetFloat("_Cull", 0);
+            var dusty = Lit(new Color(0.2f, 0.2f, 0.21f), 0.2f, 0.12f); dusty.SetFloat("_Cull", 0);
+            Box("Vault Wall", parent, new Vector3((x0 + x1) / 2, (y0 + y1) / 2, z + 0.1f), new Vector3(x1 - x0, y1 - y0, 0.1f), Lit(new Color(0.08f, 0.085f, 0.1f), 0.5f, 0.3f));
+            var rng = new System.Random(seed);
+            const float r = 0.3f, w = r * 1.732f;
+            int row = 0;
+            for (float y = y0; y < y1; y += r * 1.5f, row++)
+                for (float x = x0; x < x1; x += w)
+                {
+                    if (rng.NextDouble() < 0.04) continue;
+                    var go = new GameObject("Vault Panel"); go.transform.SetParent(parent, false);
+                    go.transform.localPosition = new Vector3(x + (row % 2) * w / 2, y, z);
+                    float s = r * (0.9f + (float)rng.NextDouble() * 0.04f);
+                    go.transform.localScale = new Vector3(s, s, 0.06f);
+                    go.AddComponent<MeshFilter>().sharedMesh = hex;
+                    go.AddComponent<MeshRenderer>().sharedMaterial = rng.NextDouble() < 0.3 ? dusty : panel;
+                }
+        }
+
+        void SetupTeleShot(int i)
+        {
+            var t = setRoot.transform;
+            rivet = null; rivetCore = null; rivetLight = null; rays = null; sparked = false;
+            foreach (var l in arcs) if (l) Destroy(l.gameObject);
+            arcs.Clear();
+            column.gameObject.SetActive(false);
+            if (i == 1)
+            {
+                rivet = SpawnRivet(Shot(new GameObject("Rivet Mark")).transform, Vector3.zero, dusty: false);
+                rivet.parent.SetParent(t, false); rivet.parent.localPosition = new Vector3(PadX - 1.7f, 0.18f, 0.3f);
+                SetCore(0.8f, RivetGame.EyeBlue);
+                foreach (var top in pylonTops)
+                {
+                    var lr = Shot(new GameObject("Arc")).AddComponent<LineRenderer>();
+                    lr.transform.SetParent(t, false); lr.useWorldSpace = true; lr.positionCount = 10;
+                    lr.widthMultiplier = 0.025f; lr.sharedMaterial = arcMat; lr.numCapVertices = 2;
+                    lr.startColor = lr.endColor = new Color(0.75f, 1f, 0.8f, 1);
+                    lr.enabled = false;
+                    arcs.Add(lr);
+                }
+            }
+            if (i == 2)
+            {
+                rivet = SpawnRivet(Shot(new GameObject("Rivet Mark")).transform, Vector3.zero, dusty: false);
+                rivet.parent.SetParent(t, false); rivet.parent.localPosition = ArrivalOffset + new Vector3(0, 0.2f, 0.3f);
+                rivet.localScale = Vector3.one * 0.001f;
+                SetCore(0.8f, RivetGame.EyeBeacon);
+            }
+            switch (i)
+            {
+                case 0: Frame(new Vector3(0.2f, 1.7f, -7.2f), new Vector3(0.2f, 1.1f, 0.5f), 44); break;
+                case 1: Frame(new Vector3(PadX - 0.3f, 0.95f, -3.4f), new Vector3(PadX - 0.2f, 0.85f, 0.3f), 42); break;
+                default: Frame(ArrivalOffset + new Vector3(0.25f, 0.9f, -4.4f), ArrivalOffset + new Vector3(0.15f, 0.75f, 0.5f), 40); break;
+            }
+        }
+
+        void AnimateTele()
+        {
+            float t = shotTime;
+            cam.transform.position = camBasePos + cam.transform.forward * t * 0.035f;
+            // the well's pad and pylons: dead, stuttering awake in the first image, live after
+            float pad = index == 0 ? (t < 0.6f ? 0.02f : t < 2.0f ? (Mathf.PerlinNoise(t * 16, 1) > 0.5f ? 0.9f : 0.1f) : 0.85f + 0.15f * Mathf.Sin(t * 5)) : 1f;
+            padGlow.SetColor("_EmissionColor", TeleGreen * 3f * pad);
+            padLight.intensity = 5 * pad;
+            foreach (var m in pylonEmitters) m.SetColor("_EmissionColor", TeleGreen * 4f * pad);
+            if (index != 2) { arrivalGlow.SetColor("_EmissionColor", Color.black); arrivalLight.intensity = 0; }
+
+            if (index == 1 && rivet)
+            {
+                // he rolls onto the pad, the arcs take him, he stretches into a streak and is gone up the column
+                float roll = Mathf.SmoothStep(0, 1, Mathf.Clamp01(t / 0.9f));
+                var p = new Vector3(PadX - 1.7f + 1.7f * roll, 0.18f, 0.3f);
+                rivet.localRotation = Quaternion.Euler(0, 0, -roll * 1.7f / 0.18f * Mathf.Rad2Deg);
+                bool zap = t > 0.9f && t < 1.9f;
+                for (int k = 0; k < arcs.Count; k++)
+                {
+                    arcs[k].enabled = zap && UnityEngine.Random.value > 0.15f;
+                    if (!arcs[k].enabled) continue;
+                    var a = pylonTops[k].position; var b = rivet.parent.position;
+                    for (int s = 0; s < arcs[k].positionCount; s++)
+                    {
+                        float u = s / (arcs[k].positionCount - 1f);
+                        var q = Vector3.Lerp(a, b, u) + (s == 0 || s == arcs[k].positionCount - 1 ? Vector3.zero : (Vector3)(UnityEngine.Random.insideUnitCircle * 0.08f));
+                        arcs[k].SetPosition(s, q);
+                    }
+                }
+                SetCore(zap ? 1.4f : 0.8f, zap ? RivetGame.EyeBeacon : RivetGame.EyeBlue);
+                float up = Mathf.Clamp01((t - 1.7f) / 0.5f);
+                rivet.localScale = new Vector3(1 - 0.8f * up, 1 + 5 * up, 1 - 0.8f * up);
+                rivet.parent.localPosition = p + new Vector3(0, 4 * up * up, 0);
+                if (up >= 1) rivet.gameObject.SetActive(false);
+                column.gameObject.SetActive(t > 1.5f);
+                if (column.gameObject.activeSelf)
+                {
+                    float c = Mathf.Clamp01((t - 1.5f) * 2) * (t > 2.4f ? Mathf.Clamp01(1 - (t - 2.4f) * 0.8f) : 1);
+                    column.localPosition = new Vector3(PadX, 2.6f, 0.32f); column.localScale = new Vector3(0.9f, 5.2f, 1);
+                    columnMat.SetColor("_BaseColor", new Color(TeleGreen.r, TeleGreen.g, TeleGreen.b, 1f * c));
+                }
+            }
+            if (index == 2 && rivet)
+            {
+                // the dead pad flares and he materialises in a shower of sparks
+                float flare = t < 0.3f ? 0 : t < 0.9f ? (t - 0.3f) / 0.6f : Mathf.Max(0.25f, 1 - (t - 0.9f) * 0.5f);
+                arrivalGlow.SetColor("_EmissionColor", TeleGreen * 3.5f * flare * (UnityEngine.Random.value > 0.1f ? 1 : 0.4f));
+                arrivalLight.intensity = 6 * flare;
+                float form = Mathf.Clamp01((t - 0.5f) / 0.7f);
+                rivet.localScale = form <= 0 ? Vector3.one * 0.001f : new Vector3(form, 0.2f + 0.8f * form, form);
+                if (!sparked && t > 0.5f) { sparked = true; Sparks(setRoot.transform, ArrivalOffset + new Vector3(0, 0.3f, 0.2f), 1f); Sparks(setRoot.transform, ArrivalOffset + new Vector3(0, 0.5f, 0.2f), 1f); }
+                SetCore(form < 1 ? 1.4f : Mathf.Lerp(1.4f, 0.8f, Mathf.Clamp01(t - 1.2f)), form < 1 || t < 1.8f ? RivetGame.EyeBeacon : RivetGame.EyeBlue);
+            }
+        }
+
+        void WreckSmoke(Transform parent, Vector3 at)
+        {
+            var go = new GameObject("Wreck Smoke"); go.transform.SetParent(parent, false); go.transform.localPosition = at;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main; main.loop = true; main.prewarm = true; main.startLifetime = 6; main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.35f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.5f, 1.2f); main.maxParticles = 90;
+            main.startColor = new Color(0.16f, 0.16f, 0.17f, 0.4f);
+            var em = ps.emission; em.rateOverTime = 12;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(1.6f, 0.2f, 0.6f);
+            var vel = ps.velocityOverLifetime; vel.enabled = true;
+            vel.x = new ParticleSystem.MinMaxCurve(0.02f, 0.12f); vel.y = new ParticleSystem.MinMaxCurve(0.25f, 0.45f); vel.z = new ParticleSystem.MinMaxCurve(0, 0);
+            var sol = ps.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 0.6f, 1, 2.2f));
+            var mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            mat.SetFloat("_Surface", 1); mat.SetFloat("_Blend", 0); mat.SetOverrideTag("RenderType", "Transparent");
+            mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha); mat.SetFloat("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); mat.renderQueue = (int)RenderQueue.Transparent;
+            mat.SetTexture("_BaseMap", SoftDot());
+            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = mat;
+            ps.Play();
         }
 
         // ---------- rooftop: the beacon ----------

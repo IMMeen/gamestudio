@@ -163,6 +163,29 @@ namespace Rivet.Game
             Add("slamLand", s => { s.Noise(0.45f, 0.45f, 240); s.Tone(48, 0.45f, Wave.Square, 0.06f, -18); s.Noise(0.2f, 0.2f, 2600, 0.02f); });
             Add("wreck", s => { s.Noise(0.35f, 0.3f, 3200); s.Tone(1100, 0.3f, Wave.Square, 0.03f, -950); s.Tone(90, 0.3f, Wave.Sawtooth, 0.04f, -50, 0.05f); });
 
+            // Deep Storage (spec v1.13 section 21): the Watcher's sentries, hatches and the Watcher itself
+            Add("sentrySense", s => { s.Tone(1500, 0.07f, Wave.Square, 0.02f, 700); s.Tone(2200, 0.06f, Wave.Sine, 0.02f, 0, 0.08f); });
+            Add("rollerCharge", s => { s.Tone(380, 0.8f, Wave.Sawtooth, 0.025f, 1400); s.Tone(760, 0.8f, Wave.Sine, 0.015f, 2400); });
+            Add("rollerFire", s => { s.Noise(0.4f, 0.22f, 4200); s.Tone(880, 0.42f, Wave.Square, 0.03f, -120); s.Tone(1320, 0.42f, Wave.Sawtooth, 0.015f, -200); });
+            Add("sparkerLaunch", s => { s.Noise(0.2f, 0.08f, 2400); s.Tone(600, 0.22f, Wave.Sine, 0.02f, 500); });
+            Add("sparkerLock", s => { float[] f = { 900, 1100, 1350, 1650, 2000 }; for (int k = 0; k < f.Length; k++) s.Tone(f[k], 0.07f, Wave.Square, 0.02f, 0, k * 0.2f); });
+            Add("sparkerDive", s => s.Tone(1800, 0.35f, Wave.Sine, 0.03f, -1200));
+            Add("sparkerBurst", s => { s.Noise(0.35f, 0.32f, 3800); s.Tone(1600, 0.3f, Wave.Sawtooth, 0.035f, -1350); s.Tone(110, 0.3f, Wave.Square, 0.03f, -50); var r = new System.Random(3); for (int k = 0; k < 6; k++) s.Noise(0.03f, 0.12f, 6000, 0.05f + (float)r.NextDouble() * 0.3f); });
+            Add("hatchBreak", s => { s.Noise(0.6f, 0.45f, 300); s.Tone(70, 0.5f, Wave.Square, 0.05f, -30); s.Tone(540, 0.9f, Wave.Triangle, 0.03f, -60, 0.02f); s.Noise(0.3f, 0.2f, 2600, 0.05f); });
+            Add("watcherWakes", s => { s.Tone(45, 2.2f, Wave.Sawtooth, 0.05f, 25); s.Noise(1.6f, 0.15f, 160); for (int k = 0; k < 4; k++) s.Tone(2600 + k * 200, 0.06f, Wave.Sine, 0.02f, 300, 0.6f + k * 0.25f); });
+            Add("lashRear", s => { var r = new System.Random(8); for (int k = 0; k < 12; k++) s.Noise(0.03f + (float)r.NextDouble() * 0.03f, 0.08f + k * 0.012f, 5000 + (float)r.NextDouble() * 2000, k * 0.055f); s.Tone(300, 0.7f, Wave.Sawtooth, 0.015f, 500); });
+            Add("lashStrike", s => { s.Noise(0.45f, 0.45f, 420); s.Tone(80, 0.4f, Wave.Square, 0.05f, -35); s.Noise(0.6f, 0.2f, 5200, 0.02f); s.Tone(1900, 0.25f, Wave.Sawtooth, 0.02f, -1600, 0.02f); });
+            Add("eyeCharge", s => { s.Tone(200, 1.2f, Wave.Sawtooth, 0.03f, 1600); s.Tone(400, 1.2f, Wave.Sine, 0.02f, 2800); s.Noise(1.2f, 0.05f, 3000); });
+            Add("eyeFire", s => { s.Tone(160, 3.2f, Wave.Sawtooth, 0.04f, -20); s.Tone(1240, 3.2f, Wave.Square, 0.012f, -60); s.Noise(3.2f, 0.12f, 4500); });
+            Add("tentacleSnap", s => { s.Noise(0.12f, 0.4f, 1800); s.Tone(1400, 0.2f, Wave.Square, 0.04f, -1100); s.Tone(60, 0.4f, Wave.Square, 0.05f, -20, 0.03f); s.Noise(0.4f, 0.15f, 6000, 0.05f); });
+            Add("watcherOverload", s => { s.Tone(300, 1.4f, Wave.Sawtooth, 0.04f, 2600); s.Tone(600, 1.4f, Wave.Square, 0.015f, 3800); var r = new System.Random(5); for (int k = 0; k < 14; k++) s.Noise(0.04f, 0.14f, 6000, (float)r.NextDouble() * 1.4f); });
+            Add("watcherCrash", s => { s.Noise(1.8f, 0.55f, 160); s.Noise(0.8f, 0.3f, 900, 0.05f); s.Tone(38, 1.6f, Wave.Square, 0.06f, -10); s.Tone(420, 1.4f, Wave.Triangle, 0.025f, -80, 0.1f); });
+            Add("teleporterOn", s => { s.Tone(110, 2f, Wave.Sine, 0.04f, 220); s.Tone(220, 2f, Wave.Triangle, 0.02f, 440); float[] f = { 523, 784, 1046 }; for (int k = 0; k < f.Length; k++) s.Tone(f[k], 0.4f, Wave.Triangle, 0.04f, 0, 1.2f + k * 0.15f); });
+            // "The teleporter" (spec section 22): creaks and a rising hum; the exit zap, louder; the warehouse wind
+            Add("tele0", s => { s.Noise(1.4f, 0.12f, 300); s.Tone(70, 2.4f, Wave.Sine, 0.04f, 150, 0.4f); s.Tone(140, 2.4f, Wave.Triangle, 0.02f, 300, 0.4f); s.Tone(520, 0.5f, Wave.Triangle, 0.012f, -60, 0.2f); });
+            Add("tele1", s => { s.Whoosh(1.6f); s.Tone(1500, 0.22f, Wave.Sawtooth, 0.06f, -1350); s.Tone(900, 0.15f, Wave.Square, 0.04f, -820, 0.02f); for (int k = 0; k < 7; k++) s.Noise(0.05f, 0.18f, 5200 + k * 400, k * 0.09f); s.Tone(300, 1.0f, Wave.Sine, 0.04f, 2200, 0.3f); });
+            Add("tele2", s => { s.Noise(2.4f, 0.08f, 500); s.Tone(1320, 0.3f, Wave.Triangle, 0.03f, 0, 0.1f); s.Tone(1760, 0.4f, Wave.Triangle, 0.03f, 0, 0.25f); for (int k = 0; k < 8; k++) s.Noise(0.03f, 0.1f, 6500, 0.1f + k * 0.07f); });
+
             // cutscene images: "The stasis beam" (spec section 22) and the prototype's roofSound
             Add("stasis0", s =>
             {
