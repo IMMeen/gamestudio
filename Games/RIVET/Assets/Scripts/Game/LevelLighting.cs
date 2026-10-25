@@ -28,6 +28,10 @@ namespace Rivet.Game
 
         LevelLook look;
 
+        // Acid and toxic waste sit on their own rendering layer: the skylights and lamps (the shadow casters) skip it, so
+        // no shadow or window pattern ever lands on an acid pool; it glows on its own.
+        public const uint AcidLayer = 1u << 3;
+
         public static LevelLighting Build(LevelDef def, Transform parent, GameObject lampModel, LevelLook look = null)
         {
             var go = new GameObject("Lighting");
@@ -117,6 +121,7 @@ namespace Rivet.Game
                 var target = RivetSpace.ToWorld(x + skew, bottom, 0.2f);
                 spot.transform.rotation = Quaternion.LookRotation(target - spot.transform.localPosition);
                 spot.type = LightType.Spot; spot.spotAngle = 26; spot.innerSpotAngle = 10;
+                spot.GetUniversalAdditionalLightData().renderingLayers = ~AcidLayer;   // never on the acid (Matt: no shadows on it)
                 spot.range = (bottom - top) / 100f + 3; spot.color = Skylight;
                 // the window's panes projected onto the floor and back wall (two panes out in a broken window)
                 spot.cookie = WindowCookie(broken);
@@ -231,12 +236,14 @@ namespace Rivet.Game
                 var l = new GameObject("Lamp Light").AddComponent<Light>();
                 l.transform.SetParent(pivot, false); l.transform.localPosition = new Vector3(0, -cord - 0.12f, -1.4f);
                 l.type = LightType.Point; l.range = 6; l.intensity = 4 * look.lampScale; l.color = look.lamp;
+                l.GetUniversalAdditionalLightData().renderingLayers = ~AcidLayer;
                 // the shade throws a cone down onto the floor and the back wall; it carries the lamp's shadow
                 // (a spot shadow is one atlas slice, a point light's is six) and sways with it: free motion
                 var cone = new GameObject("Lamp Cone").AddComponent<Light>();
                 cone.transform.SetParent(pivot, false); cone.transform.localPosition = new Vector3(0, -cord - 0.1f, -1.4f);
                 cone.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -1, 0.55f));
                 cone.type = LightType.Spot; cone.spotAngle = 80; cone.innerSpotAngle = 35; cone.range = 9; cone.intensity = 26 * look.lampScale; cone.color = look.lamp;
+                cone.GetUniversalAdditionalLightData().renderingLayers = ~AcidLayer;
                 Shadows(cone, 0.7f, UnityEngine.Rendering.LightShadowResolution.Medium);
                 lamps.Add(new Lamp { light = l, cone = cone, shade = pivot, baseIntensity = 4 * look.lampScale, coneIntensity = 26 * look.lampScale, seed = k * 3.1f + 0.7f });
             }

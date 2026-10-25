@@ -3,23 +3,27 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    // The Watcher (spec v1.13 section 21): the act boss, hanging over its arena with six tentacles, one red hexagon each.
-    // Tentacle Lash: a tentacle rears and crackles (0.7 s), then whips down across 220 px of floor centred where Rivet was and stays
-    // pinned there, electrified, for 2 s (1.5 s once it's down to four): touching it costs a hexagon. A pinned tentacle
-    // shows a glowing joint (the middle of the pinned stretch); a Slam onto the joint snaps it. A Slam elsewhere on it
-    // does nothing (and doesn't hurt). Eye Blast: the iris closes for 1.2 s, then a ray strikes the floor at one side
-    // of the arena and sweeps across at 450 px/s. Its damaging foot is the bottom 110 px (a jump clears it); a blast
-    // shield (a crate) between the eye and Rivet blocks it. Phases by tentacles left: 6-5 one lash at a time, an Eye
-    // Blast after every second lash; 4-3 lashes in pairs, the blast sweeps there and back, Sparkers drop from its mantle
-    // vents (between attacks, and a Sparker locking on holds back the next attack, so threats come one at a time); 2-1 the arena's late fields flicker on and the tells get faster. The last tentacle snapped: it overloads
-    // and crashes into the well, and the teleporter (the exit) powers up.
+    // The Watcher (spec v1.13 section 21, reworked from Matt's v0.8.0 playtest): the act boss, hanging over its arena
+    // with six tentacles, one red hexagon each. Tentacle Lash: a tentacle rears and crackles, then whips down across
+    // 200 px of floor centred where Rivet was and stays pinned there, electrified: touching it costs a hexagon. A Slam
+    // onto any part of a pinned tentacle damages it: the first hit yanks it back sparking (half its hexagon goes), the
+    // second breaks it. Eye Blast: the iris closes, then a ray strikes the floor at one side of the arena and sweeps
+    // across. Its damaging foot is the bottom 110 px (a jump clears it). It never passes through a blast shield (a
+    // crate): the ray stops on the shield in a shower of sparks, and Rivet behind it is safe. Phases by health:
+    // above 4 one lash at a time, an Eye Blast after every second lash; above 2 lashes in pairs with a blast after
+    // each pair, sweeping there and back, and Sparkers from its mantle vents (between attacks; one locking on holds
+    // back the next attack); the rest, the arena's late fields flicker on and the tells get faster still. The last
+    // tentacle broken: it overloads and crashes into the well, and the teleporter (the exit) powers up.
     public partial class RivetSim
     {
         public const int WATCHER_HP = 6;
         public const float WATCHER_EYE_Y = 0;                       // the eye's height (px, y down) above the arena floor at 460
-        public const float LASH_REAR = 0.7f, LASH_REAR_FAST = 0.45f, LASH_PIN = 2f, LASH_PIN_LATER = 1.5f, LASH_RETRACT = 0.6f;
-        public const float LASH_HALF = 110, LASH_THICK = 26, JOINT_REACH = 38;
-        public const float BLAST_CHARGE = 1.2f, BLAST_CHARGE_FAST = 0.9f, BLAST_SPEED = 450, BLAST_FOOT = 110, BLAST_HW = 24;
+        // faster since v0.8.1 (Matt: the player should feel the threat): tells, pins and rests by phase 1/2/3
+        static readonly float[] LashRear = { 0.6f, 0.55f, 0.5f }, LashPin = { 1.7f, 1.4f, 1.2f }, Rest = { 1.0f, 0.75f, 0.55f }, BlastCharge = { 0.9f, 0.8f, 0.65f };
+        public const float LASH_RETRACT = 0.4f, LASH_HALF = 100, LASH_THICK = 26;   // a dodge from a standstill (118 px) takes about 0.49 s
+        public const float BLAST_SPEED = 600, BLAST_FOOT = 110, BLAST_HW = 24;
+        public static float RearTime(int phase) => LashRear[phase - 1];
+        public static float ChargeTime(int phase) => BlastCharge[phase - 1];
 
         public enum WatcherState { Dormant, Fight, Dying, Dead }
         public enum TentacleState { Rest, Rear, Pinned, Retract, Broken }
@@ -28,7 +32,7 @@ namespace Rivet.Sim
         public class Tentacle
         {
             public int index; public TentacleState state; public float t, rootX, aim, x0, x1;
-            public float JointX => aim;
+            public bool damaged;     // hit once by a Slam: sparking; the next hit breaks it
         }
 
         public class Watcher
@@ -36,15 +40,18 @@ namespace Rivet.Sim
             public WatcherDef def; public WatcherState state; public int hp = WATCHER_HP; public float t, rest, dyingT;
             public readonly List<Tentacle> tentacles = new();
             public BlastState blast; public float blastT, blastX; public int blastDir, blastLegs, lashesSinceBlast;
+            public Vector2 blastEnd; public bool blastBlocked;   // where the ray ends: the floor, or a blast shield it hit
             public float ventT;
-            public int Phase => hp >= 5 ? 1 : hp >= 3 ? 2 : 3;
+            // red hexagons left: a broken tentacle 0, a damaged one half, a whole one 1
+            public float Health { get { float h = 0; foreach (var tn in tentacles) h += tn.state == TentacleState.Broken ? 0 : tn.damaged ? 0.5f : 1; return h; } }
+            public int Phase => Health > 4 ? 1 : Health > 2 ? 2 : 3;
             public float EyeY => def.y - 400;   // the eye hangs at the top of the view; the mantle is up in the dark
             public bool Fighting => state == WatcherState.Fight;
         }
 
         public Watcher watcher;
         public bool lateFields;
-        float lashGrace;                 // just bounced off a tentacle with a Slam: it can't shock him for a moment          // the arena's late fields (ZapperDef.late) are live: the Watcher's last phase
+        float lashGrace;                 // just bounced off a tentacle with a Slam: it can't shock him for a moment
         public bool WatcherDead => watcher != null && watcher.state == WatcherState.Dead;
 
         void InitWatcher(LevelDef def)
@@ -64,7 +71,7 @@ namespace Rivet.Sim
             if (all)
             {
                 w.state = WatcherState.Dormant; w.hp = WATCHER_HP;
-                foreach (var tn in w.tentacles) { tn.state = TentacleState.Rest; tn.t = 0; }
+                foreach (var tn in w.tentacles) { tn.state = TentacleState.Rest; tn.t = 0; tn.damaged = false; }
             }
             else
             {
@@ -94,8 +101,8 @@ namespace Rivet.Sim
                     return false;
             }
 
-            lateFields = w.Phase == 3;
-            bool fast = w.Phase == 3;
+            int ph = w.Phase;
+            lateFields = ph == 3;
             bool busy = w.blast != BlastState.None;
             foreach (var tn in w.tentacles) if (tn.state is TentacleState.Rear or TentacleState.Pinned) busy = true;
             // one threat at a time to read: a vent Sparker locking on or diving holds back the next attack
@@ -108,16 +115,22 @@ namespace Rivet.Sim
                 {
                     case TentacleState.Rear:
                         tn.t += dt;
-                        if (tn.t >= (fast ? LASH_REAR_FAST : LASH_REAR))
+                        if (tn.t >= LashRear[ph - 1])
                         {
                             tn.state = TentacleState.Pinned; tn.t = 0;
                             tn.x0 = Mathf.Max(d.x0, tn.aim - LASH_HALF); tn.x1 = Mathf.Min(d.x1, tn.aim + LASH_HALF);
+                            // it lands on the floor beside a blast shield, not over it
+                            foreach (var c in level.crates)
+                            {
+                                if (c.xMax <= tn.aim && c.xMax > tn.x0) tn.x0 = c.xMax;
+                                else if (c.x >= tn.aim && c.x < tn.x1) tn.x1 = c.x;
+                            }
                             events.Add(SimEvent.LashStrike);
                         }
                         break;
                     case TentacleState.Pinned:
                         tn.t += dt;
-                        if (tn.t >= (w.Phase == 1 ? LASH_PIN : LASH_PIN_LATER)) { tn.state = TentacleState.Retract; tn.t = 0; }
+                        if (tn.t >= LashPin[ph - 1]) { tn.state = TentacleState.Retract; tn.t = 0; }
                         break;
                     case TentacleState.Retract:
                         tn.t += dt;
@@ -137,7 +150,7 @@ namespace Rivet.Sim
             if (w.blast == BlastState.Charge)
             {
                 w.blastT += dt;
-                if (w.blastT >= (fast ? BLAST_CHARGE_FAST : BLAST_CHARGE)) { w.blast = BlastState.Sweep; events.Add(SimEvent.EyeBlastFire); }
+                if (w.blastT >= BlastCharge[ph - 1]) { w.blast = BlastState.Sweep; events.Add(SimEvent.EyeBlastFire); }
             }
             else if (w.blast == BlastState.Sweep)
             {
@@ -146,9 +159,14 @@ namespace Rivet.Sim
                 {
                     w.blastLegs--;
                     if (w.blastLegs > 0) { w.blastDir = -w.blastDir; w.blastX = Mathf.Clamp(w.blastX, d.x0, d.x1); }
-                    else { w.blast = BlastState.None; w.rest = fast ? 1.0f : 1.6f; }
+                    else { w.blast = BlastState.None; w.rest = Rest[ph - 1]; }
                 }
-                if (live && w.blast == BlastState.Sweep && Mathf.Abs(x - w.blastX) < BLAST_HW + R && y + R > d.y - BLAST_FOOT && !Shielded(new Vector2(d.cx, w.EyeY), new Vector2(x, y)))
+                // the ray stops on the first blast shield in its way
+                var eye = new Vector2(d.cx, w.EyeY);
+                w.blastEnd = new Vector2(w.blastX, d.y); w.blastBlocked = false;
+                foreach (var c in level.crates)
+                    if (RayIntoRect(eye, w.blastEnd, c, out var hit)) { w.blastEnd = hit; w.blastBlocked = true; }
+                if (live && w.blast == BlastState.Sweep && !w.blastBlocked && Mathf.Abs(x - w.blastX) < BLAST_HW + R && y + R > d.y - BLAST_FOOT && !Shielded(eye, new Vector2(x, y)))
                     if (Hurt(TRAP_DAMAGE, w.blastX)) return true;
             }
 
@@ -174,18 +192,18 @@ namespace Rivet.Sim
                 w.rest -= dt;
                 if (w.rest <= 0)
                 {
-                    if (w.lashesSinceBlast >= 2)
+                    if (w.lashesSinceBlast >= (ph == 1 ? 2 : 1))
                     {
                         w.lashesSinceBlast = 0;
                         w.blast = BlastState.Charge; w.blastT = 0;
                         // it strikes the side Rivet is farther from and sweeps toward him
                         w.blastDir = x > d.cx ? 1 : -1; w.blastX = w.blastDir > 0 ? d.x0 : d.x1;
-                        w.blastLegs = w.Phase >= 2 ? 2 : 1;
+                        w.blastLegs = ph >= 2 ? 2 : 1;
                         events.Add(SimEvent.EyeBlastCharge);
                     }
                     else
                     {
-                        int n = w.Phase >= 2 ? 2 : 1;
+                        int n = ph >= 2 ? 2 : 1;
                         for (int k = 0; k < n; k++)
                         {
                             float aim = k == 0 ? x : (x < d.cx ? x + 2 * LASH_HALF + 60 : x - 2 * LASH_HALF - 60);
@@ -196,7 +214,7 @@ namespace Rivet.Sim
                         }
                         w.lashesSinceBlast++;
                         events.Add(SimEvent.LashRear);
-                        w.rest = fast ? 0.9f : w.Phase == 2 ? 1.3f : 1.8f;
+                        w.rest = Rest[ph - 1];
                     }
                 }
             }
@@ -220,6 +238,23 @@ namespace Rivet.Sim
             return false;
         }
 
+        // Where the segment a -> b first enters the rectangle (if it does).
+        static bool RayIntoRect(Vector2 a, Vector2 b, Rect r, out Vector2 hit)
+        {
+            hit = b;
+            float t0 = 0, t1 = 1, dx = b.x - a.x, dy = b.y - a.y;
+            float[] p = { -dx, dx, -dy, dy }, q = { a.x - r.xMin, r.xMax - a.x, a.y - r.yMin, r.yMax - a.y };
+            for (int i = 0; i < 4; i++)
+            {
+                if (p[i] == 0) { if (q[i] < 0) return false; continue; }
+                float t = q[i] / p[i];
+                if (p[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+                else { if (t < t0) return false; if (t < t1) t1 = t; }
+            }
+            hit = a + (b - a) * t0;
+            return true;
+        }
+
         static bool SegHitsRect(Vector2 a, Vector2 b, Rect r)
         {
             // Liang-Barsky clip of the segment against the rectangle
@@ -235,18 +270,21 @@ namespace Rivet.Sim
             return true;
         }
 
-        // A Slam landing in the arena: onto a pinned tentacle's joint, it snaps; anywhere else on it, he bounces off.
+        // A Slam landing on any part of a pinned tentacle: the first hit damages it (it's yanked back, sparking), the
+        // second breaks it. Either way Rivet bounces off it, clear of its shock for a moment.
         void SlamWatcher(float feet)
         {
             if (watcher == null || !watcher.Fighting) return;
             foreach (var tn in watcher.tentacles)
-                if (tn.state == TentacleState.Pinned && Mathf.Abs(feet - watcher.def.y) < 40 && Mathf.Abs(x - tn.JointX) >= JOINT_REACH && x > tn.x0 - R && x < tn.x1 + R)
+            {
+                if (tn.state != TentacleState.Pinned || Mathf.Abs(feet - watcher.def.y) > 40 || x < tn.x0 - R || x > tn.x1 + R) continue;
+                vy = -480; grounded = false; jumping = false; lashGrace = 0.35f;
+                if (!tn.damaged)
                 {
-                    vy = -520; grounded = false; jumping = false; lashGrace = 0.3f; events.Add(SimEvent.Bonk);
-                    return;
+                    tn.damaged = true; tn.state = TentacleState.Retract; tn.t = 0;
+                    events.Add(SimEvent.TentacleHit);
                 }
-            foreach (var tn in watcher.tentacles)
-                if (tn.state == TentacleState.Pinned && Mathf.Abs(x - tn.JointX) < JOINT_REACH && Mathf.Abs(feet - watcher.def.y) < 40)
+                else
                 {
                     tn.state = TentacleState.Broken; tn.t = 0;
                     watcher.hp--;
@@ -254,11 +292,12 @@ namespace Rivet.Sim
                     if (watcher.hp <= 0)
                     {
                         watcher.state = WatcherState.Dying; watcher.dyingT = 0; watcher.blast = BlastState.None; lateFields = false;
-                        foreach (var s in sparkers) if (s.dock == -2 && s.Alive) { s.state = SparkerState.Gone; bursts.Add(new Vector2(s.x, s.y)); }
+                        foreach (var sp in sparkers) if (sp.dock == -2 && sp.Alive) { sp.state = SparkerState.Gone; bursts.Add(new Vector2(sp.x, sp.y)); }
                         events.Add(SimEvent.WatcherDestroyed);
                     }
-                    break;
                 }
+                return;
+            }
         }
     }
 }

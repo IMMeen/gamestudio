@@ -249,7 +249,7 @@ namespace Rivet.Game
                 switch (tn.state)
                 {
                     case RivetSim.TentacleState.Rear:
-                        float rk = Mathf.Clamp01(tn.t / (w.Phase == 3 ? RivetSim.LASH_REAR_FAST : RivetSim.LASH_REAR));
+                        float rk = Mathf.Clamp01(tn.t / RivetSim.RearTime(w.Phase));
                         target = RearPose(i, rk, t); crackle = 0.3f + 1.4f * rk * (0.5f + 0.5f * Mathf.Sin(t * 70 + i));
                         pose[i] = target;
                         if (fx && UnityEngine.Random.value < 0.25f) fx.Sparks(pose[i][Segments - UnityEngine.Random.Range(1, 8)], 1, Crackle);
@@ -273,6 +273,12 @@ namespace Rivet.Game
                         if (fx && UnityEngine.Random.value < 0.12f) fx.Sparks(rig.tips[i].position, 2, new Color(1f, 0.7f, 0.4f));
                         break;
                     default:   // rest, and pulling back
+                        if (tn.state == RivetSim.TentacleState.Retract && tn.damaged && seen[i] == RivetSim.TentacleState.Pinned && fx)
+                        {
+                            // the first Slam: it's yanked back, sparking
+                            var at = RivetSpace.ToWorld(tn.aim, w.def.y - 14, -0.3f);
+                            fx.Sparks(at, 34, new Color(1f, 0.7f, 0.4f)); fx.Sparks(at, 16, Crackle);
+                        }
                         target = RestPose(i, t);
                         for (int p = 0; p < target.Length; p++) pose[i][p] = Vector3.Lerp(pose[i][p], target[p], 1 - Mathf.Exp(-dt * (tn.state == RivetSim.TentacleState.Retract ? 6 : 3)));
                         break;
@@ -287,20 +293,22 @@ namespace Rivet.Game
                     for (int p = keep + 1; p <= Segments; p++) shown[p] = shown[keep] + (shown[keep] - shown[keep - 1]) * 0.05f * (p - keep);
                 }
                 Lay(rig, i, shown);
-                rig.tentacleMats[i].SetColor("_EmissionColor", Crackle * crackle);
-                bool joint = tn.state == RivetSim.TentacleState.Pinned;
-                joints[i].gameObject.SetActive(joint);
-                if (joint)
+                // damaged (one Slam): scorched darker and spitting orange sparks along its length
+                if (tn.damaged && tn.state != RivetSim.TentacleState.Broken)
                 {
-                    joints[i].localPosition = RivetSpace.ToWorld(tn.JointX, w.def.y - 14, -0.25f);
-                    joints[i].localScale = Vector3.one * (0.2f + 0.05f * Mathf.Sin(t * 12));
+                    rig.tentacleMats[i].color = new Color(0.36f, 0.33f, 0.3f);
+                    crackle += Mathf.PerlinNoise(t * 25, i * 3) > 0.7f ? 0.9f : 0;
+                    if (fx && UnityEngine.Random.value < 0.18f) fx.Sparks(rig.tentacles[i][UnityEngine.Random.Range(3, Segments)].position, 2, new Color(1f, 0.62f, 0.3f));
                 }
+                else rig.tentacleMats[i].color = new Color(0.66f, 0.67f, 0.7f);
+                rig.tentacleMats[i].SetColor("_EmissionColor", (tn.damaged ? new Color(1f, 0.55f, 0.3f) : Crackle) * crackle);
+                joints[i].gameObject.SetActive(false);
             }
 
             // the eye: the iris closes to a pinpoint through the charge, then the ray sweeps
             float open = 1;
             bool sweeping = w.blast == RivetSim.BlastState.Sweep;
-            if (w.blast == RivetSim.BlastState.Charge) open = Mathf.Lerp(1, 0.15f, w.blastT / (w.Phase == 3 ? RivetSim.BLAST_CHARGE_FAST : RivetSim.BLAST_CHARGE));
+            if (w.blast == RivetSim.BlastState.Charge) open = Mathf.Lerp(1, 0.15f, w.blastT / RivetSim.ChargeTime(w.Phase));
             else if (sweeping) open = 0.15f;
             rig.iris.localScale = new Vector3(0.35f + 0.55f * open, 0.01f, 0.35f + 0.55f * open);
             float hot = w.blast == RivetSim.BlastState.None ? 1 : 1 + 4 * (1 - open);
@@ -311,18 +319,27 @@ namespace Rivet.Game
             beam.gameObject.SetActive(sweeping); floorGlow.gameObject.SetActive(sweeping);
             if (sweeping)
             {
-                var eye = rig.pupil.position; var hit = RivetSpace.ToWorld(w.blastX, w.def.y, 0);
+                // the ray ends where it strikes: the floor, or a blast shield it can't get through
+                var eye = rig.pupil.position; var hit = RivetSpace.ToWorld(w.blastEnd.x, w.blastEnd.y, 0);
                 var d = hit - eye;
                 beam.position = (eye + hit) / 2;
                 beam.rotation = Quaternion.LookRotation(Vector3.forward, d.normalized);
                 beam.localScale = new Vector3(0.22f + 0.04f * Mathf.Sin(t * 80), d.magnitude, 1);
                 beamMat.SetColor("_BaseColor", new Color(1f, 0.3f, 0.75f, 0.95f));
+                floorGlow.gameObject.SetActive(!w.blastBlocked);
                 floorGlow.localPosition = RivetSpace.ToWorld(w.blastX, w.def.y - 6, -0.2f);
                 glowMat.SetColor("_BaseColor", new Color(1f, 0.35f, 0.75f, 0.8f));
-                beamLight.transform.localPosition = RivetSpace.ToWorld(w.blastX, w.def.y - 60, -1.0f);
-                beamLight.intensity = 6;
+                beamLight.transform.localPosition = RivetSpace.ToWorld(w.blastEnd.x, w.blastEnd.y - 40, -1.0f);
+                beamLight.intensity = w.blastBlocked ? 9 : 6;
                 sparkT += dt;
-                if (fx && sparkT > 0.05f) { sparkT = 0; fx.Sparks(RivetSpace.ToWorld(w.blastX, w.def.y, -0.2f), 3, new Color(1f, 0.45f, 0.8f)); }
+                if (fx && sparkT > 0.04f)
+                {
+                    sparkT = 0;
+                    var at = RivetSpace.ToWorld(w.blastEnd.x, w.blastEnd.y, -0.35f);
+                    // on a shield: a shower of sparks off its face
+                    if (w.blastBlocked) { fx.Sparks(at, 9, new Color(1f, 0.55f, 0.85f)); fx.Sparks(at, 5, new Color(1f, 0.85f, 0.6f)); }
+                    else fx.Sparks(at, 3, new Color(1f, 0.45f, 0.8f));
+                }
             }
             else beamLight.intensity = 0;
 
@@ -330,14 +347,14 @@ namespace Rivet.Game
             rig.root.localPosition = rigHome + new Vector3(0, 0.05f * Mathf.Sin(t * 0.6f), 0);
         }
 
-        // the tentacle snaps at the joint: the dead end drops where it was pinned
+        // the second Slam breaks it: the dead end drops where it was pinned
         void Snap(int i)
         {
             var tn = w.tentacles[i];
             var deadEnd = new Transform[Segments / 2];
             var mat = Lit("Severed Tentacle", new Color(0.26f, 0.27f, 0.29f), 0.3f, 0.1f);
             float side = tn.aim >= tn.rootX ? 1 : -1;
-            float x0 = tn.JointX, x1 = side > 0 ? tn.x1 : tn.x0;
+            float x0 = tn.aim, x1 = side > 0 ? tn.x1 : tn.x0;
             for (int k = 0; k < deadEnd.Length; k++)
             {
                 float u0 = k / (float)deadEnd.Length, u1 = (k + 1) / (float)deadEnd.Length;
@@ -346,7 +363,7 @@ namespace Rivet.Game
                 deadEnd[k] = Part(PrimitiveType.Cylinder, "Dead Ring", transform, (a + b) / 2, new Vector3(rad, (b - a).magnitude * 0.41f, rad), mat, new Vector3(0, 0, 90)).transform;
             }
             severed.Add(deadEnd);
-            if (fx) { var at = RivetSpace.ToWorld(tn.JointX, w.def.y - 12, -0.3f); fx.Sparks(at, 40, new Color(1f, 0.75f, 0.45f)); fx.Sparks(at, 20, Crackle); }
+            if (fx) { var at = RivetSpace.ToWorld(tn.aim, w.def.y - 12, -0.3f); fx.Sparks(at, 40, new Color(1f, 0.75f, 0.45f)); fx.Sparks(at, 20, Crackle); }
         }
 
         float deathT;

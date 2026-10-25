@@ -8,9 +8,12 @@ namespace Rivet.Sim
     //
     // Roller: a wheeled turret 55 px tall and 75 px long. It patrols its strip at 60 px/s, senses Rivet within 420 px
     // ahead or 180 behind (120 up or down), turns to him (0.4 s) and pursues at 150 px/s, keeping 160-420 px away. It
-    // charges 0.8 s, then fires a beam straight ahead for 0.4 s, up to 480 px, 30 px above the floor, stopped by walls,
-    // barriers and crates: 1 hexagon. 1.8 s cooldown. Landing on its dome only bounces Rivet off; its body shoves him
-    // aside. A Slam onto it or its shockwave, a Sparker's burst or a live field destroys it.
+    // charges 0.6 s, then fires a short bolt of energy (40 px) straight ahead at 520 px/s, 30 px above the floor, out to
+    // 480 px: Rivet jumps it or ducks behind cover. Walls, barriers, crates and live fields stop it. 1 hexagon. 1.4 s
+    // cooldown (Matt, v0.8.0 playtest: a dodgeable burst, not the long beam). A live field between it and Rivet blocks
+    // its shot, so it drives forward to get past (into the field, if it's live: that's the lure). Landing on its dome
+    // only bounces Rivet off; its body shoves him aside. A Slam onto it or its shockwave, a Sparker's burst or a live
+    // field destroys it.
     //
     // Sparker: a 30 px drone patrolling 180-220 px above the floor at 70 px/s. It senses Rivet within 360 px across and
     // anywhere below, locks on for 1 s (a ring on the floor under him), then dives in a straight line at 600 px/s to that
@@ -20,13 +23,14 @@ namespace Rivet.Sim
     {
         public const float ROLLER_HW = 37, ROLLER_H = 55, ROLLER_PATROL = 60, ROLLER_CHASE = 150, ROLLER_TURN = 0.4f;
         public const float ROLLER_SEE_AHEAD = 420, ROLLER_SEE_BEHIND = 180, ROLLER_SEE_DY = 120, ROLLER_NEAR = 160, ROLLER_FAR = 420;
-        public const float ROLLER_CHARGE = 0.8f, ROLLER_FIRE = 0.4f, ROLLER_COOL = 1.8f, ROLLER_RANGE = 480, ROLLER_BEAM_Y = 30;
+        public const float ROLLER_CHARGE = 0.6f, ROLLER_FIRE = 0.15f, ROLLER_COOL = 1.4f, ROLLER_RANGE = 480, ROLLER_BEAM_Y = 30;
+        public const float BOLT_SPEED = 520, BOLT_HALF = 20, ROLLER_BOLT_R = 7, ROLLER_PUSH = 230;
         public const float SPARKER_R = 15, SPARKER_PATROL = 70, SPARKER_SEE = 360, SPARKER_LOCK = 1.0f, SPARKER_DIVE = 600, SPARKER_BURST = 75;
 
         public enum RollerState { Patrol, Turn, Pursue, Charge, Fire, Cool, Destroyed }
         public class Roller
         {
-            public RollerDef def; public RollerState state; public float x, t, cool, beamEnd, seenT; public int dir;
+            public RollerDef def; public RollerState state; public float x, t, cool, seenT; public int dir;
             public float y => def.y;
             public float BeamY => def.y - ROLLER_BEAM_Y;
             public float Muzzle => x + dir * (ROLLER_HW + 6);
@@ -43,6 +47,10 @@ namespace Rivet.Sim
         }
 
         public class Hatch { public Rect r; public bool broken; public readonly List<Seg> segs = new(); }
+        public class RollerBolt { public float x, y, travelled; public int dir; }
+
+        public readonly List<RollerBolt> rollerBolts = new();
+        public readonly List<Vector2> boltHits = new();     // where bolts ended this step: walls, barriers, fields (for the visuals)
 
         public readonly List<Roller> rollers = new();
         public readonly List<Sparker> sparkers = new();
@@ -80,6 +88,7 @@ namespace Rivet.Sim
                 r.state = RollerState.Patrol; r.x = r.def.x; r.dir = r.def.dir; r.t = 0; r.cool = 0; r.seenT = 0;
             }
             sparkers.RemoveAll(s => !s.fromLevel);
+            rollerBolts.Clear();
             foreach (var s in sparkers)
             {
                 if (s.state == SparkerState.Gone && !all) continue;
@@ -115,6 +124,15 @@ namespace Rivet.Sim
             uint h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u;
             h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
             return h;
+        }
+
+        // a live field crossing the line at height py between x0 and x1
+        bool FieldBetween(float x0, float x1, float py)
+        {
+            float lo = Mathf.Min(x0, x1), hi = Mathf.Max(x0, x1);
+            foreach (var z in level.zappers)
+                if (z.x > lo && z.x < hi && py > z.yTop && py < z.yBottom && ZapperOn(z)) return true;
+            return false;
         }
 
         bool FieldAt(float px, float py, float pad)
@@ -191,19 +209,22 @@ namespace Rivet.Sim
                         if (r.seenT <= 0) { r.state = RollerState.Patrol; break; }
                         if (toward != r.dir) { r.state = RollerState.Turn; r.t = 0; break; }
                         float dist = Mathf.Abs(dx), move = dist > ROLLER_FAR ? 1 : dist < ROLLER_NEAR ? -1 : 0;
-                        r.x = Mathf.Clamp(r.x + move * r.dir * ROLLER_CHASE * dt, r.def.chaseX0, r.def.chaseX1);
-                        if (sees && r.cool <= 0 && dist < ROLLER_RANGE && Mathf.Abs(y - r.BeamY) < 90) { r.state = RollerState.Charge; r.t = 0; events.Add(SimEvent.RollerCharge); }
+                        // a live field in the way blocks its shot: it pushes forward to get past (and shorts out in it)
+                        bool blocked = FieldBetween(r.x, x, r.BeamY);
+                        r.x = Mathf.Clamp(r.x + (blocked ? r.dir * ROLLER_PUSH : move * r.dir * ROLLER_CHASE) * dt, r.def.chaseX0, r.def.chaseX1);
+                        if (!blocked && sees && r.cool <= 0 && dist < ROLLER_RANGE && Mathf.Abs(y - r.BeamY) < 90) { r.state = RollerState.Charge; r.t = 0; events.Add(SimEvent.RollerCharge); }
                         break;
                     }
                     case RollerState.Charge:
                         r.t += dt;
-                        r.beamEnd = RayX(r.Muzzle, r.BeamY, r.dir, ROLLER_RANGE);
-                        if (r.t >= ROLLER_CHARGE) { r.state = RollerState.Fire; r.t = 0; events.Add(SimEvent.RollerFire); }
+                        if (r.t >= ROLLER_CHARGE)
+                        {
+                            r.state = RollerState.Fire; r.t = 0; events.Add(SimEvent.RollerFire);
+                            rollerBolts.Add(new RollerBolt { x = r.Muzzle + r.dir * BOLT_HALF, y = r.BeamY, dir = r.dir });
+                        }
                         break;
-                    case RollerState.Fire:
+                    case RollerState.Fire:   // the recoil
                         r.t += dt;
-                        r.beamEnd = RayX(r.Muzzle, r.BeamY, r.dir, ROLLER_RANGE);
-                        if (live && Mathf.Abs(y - r.BeamY) < R + 4 && (x - r.Muzzle) * r.dir > -R && (r.beamEnd - x) * r.dir > -R && Hurt(TRAP_DAMAGE, r.x)) hit = true;
                         if (r.t >= ROLLER_FIRE) { r.state = RollerState.Cool; r.t = 0; r.cool = ROLLER_COOL; }
                         break;
                     case RollerState.Cool:
@@ -223,6 +244,28 @@ namespace Rivet.Sim
                 }
             }
             if (hit && defeated) return true;
+
+            // the bolts fly until they hit Rivet, a wall, a barrier or a live field, or run out of range
+            boltHits.Clear();
+            for (int i = rollerBolts.Count - 1; i >= 0; i--)
+            {
+                var b = rollerBolts[i];
+                float step = BOLT_SPEED * dt;
+                float wall = RayX(b.x, b.y, b.dir, BOLT_HALF + step);
+                bool stopped = Mathf.Abs(wall - b.x) < BOLT_HALF + step - 0.01f;
+                b.x += b.dir * step; b.travelled += step;
+                if (live && Mathf.Abs(y - b.y) < R + ROLLER_BOLT_R && Mathf.Abs(x - b.x) < R + BOLT_HALF)
+                {
+                    rollerBolts.RemoveAt(i); boltHits.Add(new Vector2(b.x, b.y));
+                    if (Hurt(TRAP_DAMAGE, b.x - b.dir * 30)) return true;
+                    continue;
+                }
+                if (stopped || FieldAt(b.x, b.y, BOLT_HALF) || b.travelled > ROLLER_RANGE)
+                {
+                    rollerBolts.RemoveAt(i);
+                    if (b.travelled <= ROLLER_RANGE) boltHits.Add(new Vector2(stopped ? wall : b.x, b.y));
+                }
+            }
 
             // docks release Sparkers while Rivet is near
             for (int i = 0; i < level.docks.Count; i++)

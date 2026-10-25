@@ -6,19 +6,24 @@ using UnityEngine.Rendering;
 
 namespace Rivet.Game
 {
-    // Deep Storage's look (spec v1.13 section 21, "Lighting"): darker and colder than the warehouse, every light with a
-    // source. A back wall of hexagonal vault panels with ribbed bulkheads; cold white ceiling strip lights (many
-    // stuttering or dead); steady red-orange emergency lamps, the only warm light; cable trenches in the pits; the dead
-    // stasis cradle where Rivet wakes (Level 1); the hatches only a Slam breaks; and The Watcher's teleporter pad,
-    // dark until the fight is won. Built in place of the warehouse wall (LevelDressing) for backdrop "vault".
+    // Deep Storage's look (spec v1.13 section 21, "Lighting"; Matt's v0.8.0 notes; Docs/Reviews/ArtPass_v0.8.0_Review_v1.md):
+    // colder than the warehouse, every light with a source, and brighter than v0.8.0 except in The Watcher's Well, the
+    // dark one. A back wall of hexagonal vault panels (no bulkheads: Matt found them incongruous) under a graphite
+    // ceiling band; cold white strip lights with soft light cones (many stuttering or dead); red emergency lamps with a
+    // halo, the only warm light; black-and-yellow hazard edges on every walkable top; cable trenches in the pits; wall
+    // monitors through Levels 1-4 showing the Watcher's eye, its gaze following Rivet; the dead stasis cradle where
+    // Rivet wakes (Level 1); the hatches only a Slam breaks; and the teleporter pad, dark until the fight is won.
+    // Built in place of the warehouse wall (LevelDressing) for backdrop "vault".
     public class DeepStorageVisuals : MonoBehaviour
     {
-        public static readonly Color StripWhite = new(0.78f, 0.88f, 1f), Emergency = new(1f, 0.32f, 0.1f), Magenta = new(1f, 0.16f, 0.62f);
+        public static readonly Color StripWhite = new(0.78f, 0.88f, 1f), Emergency = new(1f, 0.2f, 0.05f), Magenta = new(1f, 0.16f, 0.62f);
         const float WallZ = LevelDressing.WallZ;
 
         Func<RivetSim> sim;
         LevelEffects fx;
-        class Strip { public Light light; public Material mat; public int state; public float seed; }
+        class Strip { public Light light; public Material mat, cone; public int state; public float seed; }
+        class Monitor { public Transform pupil, iris; public Material screen, pupilMat; public Vector3 centre; public float seed, blink; public Light glow; }
+        readonly List<Monitor> monitors = new();
         readonly List<Strip> strips = new();
         readonly List<(GameObject plate, RivetSim.Hatch hatch)> hatchViews = new();
         Material padMat; Light padLight; float padOnT = -1;
@@ -32,9 +37,13 @@ namespace Rivet.Game
             var v = go.AddComponent<DeepStorageVisuals>();
             v.sim = sim; v.fx = fx;
             MakeMaterials();
-            LevelLighting.SetAmbient(new Color(0.045f, 0.05f, 0.062f));   // a little cold fill, so the dark reads as vault, not void
+            // Levels 1-4 brighter (Matt), cold fill; The Watcher's Well stays the dark one
+            bool well = def.watcher != null;
+            LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : new Color(0.1f, 0.11f, 0.13f));
             v.BackWall(def, levelIndex);
-            v.Bulkheads(def);
+            if (!def.vertical && !well) v.CeilingBand(def);   // the Watcher hangs from the dark above its well
+            v.HazardEdges(def);
+            if (!well) v.Monitors(def);
             v.StripLights(def);
             v.EmergencyLamps(def);
             v.Trenches(def);
@@ -91,21 +100,6 @@ namespace Rivet.Game
             b.Build("Vault Panels (dusty)", transform, dusty);
         }
 
-        // ribbed bulkheads every 700 px, floor to roof, standing just off the wall
-        void Bulkheads(LevelDef def)
-        {
-            var boxes = new Boxes(); var ribs = new Boxes();
-            float top = def.vertical ? def.roof - 300 : -300, bottom = 900;
-            float h = (bottom - top) / 100f, cy = -(top + bottom) / 200f;
-            for (float x = def.vertical ? 140 : 320; x < def.xMax + 300; x += def.vertical ? 440 : 700)
-            {
-                boxes.Box(new Vector3(x / 100f, cy, WallZ - 0.2f), new Vector3(0.5f, h, 0.3f));
-                for (float y = top; y < bottom; y += 28) ribs.Box(new Vector3(x / 100f, -y / 100f, WallZ - 0.37f), new Vector3(0.56f, 0.07f, 0.06f));
-            }
-            boxes.Build("Bulkheads", transform, graphite);
-            ribs.Build("Bulkhead Ribs", transform, rib);
-        }
-
         // ---------------- lights ----------------
         void StripLights(LevelDef def)
         {
@@ -129,14 +123,16 @@ namespace Rivet.Game
                 l.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -1, 0.25f));
                 l.type = LightType.Spot; l.color = StripWhite; l.range = 8f; l.intensity = 14; l.spotAngle = 100; l.innerSpotAngle = 40;
                 if (shadowed++ < 3) { l.shadows = LightShadows.Soft; l.shadowStrength = 0.75f; }
-                strips.Add(new Strip { light = l, mat = m, state = state, seed = k * 1.7f + 0.3f });
+                // a soft cone of light under the tube
+                var cone = Cone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.2f, 3.4f, 2.6f);
+                strips.Add(new Strip { light = l, mat = m, cone = cone, state = state, seed = k * 1.7f + 0.3f });
             }
         }
 
         void EmergencyLamps(LevelDef def)
         {
             var housings = new Boxes();
-            var glow = Lit("Emergency Lamp", Color.black, 0, 0.5f, Emergency * 3.2f);
+            var glow = Lit("Emergency Lamp", Color.black, 0, 0.1f, Emergency * 1.6f);   // deep red, not clipped to cream
             var lens = new Boxes();
             foreach (var p in def.emergency)
             {
@@ -145,7 +141,8 @@ namespace Rivet.Game
                 var l = new GameObject("Emergency Glow").AddComponent<Light>();
                 l.transform.SetParent(transform, false);
                 l.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 20, -1.0f);
-                l.type = LightType.Point; l.color = Emergency; l.range = 4.2f; l.intensity = 3.2f;
+                l.type = LightType.Point; l.color = Emergency; l.range = 5.5f; l.intensity = 6f;
+                Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), 0.9f, new Color(1f, 0.22f, 0.06f, 0.35f));
             }
             housings.Build("Emergency Lamp Housings", transform, graphite);
             lens.Build("Emergency Lamps", transform, glow);
@@ -167,8 +164,10 @@ namespace Rivet.Game
                 else k = 0.94f + 0.06f * Mathf.PerlinNoise(t * 9 + st.seed, 0);
                 st.light.intensity = 14 * k;
                 st.mat.SetColor("_EmissionColor", StripWhite * 2.2f * k);
+                st.cone.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.07f * k));
             }
             if (s == null) return;
+            UpdateMonitors(s, t);
             foreach (var (plate, h) in hatchViews)
                 if (plate.activeSelf == h.broken)
                 {
@@ -190,6 +189,169 @@ namespace Rivet.Game
                 padMat.SetColor("_EmissionColor", new Color(0.35f, 1f, 0.5f) * 3f * k);
                 padLight.intensity = 5 * k;
             }
+        }
+
+        // ---------------- the ceiling band, hazard edges, light cones and halos ----------------
+        // a graphite band along the top of horizontal levels for the strip lights to hang from
+        void CeilingBand(LevelDef def)
+        {
+            var band = new Boxes(); var lip = new Boxes();
+            band.Box(RivetSpace.ToWorld(def.xMax / 2, -150, 0.5f), new Vector3(def.xMax / 100f + 8, 3.7f, 1.8f));
+            lip.Box(RivetSpace.ToWorld(def.xMax / 2, 36, -0.35f), new Vector3(def.xMax / 100f + 8, 0.08f, 0.1f));
+            band.Build("Ceiling Band", transform, graphite);
+            lip.Build("Ceiling Lip", transform, rib);
+        }
+
+        // black-and-yellow hazard stripes along the front of every walkable top (the concept's floor edge)
+        void HazardEdges(LevelDef def)
+        {
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+            float zf = -LevelBuilder.Depth / 2 - 0.004f;
+            foreach (var poly in def.polys)
+            {
+                var pts = new List<Vector2>();
+                foreach (var p in poly) pts.Add(new Vector2(p.x / 100f, -p.y / 100f));
+                float area = 0; for (int i = 0; i < pts.Count; i++) { var a0 = pts[i]; var b0 = pts[(i + 1) % pts.Count]; area += a0.x * b0.y - b0.x * a0.y; }
+                if (area < 0) pts.Reverse();
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    var a = pts[i]; var b = pts[(i + 1) % pts.Count]; var d = b - a; float len = d.magnitude;
+                    if (len < 0.1f || a.y < -Levels.FB / 100f + 0.05f) continue;
+                    var n = new Vector2(d.y, -d.x) / len;
+                    if (n.y < 0.9f) continue;   // flat tops only
+                    int k = v.Count;
+                    v.Add(new Vector3(a.x, a.y, zf)); v.Add(new Vector3(b.x, b.y, zf)); v.Add(new Vector3(b.x, b.y - 0.07f, zf)); v.Add(new Vector3(a.x, a.y - 0.07f, zf));
+                    uv.Add(new Vector2(a.x * 2.2f, 1)); uv.Add(new Vector2(b.x * 2.2f, 1)); uv.Add(new Vector2(b.x * 2.2f, 0)); uv.Add(new Vector2(a.x * 2.2f, 0));
+                    t.AddRange(new[] { k, k + 2, k + 1, k, k + 3, k + 2 });
+                }
+            }
+            if (v.Count == 0) return;
+            var mesh = new UnityEngine.Mesh { name = "Hazard Edges", indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("Hazard Edges"); go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var m = Lit("Hazard Edge", Color.white, 0, 0.1f, new Color(0.25f, 0.2f, 0.05f)); m.SetTexture("_BaseMap", SignPlates.HazardTexture()); m.SetFloat("_Cull", 0);
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
+        }
+
+        // an additive trapezoid of light falling from a fixture (top width w0, bottom width w1, height h, world units)
+        Material Cone(Vector3 top, float w0, float w1, float h)
+        {
+            var go = new GameObject("Light Cone"); go.transform.SetParent(transform, false); go.transform.localPosition = top;
+            var mesh = new UnityEngine.Mesh();
+            mesh.vertices = new[] { new Vector3(-w0 / 2, 0, 0), new Vector3(w0 / 2, 0, 0), new Vector3(w1 / 2, -h, 0), new Vector3(-w1 / 2, -h, 0) };
+            mesh.uv = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var m = LevelEffects.Additive(); m.SetTexture("_BaseMap", LevelLighting.BeamTexture());
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
+            return m;
+        }
+
+        void Halo(Vector3 at, float size, Color c)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(go.GetComponent<Collider>());
+            go.name = "Halo"; go.transform.SetParent(transform, false); go.transform.localPosition = at; go.transform.localScale = Vector3.one * size;
+            var m = LevelEffects.Additive(); m.SetTexture("_BaseMap", SoftDot()); m.SetColor("_BaseColor", c);
+            go.GetComponent<Renderer>().sharedMaterial = m;
+        }
+
+        static Texture2D softDot;
+        static Texture2D SoftDot()
+        {
+            if (softDot) return softDot;
+            const int n = 64;
+            softDot = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Halo" };
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2 - 1, w = (y + 0.5f) / n * 2 - 1;
+                    softDot.SetPixel(x, y, new Color(1, 1, 1, Mathf.Pow(Mathf.Clamp01(1 - Mathf.Sqrt(u * u + w * w)), 2)));
+                }
+            softDot.Apply();
+            return softDot;
+        }
+
+        // ---------------- the Watcher's monitors (Levels 1-4) ----------------
+        // Screens on the back wall, each showing the Watcher's eye; its pupil follows Rivet, and now and then the picture
+        // rolls or the eye blinks. Spaced along the level away from the signs and strip lights.
+        void Monitors(LevelDef def)
+        {
+            var frames = new Boxes();
+            var spots = new List<Vector2>();
+            if (def.vertical)
+                for (float y = 300; y > def.roof + 100; y -= 520) spots.Add(new Vector2(spots.Count % 2 == 0 ? 120 : 900, y));
+            else
+                for (float x = 700; x < def.xMax - 300; x += 1150) spots.Add(new Vector2(x, 150));
+            var screenTex = Scanlines();
+            foreach (var p0 in spots)
+            {
+                var p = p0;
+                // step aside from signs and strip lights
+                foreach (var sg in def.signs) if (Mathf.Abs(sg.x - p.x) < 260 && Mathf.Abs(sg.y - p.y) < 140) p.x += 320;
+                foreach (var st in def.strips) if (Mathf.Abs(st.x - p.x) < 120 && Mathf.Abs(st.y - p.y) < 120) p.x += 180;
+                if (p.x > def.xMax - 120) continue;
+                var c = RivetSpace.ToWorld(p.x, p.y, WallZ - 0.12f);
+                frames.Box(c, new Vector3(0.78f, 0.56f, 0.12f));
+                frames.Box(c + new Vector3(0, 0.32f, 0.05f), new Vector3(0.06f, 0.12f, 0.06f));   // its bracket
+                var screen = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(screen.GetComponent<Collider>());
+                screen.name = "Watcher Monitor"; screen.transform.SetParent(transform, false);
+                screen.transform.localPosition = c + new Vector3(0, 0, -0.065f); screen.transform.localScale = new Vector3(0.68f, 0.46f, 1);
+                var sm = Lit("Monitor Screen", Color.black, 0, 0.1f, new Color(0.25f, 0.03f, 0.14f)); sm.SetTexture("_EmissionMap", screenTex); sm.EnableKeyword("_EMISSION");
+                screen.GetComponent<Renderer>().sharedMaterial = sm;
+                var mon = new Monitor { screen = sm, centre = c + new Vector3(0, 0, -0.07f), seed = p.x * 0.013f, blink = 2 + (p.x % 7) * 0.3f };
+                var irisMat = Lit("Monitor Iris", Color.black, 0, 0.1f, Magenta * 1.6f);
+                mon.iris = Part(PrimitiveType.Cylinder, "Iris", mon.centre, new Vector3(0.26f, 0.004f, 0.26f), irisMat, new Vector3(90, 0, 0));
+                mon.pupilMat = Lit("Monitor Pupil", Color.black, 0, 0.1f, Color.Lerp(Magenta, Color.white, 0.4f) * 3f);
+                mon.pupil = Part(PrimitiveType.Cylinder, "Pupil", mon.centre + new Vector3(0, 0, -0.005f), new Vector3(0.09f, 0.004f, 0.09f), mon.pupilMat, new Vector3(90, 0, 0));
+                mon.glow = new GameObject("Monitor Glow").AddComponent<Light>();
+                mon.glow.transform.SetParent(transform, false); mon.glow.transform.localPosition = c + new Vector3(0, 0, -0.8f);
+                mon.glow.type = LightType.Point; mon.glow.color = Magenta; mon.glow.range = 1.8f; mon.glow.intensity = 0.8f;
+                monitors.Add(mon);
+            }
+            frames.Build("Monitor Frames", transform, graphite);
+        }
+
+        Transform Part(PrimitiveType type, string name, Vector3 pos, Vector3 scale, Material m, Vector3 euler)
+        {
+            var go = GameObject.CreatePrimitive(type); Destroy(go.GetComponent<Collider>());
+            go.name = name; go.transform.SetParent(transform, false);
+            go.transform.localPosition = pos; go.transform.localScale = scale; go.transform.localEulerAngles = euler;
+            go.GetComponent<Renderer>().sharedMaterial = m;
+            return go.transform;
+        }
+
+        void UpdateMonitors(RivetSim s, float t)
+        {
+            var me = RivetSpace.ToWorld(s.x, s.y, 0);
+            foreach (var m in monitors)
+            {
+                var d = me - m.centre; d.z = 0;
+                // the gaze: the iris slides toward Rivet within the screen, the pupil a little further
+                var look = Vector3.ClampMagnitude(d * 0.04f, 0.09f);
+                m.iris.localPosition = Vector3.Lerp(m.iris.localPosition, m.centre + look, 1 - Mathf.Exp(-Time.deltaTime * 6));
+                m.pupil.localPosition = m.iris.localPosition + look * 0.35f + new Vector3(0, 0, -0.005f);
+                // a blink every few seconds, and the odd rolling interference
+                m.blink -= Time.deltaTime;
+                if (m.blink < -0.12f) m.blink = 3 + Mathf.PerlinNoise(m.seed, t * 0.1f) * 4;
+                float lid = m.blink < 0 ? 0.15f : 1;
+                m.iris.localScale = new Vector3(0.26f, 0.004f, 0.26f * lid);
+                m.pupil.localScale = new Vector3(0.09f, 0.004f, 0.09f * lid);
+                bool fuzz = Mathf.PerlinNoise(t * 0.7f, m.seed) > 0.82f;
+                m.screen.SetColor("_EmissionColor", new Color(0.25f, 0.03f, 0.14f) * (fuzz ? 1.8f + Mathf.Sin(t * 60) : 1));
+                m.screen.SetTextureOffset("_EmissionMap", new Vector2(0, t * (fuzz ? 2.5f : 0.15f)));
+                m.glow.intensity = 0.8f * (fuzz ? 0.5f : 1);
+            }
+        }
+
+        // faint horizontal scanlines for the monitor screens
+        static Texture2D scan;
+        static Texture2D Scanlines()
+        {
+            if (scan) return scan;
+            scan = new Texture2D(4, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, name = "Scanlines" };
+            for (int y = 0; y < 64; y++) for (int x = 0; x < 4; x++) { float v = y % 4 < 2 ? 1 : 0.55f; scan.SetPixel(x, y, new Color(v, v, v, 1)); }
+            scan.Apply();
+            return scan;
         }
 
         // ---------------- trenches, the cradle, hatches, the pad ----------------

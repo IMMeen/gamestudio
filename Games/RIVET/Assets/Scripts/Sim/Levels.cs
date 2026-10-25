@@ -523,7 +523,7 @@ namespace Rivet.Sim
             {
                 new(150, 290, "PILED ON? F: STATIC BURST", false, "PILED ON? Y: STATIC BURST"),
                 new(1650, 300, "LAND ON ONE TO FLATTEN IT"),
-                new(3050, 100, "TREMORS! WATCH ABOVE"),
+                new(3050, 170, "TREMORS! WATCH ABOVE"),
             },
             cells = Pts(300,410, 745,280, 930,330, 1380,340, 1700,410, 1990,370, 2350,410, 2560,410, 2720,300, 2940,162,
                         3600,410, 3850,410, 4240,322, 4560,410, 4700,410, 5215,228, 5700,140, 6100,140, 6650,410, 6750,410),
@@ -614,7 +614,8 @@ namespace Rivet.Sim
                         4300,410, 4600,410, 4815,300, 5195,33, 5650,-2, 5950,50, 6250,95, 6600,410, 6900,410, 7150,410),
             checkpoints = Pts(60,460, 1760,460, 3860,460, 6460,460),
             exit = new Vector2(7300, Street),
-            fires = Pts(2545,378, 3400,500, 4500,460, 5045,133, 7000,460),
+            // the Burning Blocks: fires all along, at least one always in frame (art pass v1, item 9)
+            fires = Pts(500,460, 1150,460, 1900,460, 2545,378, 3400,500, 3950,460, 4500,460, 5045,133, 5800,460, 6550,460, 7000,460, 7350,460),
         };
     }
 }

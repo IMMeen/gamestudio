@@ -85,8 +85,9 @@ namespace Rivet.Game
             }
         }
 
-        // Boss k's red hexagons, centred over screenPos; hidden when show is false.
-        public void SetBoss(int k, Vector3 screenPos, int hp, int max, bool show)
+        // Boss k's red hexagons, centred over screenPos; hidden when show is false. hp can be fractional (The Watcher's
+        // damaged tentacles show as half hexagons).
+        public void SetBoss(int k, Vector3 screenPos, float hp, int max, bool show)
         {
             while (bosses.Count <= k)
             {
@@ -114,11 +115,11 @@ namespace Rivet.Game
                 var hx = list[i];
                 hx.root.gameObject.SetActive(i < max);
                 hx.root.anchoredPosition = new Vector2(i * (BossW + BossGap), 0);
-                bool full = i < hp;
-                if (hx.shown > 0.5f && !full) hx.flash = 1;   // just knocked off
-                hx.shown = full ? 1 : 0;
+                float f = Mathf.Clamp01(hp - i);
+                if (f < hx.shown - 0.01f) hx.flash = 1;   // just knocked off (or half off)
+                hx.shown = f;
                 hx.flash = Mathf.Max(0, hx.flash - Time.deltaTime * 2);
-                hx.fill.fillAmount = full ? 1 : 0;
+                hx.fill.fillAmount = f;
                 hx.slot.color = Color.Lerp(BossSlot, Color.white, hx.flash * 0.7f);
                 hx.root.localScale = Vector3.one * (1 + 0.4f * hx.flash);
             }

@@ -326,7 +326,7 @@ namespace Rivet.Game
             bool city = def.backdrop == "city", vault = def.backdrop == "vault";
             // the city streets: darker, sootier concrete and no safety paint; Deep Storage: machined graphite plate, and
             // its crates are steel blast barriers
-            LevelBuilder.Build(def, levelRoot.transform, city ? StreetMat() : vault ? VaultMat() : concreteMat, rubbleMat, vault ? BarrierMat() : crateMat, city ? null : paintMat, buildCrates: vault || !kit.Has("Crate"));
+            LevelBuilder.Build(def, levelRoot.transform, city ? StreetMat() : vault ? VaultMat() : concreteMat, rubbleMat, vault ? BarrierMat() : crateMat, city || vault ? null : paintMat, buildCrates: vault || !kit.Has("Crate"));   // the vault has hazard edges (DeepStorageVisuals)
             // each built-in level has its own light signature (LevelLook); custom levels and challenges use the plain recipe
             look = LevelLook.For(mode == Mode.Story && !IsChallenge && state != State.Editor ? levelIndex : -1);
             BuildProps(def);
@@ -408,7 +408,7 @@ namespace Rivet.Game
                 // The Watcher's six red hexagons, one per tentacle, over the arena once the fight starts
                 var wt = sim.watcher;
                 var over = cam.WorldToScreenPoint(RivetSpace.ToWorld(Mathf.Clamp(sim.x, wt.def.x0 + 200, wt.def.x1 - 200), 60, 0));
-                h.SetBoss(bosses++, over, wt.hp, RivetSim.WATCHER_HP, wt.state == RivetSim.WatcherState.Fight || wt.state == RivetSim.WatcherState.Dying);
+                h.SetBoss(bosses++, over, wt.Health, RivetSim.WATCHER_HP, wt.state == RivetSim.WatcherState.Fight || wt.state == RivetSim.WatcherState.Dying);
             }
             h.HideBossesFrom(bosses);
         }
@@ -525,7 +525,7 @@ namespace Rivet.Game
             coreMat = Mat(EyeBlue, 0, 0.9f, EyeBlue);
             catwalkMat = Mat(new Color(0.4f, 0.42f, 0.45f), 0.8f, 0.4f);
             rustMat = Mat(new Color(0.45f, 0.2f, 0.1f), 0.5f, 0.2f);
-            acidMat = Mat(new Color(0.12f, 0.36f, 0.08f), 0, 0.95f, new Color(0.3f, 1f, 0.15f) * 0.32f); // dimmed so chains and lifts read against it
+            acidMat = Mat(new Color(0.04f, 0.12f, 0.03f), 0, 0.95f, new Color(0.3f, 1f, 0.15f) * 0.45f); // dimmed so chains and lifts read against it
             beaconMat = Mat(new Color(1f, 0.7f, 0.2f), 0, 0.6f, new Color(1f, 0.6f, 0.1f) * 4f);
             beaconRedMat = Mat(new Color(1f, 0.2f, 0.15f), 0, 0.6f, new Color(1f, 0.15f, 0.1f) * 4f);
             barrelMat = Mat(new Color(0.25f, 0.35f, 0.15f), 0.3f, 0.3f);
@@ -631,7 +631,8 @@ namespace Rivet.Game
                     glass = new Material(amberOffMat);
                     Prim(PrimitiveType.Sphere, "Lantern", props, RivetSpace.ToWorld(c.x, c.y - 64, 0.3f), Vector3.one * 0.12f, glass);
                 }
-                var l = PointLight("Lantern Light", props, RivetSpace.ToWorld(c.x, c.y - 60, -1.2f), new Color(1f, 0.7f, 0.4f), 3.6f, 0);
+                // off to the side and further out, so Rivet respawning under it doesn't blow out to white (art pass v1, item 1)
+                var l = PointLight("Lantern Light", props, RivetSpace.ToWorld(c.x - 40, c.y - 90, -1.6f), new Color(1f, 0.7f, 0.4f), 3.6f, 0);
                 checkpointObjs.Add((glass, l));
             }
 
@@ -672,7 +673,9 @@ namespace Rivet.Game
             foreach (var a in def.toxic)
             {
                 float x0 = a.x, x1 = a.y, surf = a.z;
-                Prim(PrimitiveType.Cube, "Acid", props, RivetSpace.ToWorld((x0 + x1) / 2, (surf + 700) / 2), new Vector3((x1 - x0) / 100f, (700 - surf) / 100f, LevelBuilder.Depth), def.backdrop == "city" ? WasteMat() : acidMat);
+                var acid = Prim(PrimitiveType.Cube, "Acid", props, RivetSpace.ToWorld((x0 + x1) / 2, (surf + 700) / 2), new Vector3((x1 - x0) / 100f, (700 - surf) / 100f, LevelBuilder.Depth), def.backdrop == "city" ? WasteMat() : acidMat).GetComponent<Renderer>();
+                acid.receiveShadows = false; acid.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                acid.renderingLayerMask = LevelLighting.AcidLayer;
             }
 
             BuildChains(def, props);
@@ -1206,9 +1209,10 @@ namespace Rivet.Game
                     case SimEvent.DebrisCrash: shake = Mathf.Max(shake, 4); break;
                     case SimEvent.HatchBreak: shake = Mathf.Max(shake, 6); break;
                     case SimEvent.LashStrike: shake = Mathf.Max(shake, 5); break;
+                    case SimEvent.TentacleHit: shake = Mathf.Max(shake, 4); break;
                     case SimEvent.TentacleSnap: shake = Mathf.Max(shake, 6); break;
                     case SimEvent.WatcherCrash: shake = Mathf.Max(shake, 12); break;
-                    case SimEvent.WatcherWakes: shake = Mathf.Max(shake, 3); ui.Banner("THE WATCHER", "Slam its glowing joints", 3f, new Color(1f, 0.35f, 0.7f)); break;
+                    case SimEvent.WatcherWakes: shake = Mathf.Max(shake, 3); ui.Banner("THE WATCHER", "Slam its tentacles: twice each", 3f, new Color(1f, 0.35f, 0.7f)); break;
                     case SimEvent.TeleporterOn: ui.Banner("THE TELEPORTER IS LIVE", "", 3f); break;
                     case SimEvent.TurretFire:
                         if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);
@@ -1313,6 +1317,7 @@ namespace Rivet.Game
                 case SimEvent.LashStrike: audioFx.Play("lashStrike"); audioFx.Rumble(0.8f, 0.4f, 220); break;
                 case SimEvent.EyeBlastCharge: audioFx.Play("eyeCharge", 0.8f); break;
                 case SimEvent.EyeBlastFire: audioFx.Play("eyeFire", 0.7f); break;
+                case SimEvent.TentacleHit: audioFx.Play("tentacleHit"); audioFx.Rumble(0.7f, 0.5f, 200); break;
                 case SimEvent.TentacleSnap: audioFx.Play("tentacleSnap"); audioFx.Rumble(0.9f, 0.6f, 300); break;
                 case SimEvent.WatcherDestroyed: audioFx.Play("watcherOverload"); break;
                 case SimEvent.WatcherCrash: audioFx.Play("watcherCrash"); audioFx.Rumble(1f, 0.4f, 900); break;
@@ -1403,9 +1408,9 @@ namespace Rivet.Game
                 var glass = checkpointObjs[i].glass;
                 // the lantern ramps up over about 0.3 s when it catches, rather than snapping on
                 var lantern = checkpointObjs[i].light;
-                lantern.intensity = Mathf.MoveTowards(lantern.intensity, on ? 3f : 0f, Time.deltaTime * 10f);
-                float lit = lantern.intensity / 3f;
-                if (glass) { glass.EnableKeyword("_EMISSION"); glass.SetColor("_EmissionColor", Color.Lerp(new Color(0.1f, 0.06f, 0.02f), new Color(1f, 0.6f, 0.25f) * 4f, lit)); }
+                lantern.intensity = Mathf.MoveTowards(lantern.intensity, on ? 1.8f : 0f, Time.deltaTime * 6f);
+                float lit = lantern.intensity / 1.8f;
+                if (glass) { glass.EnableKeyword("_EMISSION"); glass.SetColor("_EmissionColor", Color.Lerp(new Color(0.1f, 0.06f, 0.02f), new Color(1f, 0.5f, 0.15f) * 2.2f, lit)); }
             }
             foreach (var (pivot, ch) in chainObjs)
                 pivot.localRotation = Quaternion.Euler(0, 0, ch.theta * Mathf.Rad2Deg);

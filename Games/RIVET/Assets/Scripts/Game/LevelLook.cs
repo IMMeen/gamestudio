@@ -16,6 +16,7 @@ namespace Rivet.Game
         public Color filter = Color.white;
         public bool dockDoor;           // L1: a big warm loading-dock door light from the right edge
         public bool vatUplight;         // L5: green up-light from the vats onto the back wall
+        public bool stasisGlow;         // Deep Storage L1: a faint blue glow left in the dead stasis cradle
         public float skyFromAbove;      // L9-11: light from the top of the shaft, 0 = none
 
         // index: the built-in level (0-18); anything else (custom levels, challenges) gets the plain recipe
@@ -23,11 +24,12 @@ namespace Rivet.Game
         {
             // Act One, Deep Storage: darker and colder than the warehouse; the strip lights and emergency lamps are the
             // light (DeepStorageVisuals), with no skylights and no warm lamps
-            0 => new LevelLook { temperature = -14, saturation = -18, exposure = 0.25f, lampScale = 0 },          // Stasis Vault
-            1 => new LevelLook { temperature = -18, saturation = -20, exposure = 0.3f, lampScale = 0 },           // Security Corridor
-            2 => new LevelLook { temperature = -12, saturation = -16, exposure = 0.3f, lampScale = 0 },           // Sentry Halls
-            3 => new LevelLook { temperature = -16, saturation = -18, exposure = 0.35f, lampScale = 0 },          // Drone Shaft
-            4 => new LevelLook { temperature = -6, tint = 10, saturation = -10, exposure = 0.3f, lampScale = 0 }, // Watcher's Well: magenta
+            // (brighter since v0.8.1, Matt: the dark is kept for The Watcher's Well)
+            0 => new LevelLook { temperature = -14, saturation = -14, exposure = 0.6f, lampScale = 0, stasisGlow = true },  // Stasis Vault: the dead cradle's last blue
+            1 => new LevelLook { temperature = -18, saturation = -16, exposure = 0.6f, lampScale = 0 },           // Security Corridor
+            2 => new LevelLook { temperature = -10, saturation = -12, exposure = 0.6f, lampScale = 0 },           // Sentry Halls
+            3 => new LevelLook { temperature = -16, saturation = -14, exposure = 0.65f, lampScale = 0 },          // Drone Shaft
+            4 => new LevelLook { temperature = -6, tint = 10, saturation = -10, exposure = 0.05f, lampScale = 0 }, // Watcher's Well: dark, magenta
             // Act Two, the warehouse
             5 => new LevelLook { dockDoor = true, temperature = 6 },                                         // Loading Floor
             6 => new LevelLook { acidScale = 1.4f, lampScale = 0.8f, tint = -6 },                           // Spillway: the acid pits light the floor
@@ -41,9 +43,10 @@ namespace Rivet.Game
             14 => new LevelLook { skyFromAbove = 0.8f, exposure = 1.0f },                                      // Rusted Stack
             15 => new LevelLook { skyFromAbove = 1.2f, exposure = 1.15f, temperature = 8 },                   // Chain Tower: near-daylight at the top
             // Act Three, The Devastation: smoky dusk, warmer and darker as the fires get closer
-            16 => new LevelLook { temperature = 14, saturation = -18, exposure = 1.5f, filter = new Color(1f, 0.93f, 0.86f) },  // Fallen Overpass
-            17 => new LevelLook { temperature = 18, saturation = -14, exposure = 1.5f, filter = new Color(1f, 0.9f, 0.82f) }, // Broken Streets
-            18 => new LevelLook { temperature = 24, saturation = -8, exposure = 1.5f, filter = new Color(1f, 0.86f, 0.76f) },   // Burning Blocks
+            // (art pass v1, item 8: less exposure and a less warm filter, so Rivet, the Scampers and orbs stand out of the brown)
+            16 => new LevelLook { temperature = 10, saturation = -14, exposure = 1.1f, filter = new Color(1f, 0.96f, 0.92f) },  // Fallen Overpass
+            17 => new LevelLook { temperature = 14, saturation = -10, exposure = 1.1f, filter = new Color(1f, 0.94f, 0.9f) },  // Broken Streets
+            18 => new LevelLook { temperature = 20, saturation = -6, exposure = 1.15f, filter = new Color(1f, 0.92f, 0.86f) },  // Burning Blocks
             _ => new LevelLook(),
         };
 
@@ -75,6 +78,10 @@ namespace Rivet.Game
                 var l = MakeLight("Dock Door Light", parent, RivetSpace.ToWorld(def.xMax + 260, 300, -1.6f), LightType.Spot, new Color(1f, 0.74f, 0.45f), 42, 16);
                 l.transform.localRotation = Quaternion.LookRotation(new Vector3(-1f, -0.35f, 0.25f));
                 l.spotAngle = 75; l.innerSpotAngle = 30;
+            }
+            if (stasisGlow)
+            {
+                var l = MakeLight("Stasis Glow", parent, RivetSpace.ToWorld(210, 300, -1.2f), LightType.Point, new Color(0.45f, 0.7f, 1f), 3.5f, 4.5f);
             }
             if (vatUplight)
                 foreach (var a in def.toxic)

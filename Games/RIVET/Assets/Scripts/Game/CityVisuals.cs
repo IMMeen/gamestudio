@@ -368,7 +368,7 @@ namespace Rivet.Game
         // Dusk over the ruins: a warm smoky ambient and a dim low sun through the smoke, so the street reads without lamps.
         void Light(LevelDef def)
         {
-            LevelLighting.SetAmbient(new Color(0.34f, 0.27f, 0.23f));
+            LevelLighting.SetAmbient(new Color(0.22f, 0.19f, 0.18f));   // less brown fill (art pass v1, item 8)
             var sun = new GameObject("Smoky Sun").AddComponent<Light>();
             sun.transform.SetParent(transform, false);
             sun.type = LightType.Directional; sun.color = new Color(1f, 0.66f, 0.45f); sun.intensity = 1.7f;

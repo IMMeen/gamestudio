@@ -7,8 +7,8 @@ namespace Rivet.Game
 {
     // The Watcher's sentries as the sentries concept sheet v0.1 draws them (Docs/DeepStorage_Sentries_Concept_v0.1.png),
     // built from primitives: ceramic white over graphite, dusty, each looking through a magenta lens. The Roller: a
-    // squat dome on a tracked chassis with two fat wheels and twin emitters; its charge shows a dashed sight line and a
-    // flaring lens, its beam a magenta bar to the first wall. The Sparker: a ceramic ball with one lens, two ion pods and
+    // squat black metal dome (Matt) on a tracked chassis with two fat wheels and twin emitters; its charge flares the
+    // lens and the emitters, then it spits a short magenta bolt that flies until it hits something. The Sparker: a ceramic ball with one lens, two ion pods and
     // a capacitor belly that glows white-blue as it arms; while it locks on, a magenta ring marks the floor where it
     // will dive; its EMP is a white-blue sphere. Wall docks are housings on the walls with a magenta light.
     public class SentryVisuals : MonoBehaviour
@@ -17,12 +17,12 @@ namespace Rivet.Game
 
         Func<RivetSim> sim;
         LevelEffects fx;
-        static Material ceramic, graphite, slate, tyre, chevron, chevronDark, beamMat, sightMat, ringMat, burstMat, thruster;
+        static Material blackDome, ceramic, graphite, slate, tyre, chevron, chevronDark, beamMat, sightMat, ringMat, burstMat, thruster;
 
         class RollerView
         {
             public RivetSim.Roller r; public Transform root, dome, wheelF, wheelB; public Material lens; public Light lensLight;
-            public Transform beam, sight; public Light beamLight; public bool wrecked; public float spin;
+            public Light beamLight; public bool wrecked; public float spin;
         }
         class SparkerView
         {
@@ -65,6 +65,7 @@ namespace Rivet.Game
         {
             if (ceramic) return;
             ceramic = Lit("Sentry Ceramic", new Color(0.72f, 0.73f, 0.75f), 0.05f, 0.1f);
+            blackDome = Lit("Roller Dome", new Color(0.035f, 0.035f, 0.04f), 0.85f, 0.6f);   // black metal: more menacing (Matt); glossy so it catches the lights
             graphite = Lit("Sentry Graphite", new Color(0.24f, 0.26f, 0.29f), 0.3f, 0.1f);
             slate = Lit("Sentry Slate", new Color(0.16f, 0.16f, 0.2f), 0.3f, 0.1f);
             tyre = Lit("Sentry Tyre", new Color(0.07f, 0.08f, 0.09f), 0, 0.08f);
@@ -105,7 +106,7 @@ namespace Rivet.Game
             Part(PrimitiveType.Cube, "Deck", body, new Vector3(0, 0.3f, 0), new Vector3(0.58f, 0.08f, 0.44f), slate);
             // the dome, its lens and the twin emitters
             v.dome = new GameObject("Dome").transform; v.dome.SetParent(body, false); v.dome.localPosition = new Vector3(-0.02f, 0.33f, 0);
-            Part(PrimitiveType.Sphere, "Shell", v.dome, new Vector3(0, 0.02f, 0), new Vector3(0.5f, 0.42f, 0.44f), ceramic);
+            Part(PrimitiveType.Sphere, "Shell", v.dome, new Vector3(0, 0.02f, 0), new Vector3(0.5f, 0.42f, 0.44f), blackDome);
             v.lens = Lit("Roller Lens", Color.black, 0, 0.1f, Magenta * 2f);
             Part(PrimitiveType.Cylinder, "Lens Housing", v.dome, new Vector3(0.18f, 0.08f, -0.13f), new Vector3(0.13f, 0.03f, 0.13f), slate, new Vector3(90, 0, 0));
             Part(PrimitiveType.Sphere, "Lens", v.dome, new Vector3(0.18f, 0.08f, -0.16f), new Vector3(0.085f, 0.085f, 0.05f), v.lens);
@@ -119,12 +120,12 @@ namespace Rivet.Game
             v.lensLight = new GameObject("Lens Light").AddComponent<Light>();
             v.lensLight.transform.SetParent(v.dome, false); v.lensLight.transform.localPosition = new Vector3(0.25f, 0.1f, -1.0f);
             v.lensLight.type = LightType.Point; v.lensLight.color = Magenta; v.lensLight.range = 1.4f; v.lensLight.intensity = 0.6f;
+            // a cold rim from above and behind, so the black dome's outline reads against the dark wall
+            var rim = new GameObject("Rim Light").AddComponent<Light>();
+            rim.transform.SetParent(v.root, false); rim.transform.localPosition = new Vector3(-0.3f, 1.0f, 0.9f);
+            rim.type = LightType.Point; rim.color = new Color(0.7f, 0.82f, 1f); rim.range = 1.6f; rim.intensity = 1.6f;
 
-            // the sight line and the beam live outside the mirrored root so they can run from the muzzle to the wall
-            v.sight = Part(PrimitiveType.Quad, "Sight Line", transform, Vector3.zero, Vector3.one, sightMat).transform;
-            v.beam = Part(PrimitiveType.Quad, "Beam", transform, Vector3.zero, Vector3.one, beamMat).transform;
-            v.sight.gameObject.SetActive(false); v.beam.gameObject.SetActive(false);
-            v.beamLight = new GameObject("Beam Light").AddComponent<Light>();
+            v.beamLight = new GameObject("Muzzle Light").AddComponent<Light>();
             v.beamLight.transform.SetParent(transform, false);
             v.beamLight.type = LightType.Point; v.beamLight.color = Magenta; v.beamLight.range = 3.5f; v.beamLight.intensity = 0;
             return v;
@@ -150,7 +151,7 @@ namespace Rivet.Game
                 v.wrecked = false; v.dome.localRotation = Quaternion.identity; v.dome.localScale = Vector3.one; v.dome.localPosition = new Vector3(-0.02f, 0.33f, 0);
                 v.lensLight.enabled = true;
             }
-            if (dead) { v.beam.gameObject.SetActive(false); v.sight.gameObject.SetActive(false); v.beamLight.intensity = 0; return; }
+            if (dead) { v.beamLight.intensity = 0; return; }
 
             bool moving = r.state is RivetSim.RollerState.Patrol or RivetSim.RollerState.Pursue;
             v.spin += (moving ? (r.state == RivetSim.RollerState.Pursue ? RivetSim.ROLLER_CHASE : RivetSim.ROLLER_PATROL) : 0) * dt / 16f * Mathf.Rad2Deg;
@@ -170,35 +171,39 @@ namespace Rivet.Game
             v.lens.SetColor("_EmissionColor", Magenta * glow);
             v.lensLight.intensity = 0.25f * glow;
 
-            float y = r.BeamY;
+            // the charge: the emitters glow up at the muzzle (the bolt itself is drawn in UpdateBolts)
             bool charging = r.state == RivetSim.RollerState.Charge, firing = r.state == RivetSim.RollerState.Fire;
-            v.sight.gameObject.SetActive(charging);
-            v.beam.gameObject.SetActive(firing);
-            if (charging || firing)
+            float k = charging ? r.t / RivetSim.ROLLER_CHARGE : firing ? 1 : 0;
+            v.beamLight.transform.localPosition = RivetSpace.ToWorld(r.Muzzle, r.BeamY, -1.0f);
+            v.beamLight.range = 1.8f;
+            v.beamLight.intensity = firing ? 7 : 2.5f * k * k;
+        }
+
+        // ---------------- Roller bolts ----------------
+        // a short, hot magenta bolt with a glow; a puff of sparks where it stops
+        readonly List<(Transform t, Light l)> boltViews = new();
+        void UpdateBolts(RivetSim s)
+        {
+            while (boltViews.Count < s.rollerBolts.Count)
             {
-                float x0 = r.Muzzle, x1 = r.beamEnd, len = Mathf.Abs(x1 - x0) / 100f;
-                var mid = RivetSpace.ToWorld((x0 + x1) / 2, y, -0.12f);
-                if (charging)
-                {
-                    v.sight.localPosition = mid; v.sight.localScale = new Vector3(len, 0.02f, 1);
-                    sightMat.SetColor("_BaseColor", new Color(Magenta.r, Magenta.g, Magenta.b, 0.35f + 0.3f * (r.t / RivetSim.ROLLER_CHARGE)));
-                    sightMat.SetTextureScale("_BaseMap", new Vector2(len * 5, 1));
-                    sightMat.SetTextureOffset("_BaseMap", new Vector2(-Time.time * 3 * r.dir, 0));
-                }
-                else
-                {
-                    float w = 0.09f + 0.02f * Mathf.Sin(Time.time * 70);
-                    v.beam.localPosition = mid; v.beam.localScale = new Vector3(len, w, 1);
-                    v.beam.localRotation = Quaternion.Euler(0, 0, 90);
-                    v.beam.localScale = new Vector3(w, len, 1);
-                    beamMat.SetColor("_BaseColor", new Color(1f, 0.35f, 0.75f, 0.95f));
-                }
-                v.beamLight.transform.localPosition = RivetSpace.ToWorld((x0 + x1) / 2, y, -1.0f);
-                v.beamLight.range = Mathf.Max(2, len * 0.7f);
-                v.beamLight.intensity = firing ? 6 : 0.8f * (r.t / RivetSim.ROLLER_CHARGE);
-                if (firing && fx && Time.frameCount % 3 == 0) fx.Sparks(RivetSpace.ToWorld(x1, y, -0.2f), 2, new Color(1f, 0.5f, 0.85f));
+                var q = Part(PrimitiveType.Quad, "Roller Bolt", transform, Vector3.zero, Vector3.one, beamMat).transform;
+                q.localRotation = Quaternion.Euler(0, 0, 90);
+                var l = new GameObject("Bolt Light").AddComponent<Light>();
+                l.transform.SetParent(q, false); l.transform.localPosition = new Vector3(0, 0, -1.0f);
+                l.type = LightType.Point; l.color = Magenta; l.range = 1.6f; l.intensity = 4;
+                boltViews.Add((q, l));
             }
-            else v.beamLight.intensity = 0;
+            for (int i = 0; i < boltViews.Count; i++)
+            {
+                bool on = i < s.rollerBolts.Count;
+                if (boltViews[i].t.gameObject.activeSelf != on) boltViews[i].t.gameObject.SetActive(on);
+                if (!on) continue;
+                var b = s.rollerBolts[i];
+                boltViews[i].t.localPosition = RivetSpace.ToWorld(b.x, b.y, -0.12f);
+                boltViews[i].t.localScale = new Vector3(0.16f + 0.03f * Mathf.Sin(Time.time * 60 + i), RivetSim.BOLT_HALF * 2 / 100f * 1.4f, 1);
+            }
+            beamMat.SetColor("_BaseColor", new Color(1f, 0.4f, 0.8f, 1f));
+            if (fx) foreach (var h in s.boltHits) { var at = RivetSpace.ToWorld(h, -0.25f); fx.Sparks(at, 10, new Color(1f, 0.45f, 0.85f)); fx.Sparks(at, 4, Color.white); }
         }
 
         // ---------------- Sparker ----------------
@@ -288,6 +293,7 @@ namespace Rivet.Game
             if (s == null) return;
             float dt = Time.deltaTime;
             foreach (var v in rollers) UpdateRoller(v, dt);
+            UpdateBolts(s);
             // Sparkers come and go (docks, the Watcher's vents): views follow the sim's list
             foreach (var sp in s.sparkers)
             {

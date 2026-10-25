@@ -179,7 +179,7 @@ namespace Rivet.Sim
                         110,-1280, 400,-1450, 600,-1450, 1000,-1450, 820,-1290, 1000,400, 20,-150),
             checkpoints = Pts(60,460, 230,-390, 700,-560, 450,-1070),
             exit = new Vector2(980, -1250),
-            strips = Strips(500,390,0, 300,-100,1, 800,-480,0, 400,-860,2, 600,-1300,1, 500,-1700,0),
+            strips = Strips(240,380,0, 300,-100,1, 800,-480,0, 400,-860,2, 600,-1300,1, 500,-1700,0),
             emergency = new List<Vector2> { new(1040, 200), new(-10, -300), new(1040, -820), new(-10, -1150), new(1040, -1500) },
         };
 
@@ -205,14 +205,14 @@ namespace Rivet.Sim
             watcher = new WatcherDef { x0 = 940, x1 = 2560, y = 460, cx = 1760, doorX = 980 },
             signs = new List<Sign>
             {
-                new(300, 330, "IT HAS SEEN YOU"),
-                new(560, 330, "SLAM THE GLOWING JOINTS"),
+                new(110, 330, "IT HAS SEEN YOU"),
+                new(560, 330, "SLAM ITS TENTACLES"),
             },
             cells = Pts(250,420, 450,420, 650,420),
             checkpoints = Pts(60,460, 800,460),
             exit = new Vector2(2600, 460),
             strips = Strips(200,240,1, 600,240,0, 1200,40,2, 2300,40,1),
-            emergency = new List<Vector2> { new(400, 210), new(980, 200), new(2560, 200) },
+            emergency = new List<Vector2> { new(400, 210), new(1010, 300), new(2560, 200) },
         };
     }
 }

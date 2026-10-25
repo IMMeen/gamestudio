@@ -277,7 +277,7 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Roller_SensesRivet_Pursues_AndFiresABeamThatCostsAHexagon()
+        public void Roller_SensesRivet_Pursues_AndFiresABoltThatCostsAHexagon()
         {
             var sim = RollerYard(out var r, 820);
             bool charged = false, fired = false;
@@ -288,30 +288,33 @@ namespace Rivet.Tests
                 fired |= r.state == RivetSim.RollerState.Fire;
             }
             Assert.IsTrue(charged && fired);
-            Assert.AreEqual(1, sim.hurts, "the beam hits him standing still");
+            Assert.AreEqual(1, sim.hurts, "the bolt hits him standing still");
             Assert.That(Mathf.Abs(r.x - sim.x), Is.InRange(RivetSim.ROLLER_NEAR - 20, RivetSim.ROLLER_FAR + 20), "keeps its distance to shoot");
         }
 
         [Test]
-        public void Roller_Beam_IsClearedByAJump_AndBlockedByABarrier()
+        public void Roller_Bolt_IsJumped_AndStoppedByABarrier()
         {
-            // a jump at the end of the charge clears the beam
+            // a short bolt: jump it as it comes
             var sim = RollerYard(out var r, 820);
-            for (int k = 0; k < 6 / Dt && r.state != RivetSim.RollerState.Fire; k++)
+            bool fired = false;
+            for (int k = 0; k < 6 / Dt; k++)
             {
-                if (r.state == RivetSim.RollerState.Charge && r.t > RivetSim.ROLLER_CHARGE - 0.18f && sim.grounded) sim.PressJump();
+                foreach (var b in sim.rollerBolts) { fired = true; if (sim.grounded && Mathf.Abs(b.x - sim.x) < 120) sim.PressJump(); }
                 sim.Step(Dt, new SimInput { jumpHeld = true });
+                if (fired && sim.rollerBolts.Count == 0 && sim.grounded) break;
             }
-            for (int k = 0; k < 0.4f / Dt; k++) sim.Step(Dt, new SimInput { jumpHeld = true });
-            Assert.AreEqual(0, sim.hurts, "jumped the beam");
+            Assert.IsTrue(fired);
+            Assert.AreEqual(0, sim.hurts, "jumped the bolt");
 
-            // behind a barrier crate he's safe
+            // behind a barrier crate he's safe: the bolts stop on it
             var cover = RollerYard(out var r2, 760);
             cover.level.crates.Add(new Rect(800, 380, 50, 80));
-            var fresh = new RivetSim(cover.level, 0) { canJump = true }; r2 = fresh.rollers[0];
-            for (int k = 0; k < 8 / Dt; k++) fresh.Step(Dt, new SimInput());
-            Assert.AreEqual(0, fresh.hurts, "the barrier stops the beam");
-            Assert.Less(r2.beamEnd, 851f);
+            var fresh = new RivetSim(cover.level, 0) { canJump = true };
+            bool stopped = false;
+            for (int k = 0; k < 8 / Dt; k++) { fresh.Step(Dt, new SimInput()); foreach (var h in fresh.boltHits) stopped |= Mathf.Abs(h.x - 850) < 30; }
+            Assert.AreEqual(0, fresh.hurts, "the barrier stops the bolts");
+            Assert.IsTrue(stopped, "a bolt ended on the barrier's face");
         }
 
         [Test]
@@ -352,21 +355,18 @@ namespace Rivet.Tests
         [Test]
         public void Level3_TheSecondRoller_CanBeLuredIntoTheField()
         {
-            var sim = Levels.NewSim(2);
-            var r = sim.rollers[1];
-            var z = sim.level.zappers[0];
-            Place(sim, 2150, 460);          // where it can see him from the end of its patrol
-            sim.hurtT = 999;                // only the lure matters here
-            bool seen = false;
-            for (int k = 0; k < 20 / Dt && r.state != RivetSim.RollerState.Destroyed; k++)
+            // Matt (v0.8.0): luring didn't work. Now a live field between them blocks its shot, so it drives forward to get
+            // past and shorts out: Rivet only has to wait on the far side of the field
+            foreach (float off in new[] { 70f, 160f, 220f })   // anywhere it can see him from (within 420 px of its patrol)
             {
-                seen |= r.Alert;
-                // once it has seen him, back off past the field: to keep him in range it rolls into the field
-                int move = !seen ? 0 : sim.x > z.x - 380 ? -1 : sim.vx < -20 ? 1 : 0;   // stopping short of the pit behind him
-                sim.Step(Dt, new SimInput { move = move });
+                var sim = Levels.NewSim(2);
+                var r = sim.rollers[1];
+                var z = sim.level.zappers[0];
+                Place(sim, z.x - off, 460);
+                sim.hurtT = 999;                // only the lure matters here
+                for (int k = 0; k < 20 / Dt && r.state != RivetSim.RollerState.Destroyed; k++) sim.Step(Dt, new SimInput());
+                Assert.AreEqual(RivetSim.RollerState.Destroyed, r.state, $"waiting {off} px left of the field");
             }
-            Assert.IsTrue(seen);
-            Assert.AreEqual(RivetSim.RollerState.Destroyed, r.state, "it pursues him through the field and shorts out");
         }
 
         // ---------------- Sparkers ----------------
@@ -581,7 +581,7 @@ namespace Rivet.Tests
                 RivetSim.Tentacle pinned = null, rearing = null;
                 foreach (var tn in w.tentacles)
                 {
-                    if (tn.state == RivetSim.TentacleState.Pinned && (pinned == null || Mathf.Abs(tn.JointX - sim.x) < Mathf.Abs(pinned.JointX - sim.x))) pinned = tn;
+                    if (tn.state == RivetSim.TentacleState.Pinned && (pinned == null || Mathf.Abs(tn.aim - sim.x) < Mathf.Abs(pinned.aim - sim.x))) pinned = tn;
                     if (tn.state == RivetSim.TentacleState.Rear && (rearing == null || Mathf.Abs(tn.aim - sim.x) < Mathf.Abs(rearing.aim - sim.x))) rearing = tn;
                 }
                 float feet = sim.y + RivetSim.R;
@@ -605,16 +605,17 @@ namespace Rivet.Tests
                 else if (pinned != null)
                 {
                     // run at it from outside the pinned stretch, jump in, and slam down onto the joint
-                    float side = sim.x < pinned.JointX ? -1 : 1;
-                    float dx = pinned.JointX - sim.x, dist = Mathf.Abs(dx);
+                    float side = sim.x < pinned.aim ? -1 : 1;
+                    float target = side < 0 ? pinned.x0 + 30 : pinned.x1 - 30;   // any part of it will do: the near end
+                    float dx = target - sim.x, dist = Mathf.Abs(dx);
                     if (sim.grounded)
                     {
-                        bool onFarSide = (sim.x - pinned.JointX) * side > 0, coming = sim.vx * Mathf.Sign(dx) > 150;
+                        bool onFarSide = (sim.x - target) * side > 0, coming = sim.vx * Mathf.Sign(dx) > 150;
                         if (!onFarSide) move = side > 0 ? 1 : -1;
                         else if (coming) move = dx > 0 ? 1 : -1;
-                        else if (dist < RivetSim.LASH_HALF + 80) move = side > 0 ? 1 : -1;   // back off for a run-up
+                        else if (dist < 110) move = side > 0 ? 1 : -1;   // back off for a run-up
                         else move = dx > 0 ? 1 : -1;
-                        if (onFarSide && coming && dist < RivetSim.LASH_HALF + RivetSim.R + 22) sim.PressJump();
+                        if (onFarSide && coming && dist < 90) sim.PressJump();
                     }
                     else
                     {
@@ -640,12 +641,23 @@ namespace Rivet.Tests
                         if (Mathf.Abs(off) < RivetSim.R + 26) move = off >= 0 ? 1 : -1;
                         else if (move != 0 && (z.x - sim.x) * move > 0 && (z.x - sim.x) * move < RivetSim.R + 70) move = Mathf.Abs(sim.vx) > 30 ? -move : 0;
                     }
+                // never roll into a pinned tentacle (the one being attacked is jumped onto from outside it)
+                if (move != 0 && sim.grounded)
+                    foreach (var tn in w.tentacles)
+                    {
+                        if (tn.state != RivetSim.TentacleState.Pinned) continue;
+                        float next = sim.x + move * (RivetSim.R + 8 + Mathf.Abs(sim.vx) * 0.06f);
+                        bool entering = next > tn.x0 - RivetSim.R && next < tn.x1 + RivetSim.R && !(sim.x > tn.x0 - RivetSim.R && sim.x < tn.x1 + RivetSim.R);
+                        if (entering && !(tn == pinned && Mathf.Abs(sim.vx) > 150)) move = sim.vx * move > 30 ? -move : 0;
+                    }
                 // a blast shield in the way: hop it
                 if (move != 0 && sim.grounded)
                     foreach (var c in sim.level.crates)
                     {
                         float d = (move > 0 ? c.x - sim.x : sim.x - c.xMax);
                         bool beyond = float.IsNaN(goal) || (move > 0 ? goal > c.x : goal < c.xMax);
+                        foreach (var tn in w.tentacles)   // never hop down onto a live tentacle lying beyond it
+                            if (tn.state == RivetSim.TentacleState.Pinned && (move > 0 ? tn.x0 < c.xMax + 140 && tn.x1 > c.xMax : tn.x1 > c.x - 140 && tn.x0 < c.x)) beyond = false;
                         if (d > 0 && d < 40 && beyond) sim.PressJump();
                     }
                 int before = w.hp, hurtsBefore = sim.hurts;
@@ -677,26 +689,31 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_ASlamAwayFromTheJoint_DoesNothing_AndOnlyTheJointBreaksIt()
+        public void Level5_ASlamAnywhereOnAPinnedTentacle_DamagesIt_AndASecondBreaksIt()
         {
             var sim = Levels.NewSim(4);
             var w = sim.watcher;
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             var tn = w.tentacles[2];
-            tn.state = RivetSim.TentacleState.Pinned; tn.t = 0; tn.aim = 1500; tn.x0 = 1350; tn.x1 = 1650; w.rest = 99;
-            sim.x = tn.JointX + 100; sim.y = 250; sim.prevY = 250; sim.vy = 0; sim.hurtT = 0;
+            void Pin() { tn.state = RivetSim.TentacleState.Pinned; tn.t = 0; tn.aim = 1500; tn.x0 = 1390; tn.x1 = 1610; w.rest = 99; }
+            Pin();
+            sim.x = tn.x1 - 15; sim.y = 250; sim.prevY = 250; sim.vy = 0; sim.hurtT = 0;
             sim.PressSlam();
             bool bounced = false;
             for (int k = 0; k < 0.3f / Dt; k++) { sim.Step(Dt, new SimInput()); bounced |= sim.vy < -200; }
-            Assert.AreEqual(6, w.hp, "off the joint");
+            Assert.IsTrue(tn.damaged, "near its end, not a joint: damaged");
+            Assert.AreEqual(RivetSim.TentacleState.Retract, tn.state, "yanked back");
+            Assert.AreEqual(5.5f, w.Health, "half its hexagon");
             Assert.AreEqual(0, sim.hurts, "a Slam onto it doesn't hurt: it bounces him off");
             Assert.IsTrue(bounced);
-            tn.state = RivetSim.TentacleState.Pinned; tn.t = 0;
-            sim.x = tn.JointX + 4; sim.y = 250; sim.prevY = 250; sim.vy = 0; sim.vx = 0;
+            for (int k = 0; k < 1 / Dt; k++) sim.Step(Dt, new SimInput());
+            Pin();
+            sim.x = tn.x0 + 20; sim.y = 250; sim.prevY = 250; sim.vy = 0; sim.vx = 0; sim.grounded = false; sim.coyote = 0;
             sim.PressSlam();
             for (int k = 0; k < 0.5f / Dt; k++) sim.Step(Dt, new SimInput());
-            Assert.AreEqual(5, w.hp, "on the joint it snaps");
-            Assert.AreEqual(RivetSim.TentacleState.Broken, tn.state);
+            Assert.AreEqual(RivetSim.TentacleState.Broken, tn.state, "the second hit breaks it");
+            Assert.AreEqual(5, w.hp);
+            Assert.AreEqual(5f, w.Health);
         }
 
         [Test]
@@ -733,6 +750,13 @@ namespace Rivet.Tests
             Place(s2, shield.xMax + 22, 460); w2.rest = 99; w2.blast = RivetSim.BlastState.Sweep; w2.blastDir = 1; w2.blastX = shield.xMax - 100; w2.blastLegs = 1;
             for (int k = 0; k < 1 / Dt; k++) s2.Step(Dt, new SimInput());
             Assert.AreEqual(0, s2.hurts, "the shield blocks it");
+            // and the ray never passes through: sweeping across the shield it ends on it
+            bool blocked = false;
+            var s3 = Levels.NewSim(4); var w3 = s3.watcher;
+            Place(s3, w3.def.doorX + 40, 460); s3.Step(Dt, new SimInput());
+            Place(s3, 1000, 460); w3.rest = 99; w3.blast = RivetSim.BlastState.Sweep; w3.blastDir = 1; w3.blastX = shield.x - 200; w3.blastLegs = 1;
+            for (int k = 0; k < 1 / Dt; k++) { s3.Step(Dt, new SimInput()); if (w3.blastBlocked) { blocked = true; Assert.LessOrEqual(w3.blastEnd.y, shield.yMax + 0.5f); Assert.That(w3.blastEnd.x, Is.InRange(shield.x - 0.5f, shield.xMax + 0.5f)); } }
+            Assert.IsTrue(blocked, "the ray stops on the shield");
         }
 
         [Test]
@@ -743,7 +767,7 @@ namespace Rivet.Tests
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             Assert.AreEqual(1, w.Phase); Assert.IsFalse(sim.lateFields);
             w.tentacles[0].state = RivetSim.TentacleState.Broken; w.tentacles[1].state = RivetSim.TentacleState.Broken; w.hp = 4;
-            Assert.AreEqual(2, w.Phase);
+            Assert.AreEqual(2, w.Phase, "four hexagons left");
             int most = 0; sim.hurtT = 999;
             for (int k = 0; k < 12 / Dt; k++)
             {
@@ -752,8 +776,9 @@ namespace Rivet.Tests
                 most = Mathf.Max(most, n);
             }
             Assert.AreEqual(2, most, "lashes come in pairs");
-            w.hp = 2;
+            w.tentacles[2].state = RivetSim.TentacleState.Broken; w.tentacles[3].state = RivetSim.TentacleState.Broken; w.hp = 2;
             sim.Step(Dt, new SimInput());
+            Assert.AreEqual(3, w.Phase);
             Assert.IsTrue(sim.lateFields, "the last phase lights the arena's late fields");
         }
     }

@@ -10,7 +10,7 @@ namespace Rivet.Sim
         ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash,
         Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop, ScamperAlert,
         SentrySense, RollerCharge, RollerFire, SparkerLaunch, SparkerLock, SparkerDive, SparkerBurst, SentryDestroyed, HatchBreak,
-        WatcherWakes, LashRear, LashStrike, EyeBlastCharge, EyeBlastFire, TentacleSnap, WatcherDestroyed, WatcherCrash, TeleporterOn }
+        WatcherWakes, LashRear, LashStrike, EyeBlastCharge, EyeBlastFire, TentacleHit, TentacleSnap, WatcherDestroyed, WatcherCrash, TeleporterOn }
 
     public enum JumpSource { Key, Up, PadA }
 
