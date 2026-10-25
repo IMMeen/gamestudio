@@ -191,6 +191,55 @@ namespace Rivet.Game
             return v;
         }
 
+        // ---------------- the descent (Docs/WatcherDescent_Storyboard_v0.1.png, Matt approved) ----------------
+        // An in-game cutscene as Level 5 loads, 6 s, driven by RivetGame (descentT 0..Length; < 0 = not playing):
+        // 0-1.2 high in the dark, lenses glimmering; 1.2-2.6 it lowers on its cables, tentacles coiled, eye shut;
+        // 2.6-3.8 a jolt to a stop and the tentacles uncoil to the floor; 3.8-5.0 the eye snaps open; then back to play.
+        public const float DescentLength = 6f;
+        public float descentT = -1;
+        public bool Descending => descentT >= 0;
+        public Vector3 HomeWorld => transform.TransformPoint(rigHome);
+        bool eyeOpened;
+
+        void UpdateDescent(float t)
+        {
+            float drop = t < 1.2f ? 4.4f : t < 2.6f ? Mathf.Lerp(4.4f, 0, Mathf.SmoothStep(0, 1, (t - 1.2f) / 1.4f)) : 0;
+            float jolt = t > 2.6f && t < 3.0f ? Mathf.Sin((t - 2.6f) * 40) * 0.06f * (1 - (t - 2.6f) / 0.4f) : 0;
+            rig.root.localPosition = rigHome + new Vector3(0, drop + jolt, 0);
+            rig.root.localRotation = Quaternion.Euler(0, 0, t > 1.2f && t < 2.6f ? Mathf.Sin(t * 2.2f) * 3 : 0);
+            // the eye: shut until it snaps open at 3.8 s
+            float open = t < 3.8f ? 0 : Mathf.Clamp01((t - 3.8f) / 0.15f);
+            float flare = t < 3.8f ? 0 : 1 + 2.5f * Mathf.Exp(-(t - 3.8f) * 2.5f);
+            rig.irisMat.SetColor("_EmissionColor", Magenta * 1.6f * open * flare);
+            rig.pupilMat.SetColor("_EmissionColor", Magenta * 6f * open * flare);
+            rig.pupil.gameObject.SetActive(open > 0);
+            rig.iris.localScale = new Vector3(0.35f + 0.55f * open, 0.01f, 0.35f + 0.55f * open);
+            rig.lensMat.SetColor("_EmissionColor", Magenta * (2.5f + 0.8f * Mathf.Sin(t * 5)));
+            eyeLight.intensity = 5 * open * flare;
+            if (open > 0 && !eyeOpened) { eyeOpened = true; if (fx) fx.Sparks(rig.pupil.position, 30, Magenta); }
+            if (t < 3.8f) eyeOpened = false;
+            // tentacles: coiled under the collar, then uncoiling down to their rest
+            float uncoil = Mathf.SmoothStep(0, 1, Mathf.Clamp01((t - 2.6f) / 1.0f));
+            for (int i = 0; i < w.tentacles.Count; i++)
+            {
+                var r = Root(i);
+                float side = (w.tentacles[i].rootX - w.def.cx) >= 0 ? 1 : -1;
+                var tipC = r + new Vector3(side * 0.25f, -0.35f, -0.1f);
+                var coil = Curve(r, r + new Vector3(side * 0.7f, -0.9f, 0), tipC + new Vector3(-side * 0.6f, -0.5f, 0), tipC);
+                var rest = RestPose(i, t);
+                var p = new Vector3[coil.Length];
+                for (int k = 0; k < p.Length; k++) p[k] = Vector3.Lerp(coil[k], rest[k], uncoil);
+                pose[i] = p;
+                Lay(rig, i, p);
+                rig.tentacleMats[i].color = new Color(0.66f, 0.67f, 0.7f);
+                float crackle = t > 2.6f && t < 3.8f ? 0.6f * Mathf.PerlinNoise(t * 30, i) : 0.1f;
+                rig.tentacleMats[i].SetColor("_EmissionColor", Crackle * crackle);
+                if (fx && t > 2.6f && t < 3.6f && UnityEngine.Random.value < 0.15f) fx.Sparks(rig.tips[i].position, 1, Crackle);
+                joints[i].gameObject.SetActive(false);
+            }
+            beam.gameObject.SetActive(false); floorGlow.gameObject.SetActive(false); beamLight.intensity = 0;
+        }
+
         Vector3 Root(int i) => rig.root.localPosition + new Vector3((w.tentacles[i].rootX - w.def.cx) / 100f * 0.55f, -1.1f, -0.55f);   // the sockets on the collar
         float FloorY => -w.def.y / 100f;
 
@@ -236,6 +285,7 @@ namespace Rivet.Game
             w = s.watcher;
             float dt = Time.deltaTime, t = Time.time;
 
+            if (Descending) { UpdateDescent(descentT); return; }
             if (w.state is RivetSim.WatcherState.Dying or RivetSim.WatcherState.Dead) { UpdateDeath(dt, t); return; }
             if (seenState is RivetSim.WatcherState.Dying or RivetSim.WatcherState.Dead) Restore();   // put back (resume after game over)
             seenState = w.state;

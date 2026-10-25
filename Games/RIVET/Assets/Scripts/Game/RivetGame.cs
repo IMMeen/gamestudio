@@ -172,6 +172,41 @@ namespace Rivet.Game
             fade = 1;
             ui.ShowGame();
             ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f);
+            // Level 5: The Watcher descends from the dark as the level loads (storyboard v0.1, Matt approved)
+            if (watcherFx && mode == Mode.Story) { watcherFx.descentT = 0; descentCam = new Vector2(camX, camY); ui.HideAll(); }
+        }
+
+        Vector2 descentCam;
+
+        // The descent: the sim waits while the camera rises to the Watcher and comes back. Jump or Esc skips it.
+        bool UpdateDescent(bool skip)
+        {
+            if (!watcherFx || !watcherFx.Descending) return false;
+            float t = watcherFx.descentT += Time.deltaTime;
+            if (skip || t >= WatcherVisuals.DescentLength)
+            {
+                watcherFx.descentT = -1;
+                ui.ShowGame();
+                ui.Banner("THE WATCHER", "Slam its tentacles: twice each", 3f, new Color(1f, 0.35f, 0.7f));
+                return false;
+            }
+            var w = sim.watcher;
+            // the well's view: centred on the arena, high enough to frame the eye and the floor
+            var well = new Vector2(Mathf.Clamp(w.def.cx - W / 2, -140, sim.level.xMax - W), w.EyeY - 140);
+            float k = t < 1.2f ? Mathf.SmoothStep(0, 1, t / 1.2f) : t < 5f ? 1 : 1 - Mathf.SmoothStep(0, 1, (t - 5f) / 1f);
+            camX = Mathf.Lerp(descentCam.x, well.x, k); camY = Mathf.Lerp(descentCam.y, well.y, k);
+            if (t > 2.6f && t < 2.7f) shake = 5;          // the jolt
+            if (t > 3.8f && t < 3.9f) shake = 8;          // the eye snaps open
+            shake = Mathf.Max(0, shake - Time.deltaTime * 20);
+            float sx = (Random.value - 0.5f) * shake * 2, sy = (Random.value - 0.5f) * shake * 2;
+            float dist = (H / 2 / RivetSpace.PxPerUnit) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            cam.transform.position = RivetSpace.ToWorld(camX + W / 2 + sx, camY + H / 2 + sy, -dist);
+            cam.transform.rotation = Quaternion.identity;
+            if (t - Time.deltaTime < 1.2f && t >= 1.2f) audioFx.Play("watcherWakes");
+            if (t - Time.deltaTime < 3.8f && t >= 3.8f) audioFx.Play("eyeCharge");
+            acc = 0;
+            UpdateVisuals();
+            return true;
         }
 
         // ---------------- editor host ----------------
@@ -1037,6 +1072,7 @@ namespace Rivet.Game
             }
 
             // quick level pick while playing (1-9, 0 = Level 10; later levels from the title grid)
+            if (UpdateDescent(jumpDown || (kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame))) return;
             if (kb != null)
                 for (int n = 0; n < Mathf.Min(Levels.Count, 10); n++)
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }
@@ -1212,7 +1248,7 @@ namespace Rivet.Game
                     case SimEvent.TentacleHit: shake = Mathf.Max(shake, 4); break;
                     case SimEvent.TentacleSnap: shake = Mathf.Max(shake, 6); break;
                     case SimEvent.WatcherCrash: shake = Mathf.Max(shake, 12); break;
-                    case SimEvent.WatcherWakes: shake = Mathf.Max(shake, 3); ui.Banner("THE WATCHER", "Slam its tentacles: twice each", 3f, new Color(1f, 0.35f, 0.7f)); break;
+                    case SimEvent.WatcherWakes: shake = Mathf.Max(shake, 3); break;   // its banner shows as the descent ends
                     case SimEvent.TeleporterOn: ui.Banner("THE TELEPORTER IS LIVE", "", 3f); break;
                     case SimEvent.TurretFire:
                         if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);
