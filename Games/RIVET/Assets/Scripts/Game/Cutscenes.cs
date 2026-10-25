@@ -30,6 +30,9 @@ namespace Rivet.Game
             "Rivet’s eye flared green. Now there was somewhere to go.",
         };
 
+        // how long each intro shot runs before it cuts to the next (the last one ends in Level 1)
+        static readonly float[] IntroShotLength = { 4.0f, 3.4f, 2.6f, 2.6f, 4.2f };
+
         static readonly string[] TeleCaptions =
         {
             "The Watcher lay wrecked. Across the well, the teleporter flickered into life.",
@@ -52,6 +55,7 @@ namespace Rivet.Game
 
         GameObject setRoot;
         readonly List<GameObject> shotObjects = new();   // per-shot extras, rebuilt on each image
+        Color coreBase = Color.white;
         Transform rivet; Material rivetCore, rivetAntenna; Light rivetLight; Transform rays; Material raysMat; Transform ring; Material ringMat;
         Light beaconLight; Transform beaconBeam;
 
@@ -85,6 +89,9 @@ namespace Rivet.Game
             chrome.SetActive(true);
             skipLabel.text = which == Scene.Intro ? "Skip intro" : "Skip";
             RebuildDots();
+            // the intro plays out by itself as one animation (Matt): no advance button or progress dots, only Skip
+            nextLabel.transform.parent.gameObject.SetActive(which != Scene.Intro);
+            chrome.transform.Find("Top Bar/Dots").gameObject.SetActive(which != Scene.Intro);
             ShowImage(0);
         }
 
@@ -106,7 +113,7 @@ namespace Rivet.Game
 
         void ShowImage(int i)
         {
-            index = i; shotTime = 0; fade = 1;
+            index = i; shotTime = 0; fade = scene == Scene.Intro && i > 0 ? 0.35f : 1;   // the intro cuts between shots
             // no captions: the images tell the story (the caption strings are kept as the shot list and for reference)
             caption.text = "";
             nextLabel.text = "<size=200%>›</size>";
@@ -142,7 +149,8 @@ namespace Rivet.Game
             var pad = Gamepad.current;
             if (pad != null) { next |= pad.buttonSouth.wasPressedThisFrame || pad.dpad.right.wasPressedThisFrame; skip |= pad.startButton.wasPressedThisFrame; }
             if (skip) { Finish(); return; }
-            if (next && shotTime > 0.15f) { Next(); return; }
+            if (scene == Scene.Intro) { if (shotTime >= IntroShotLength[index]) { Next(); return; } }
+            else if (next && shotTime > 0.15f) { Next(); return; }
 
             if (scene == Scene.Intro) AnimateIntro(); else if (scene == Scene.Teleporter) AnimateTele(); else AnimateRoof();
         }
@@ -203,7 +211,7 @@ namespace Rivet.Game
                     {
                         if (!mats[i]) continue;
                         var copy = new Material(mats[i]);
-                        if (copy.name.StartsWith("Rivet_Core") && !copy.name.Contains("Rim")) { copy.EnableKeyword("_EMISSION"); rivetCore = copy; }
+                        if (copy.name.StartsWith("Rivet_Core") && !copy.name.Contains("Rim")) { copy.EnableKeyword("_EMISSION"); rivetCore = copy; coreBase = copy.HasProperty("_BaseColor") ? copy.GetColor("_BaseColor") : Color.white; }
                         else if (copy.name.StartsWith("Rivet_Status")) { copy.EnableKeyword("_EMISSION"); rivetAntenna = copy; } // matches the eye
                         else if (dusty) { copy.color *= 0.55f; copy.SetFloat("_Smoothness", 0.15f); }
                         mats[i] = copy;
@@ -215,10 +223,16 @@ namespace Rivet.Game
             return holder;
         }
 
+        // power 0 is completely inactive: the eye and antenna go black (Matt)
         void SetCore(float power, Color color)
         {
-            if (rivetCore) rivetCore.SetColor("_EmissionColor", color * Mathf.Lerp(0.05f, 3.5f, Mathf.Clamp01(power)));
-            if (rivetAntenna) rivetAntenna.SetColor("_EmissionColor", color * Mathf.Lerp(0.3f, 3f, Mathf.Clamp01(power)));
+            bool off = power <= 0;
+            if (rivetCore)
+            {
+                rivetCore.SetColor("_EmissionColor", off ? Color.black : color * Mathf.Lerp(0.05f, 3.5f, Mathf.Clamp01(power)));
+                if (rivetCore.HasProperty("_BaseColor")) rivetCore.SetColor("_BaseColor", off ? new Color(0.02f, 0.02f, 0.025f) : coreBase);
+            }
+            if (rivetAntenna) rivetAntenna.SetColor("_EmissionColor", off ? Color.black : color * Mathf.Lerp(0.3f, 3f, Mathf.Clamp01(power)));
             if (rivetLight) { rivetLight.color = color; rivetLight.intensity = power * 3f; rivetLight.range = 1.2f + power * 2.5f; }
         }
 
@@ -227,9 +241,10 @@ namespace Rivet.Game
         // emitter rings, and the Watcher's magenta lenses in the dark. Rivet is 0.36 u across, so the set is built
         // small around him. 1 hanging, 2 the tremor, 3 the beam fails and he drops, 4 on the floor, 5 his eye wakes.
         static readonly Color Magenta = new(1f, 0.16f, 0.62f), BeamColor = new(0.72f, 0.9f, 1f), StripWhite = new(0.8f, 0.9f, 1f), Emergency = new(1f, 0.3f, 0.1f);
-        const float BeamTop = 2.05f, BeamBottom = 0.17f, HangY = 1.15f, DaisTop = 0.12f;
+        const float BeamTop = 2.05f, BeamBottom = 0.17f, HangY = 1.15f, DaisTop = 0.12f, HangTilt = 10f;
         static readonly Vector3 FloorSpot = new(0.38f, 0.18f, -0.98f); // where Rivet lies after rolling off the dais
 
+        Material shaftMat, coreMatBeam;
         Material plateMat, beamMat, beamGlowMat, ringGlowMat, stripMat;
         Light beamLight, stripSpot, emergencyLight, sparkLight;
         readonly List<Material> lensMats = new();
@@ -307,8 +322,19 @@ namespace Rivet.Game
             beamMat.SetTexture("_BaseMap", StasisTexture());
             beamGlowMat = new Material(beamMat);
             // the column sits just behind Rivet so he reads against it; the soft glow is in front, so he's inside it
-            BeamQuad(t, "Stasis Beam", 0.82f, 0.22f, beamMat);
-            BeamQuad(t, "Stasis Glow", 2.0f, -0.3f, beamGlowMat);
+            // a solid shaft of energy (Matt): a dense column as wide as the emitter rings, a hot core, crawling bands of
+            // energy, and a wide soft glow around it
+            BeamQuad(t, "Stasis Beam", 0.95f, 0.22f, beamMat);
+            BeamQuad(t, "Stasis Glow", 2.2f, -0.3f, beamGlowMat);
+            shaftMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")); LevelLighting.SetAdditive(shaftMat);
+            shaftMat.SetTexture("_BaseMap", EnergyBands());
+            var shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(shaft.GetComponent<Collider>());
+            shaft.name = "Energy Shaft"; shaft.transform.SetParent(t, false);
+            shaft.transform.localPosition = new Vector3(0, (BeamTop + BeamBottom) / 2, 0);
+            shaft.transform.localScale = new Vector3(0.84f, (BeamTop - BeamBottom) / 2, 0.84f);
+            shaft.GetComponent<Renderer>().sharedMaterial = shaftMat;
+            coreMatBeam = new Material(shaftMat); coreMatBeam.SetTexture("_BaseMap", StasisTexture());
+            BeamQuad(t, "Stasis Core", 0.4f, 0.2f, coreMatBeam);   // behind him, so his dark eye reads against it
             beamLight = AddLight(t, "Beam Light", LightType.Point, new Vector3(0, HangY, -0.8f), BeamColor, 1.6f, 2.5f);
             var down = AddLight(t, "Beam Wash", LightType.Spot, new Vector3(0, BeamTop - 0.05f, 0), BeamColor, 6, 3, new Vector3(0, 0, 0), 50);
             down.transform.SetParent(beamLight.transform, true); // dims with the beam (see SetBeam)
@@ -346,7 +372,8 @@ namespace Rivet.Game
             rivet = SpawnRivet(Shot(new GameObject("Rivet Mark")).transform, Vector3.zero, dusty: fallen);
             rivet.parent.SetParent(t, false);
             rivet.parent.localPosition = i <= 2 ? new Vector3(0, HangY, 0) : FloorSpot;
-            rivet.localRotation = i == 3 ? Quaternion.Euler(6, 24, 16) : Quaternion.identity;
+            // suspended in the beam his face tilts 10 degrees upward (Matt); on the floor he lies askew
+            rivet.localRotation = i == 3 ? Quaternion.Euler(6, 24, 16) : i <= 2 ? Quaternion.Euler(HangTilt, 0, 0) : Quaternion.identity;
             SetCore(0, RivetGame.EyeBlue);
 
             if (i >= 1)
@@ -389,10 +416,13 @@ namespace Rivet.Game
         void SetBeam(float p)
         {
             p = Mathf.Clamp01(p);
-            beamMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.5f * p));
-            beamGlowMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.08f * p));
+            beamMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.85f * p));
+            beamGlowMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.07f * p));
+            shaftMat.SetColor("_BaseColor", new Color(BeamColor.r, BeamColor.g, BeamColor.b, 0.22f * p));
+            coreMatBeam.SetColor("_BaseColor", new Color(1, 1, 1, 0.7f * p));
+            shaftMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.05f, -Time.time * 0.6f));   // energy crawling up the shaft
             ringGlowMat.SetColor("_EmissionColor", BeamColor * (0.05f + 2.2f * p));
-            beamLight.intensity = 1.6f * p;
+            beamLight.intensity = 0.9f * p;
             foreach (var l in beamLight.GetComponentsInChildren<Light>()) if (l != beamLight) l.intensity = 6 * p;
         }
 
@@ -412,7 +442,7 @@ namespace Rivet.Game
             {
                 case 0:
                     SetBeam(0.92f + 0.08f * Mathf.Sin(t * 3.1f));
-                    if (rivet) { rivet.parent.localPosition = new Vector3(0, HangY + Mathf.Sin(t * 0.9f) * 0.012f, 0); rivet.localRotation = Quaternion.Euler(0, Mathf.Sin(t * 0.4f) * 12, 0); }
+                    if (rivet) { rivet.parent.localPosition = new Vector3(0, HangY + Mathf.Sin(t * 0.9f) * 0.012f, 0); rivet.localRotation = Quaternion.Euler(HangTilt, Mathf.Sin(t * 0.4f) * 12, 0); }
                     break;
                 case 1:
                 {
@@ -439,7 +469,7 @@ namespace Rivet.Game
                         pos += new Vector3(0, Mathf.Sin(since * 60) * 0.012f * Mathf.Exp(-since * 9), 0);
                     }
                     float tumble = Mathf.Min(ft, 0.42f); // he stops turning when he lands
-                    if (rivet) { rivet.parent.localPosition = new Vector3(0, y, 0); rivet.localRotation = Quaternion.Euler(tumble * 40, 0, tumble * 25); }
+                    if (rivet) { rivet.parent.localPosition = new Vector3(0, y, 0); rivet.localRotation = Quaternion.Euler(HangTilt + tumble * 40, 0, tumble * 25); }
                     if (sparkLight) sparkLight.intensity = UnityEngine.Random.value < 0.15f ? 2.5f : 0;
                     lens = 1;
                     break;
@@ -559,6 +589,25 @@ namespace Rivet.Game
             ps.Play();
         }
 
+        // Bands of energy for the shaft: bright bars with soft gaps, fading out at the rings, repeating along it.
+        static Texture2D bandsTex;
+        static Texture2D EnergyBands()
+        {
+            if (bandsTex) return bandsTex;
+            const int w = 32, h = 128;
+            bandsTex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, name = "Energy Bands" };
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float v = y / (float)h, u = x / (float)w;
+                    float band = 0.35f + 0.65f * Mathf.Pow(0.5f + 0.5f * Mathf.Sin((v * 6 + 0.15f * Mathf.Sin(u * Mathf.PI * 4)) * Mathf.PI * 2), 3);
+                    px[y * w + x] = new Color(1, 1, 1, band);
+                }
+            bandsTex.SetPixels(px); bandsTex.Apply();
+            return bandsTex;
+        }
+
         // The stasis beam: brightest down its centre with soft edges, faint bands, fading at both rings.
         static Texture2D stasisTex;
         static Texture2D StasisTexture()
@@ -571,7 +620,7 @@ namespace Rivet.Game
                 for (int x = 0; x < w; x++)
                 {
                     float u = (x + 0.5f) / w - 0.5f, v = (y + 0.5f) / h;
-                    float across = Mathf.Exp(-u * u / 0.006f) * 0.8f + Mathf.Exp(-u * u / 0.05f) * 0.5f;
+                    float across = Mathf.Exp(-u * u / 0.006f) * 0.6f + Mathf.Clamp01((0.47f - Mathf.Abs(u)) * 12) * 0.55f + Mathf.Exp(-Mathf.Pow((Mathf.Abs(u) - 0.42f) / 0.04f, 2)) * 0.4f;   // a dense column with bright edges
                     float ends = Mathf.Clamp01(v * 12) * Mathf.Clamp01((1 - v) * 12);
                     float bands = 0.82f + 0.18f * Mathf.Sin(v * 70);
                     px[y * w + x] = new Color(1, 1, 1, Mathf.Clamp01(across * ends * bands));
