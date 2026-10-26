@@ -96,7 +96,7 @@ namespace Rivet.Game
 
         void LateUpdate()
         {
-            var s = sim(); if (s == null) return;
+            var s = sim?.Invoke(); if (s == null) return;   // never initialised (e.g. a copy saved into a scene): nothing to follow
             float ground = GroundBelow(s, s.x, s.y);
             float h = ground - (s.y + RivetSim.R);
             bool show = !s.gone && ground < float.MaxValue && h < 240;
