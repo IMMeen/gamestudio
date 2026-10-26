@@ -24,6 +24,10 @@ namespace Rivet.Game
         class Strip { public Light light; public Material mat, cone; public int state; public float seed; }
         class Monitor { public Transform pupil, iris; public Material screen, pupilMat; public Vector3 centre; public float seed, blink; public Light glow; }
         readonly List<Monitor> monitors = new();
+        // Level 1: the broken cable that fell from the ceiling in the intro, still hanging and sparking over the start
+        Transform[] cableSegs; Vector3 cableTop; float cableSparkT; Light cableLight;
+        public const float CableX = 370, CableTipY = 352;   // game px: 1.6 u right of the cradle, as in the intro; Rivet (top at y 424) rolls under it
+        float cableBorn; bool showeredRivet; Material brokenCable;
         readonly List<Strip> strips = new();
         readonly List<(GameObject plate, RivetSim.Hatch hatch)> hatchViews = new();
         Material padMat; Light padLight; float padOnT = -1;
@@ -47,7 +51,7 @@ namespace Rivet.Game
             v.StripLights(def);
             v.EmergencyLamps(def);
             v.Trenches(def);
-            if (levelIndex == 0) v.Cradle(def);
+            if (levelIndex == 0) { v.Cradle(def); v.HangingCable(); }
             v.Hatches();
             if (def.requires == "watcher") v.TeleporterPad(def);
             return v;
@@ -168,6 +172,7 @@ namespace Rivet.Game
             }
             if (s == null) return;
             UpdateMonitors(s, t);
+            UpdateCable(t);
             foreach (var (plate, h) in hatchViews)
                 if (plate.activeSelf == h.broken)
                 {
@@ -352,6 +357,64 @@ namespace Rivet.Game
             for (int y = 0; y < 64; y++) for (int x = 0; x < 4; x++) { float v = y % 4 < 2 ? 1 : 0.55f; scan.SetPixel(x, y, new Color(v, v, v, 1)); }
             scan.Apply();
             return scan;
+        }
+
+        // ---------------- Level 1's broken cable ----------------
+        void HangingCable()
+        {
+            cableTop = RivetSpace.ToWorld(CableX, 36, -0.1f);
+            cableBorn = Time.time;
+            const int n = 14;
+            cableSegs = new Transform[n];
+            for (int i = 0; i < n; i++)
+            {
+                var seg = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(seg.GetComponent<Collider>());
+                seg.name = "Broken Cable"; seg.transform.SetParent(transform, false);
+                seg.GetComponent<Renderer>().sharedMaterial = brokenCable ??= Lit("Broken Cable", new Color(0.2f, 0.2f, 0.22f), 0.6f, 0.45f);   // grey-sheathed, as in the intro
+                cableSegs[i] = seg.transform;
+            }
+            var frayed = Lit("Frayed Wire", new Color(0.8f, 0.4f, 0.12f), 0.3f, 0.1f, new Color(1f, 0.45f, 0.1f) * 0.8f);
+            for (int k = 0; k < 4; k++)
+            {
+                var w = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(w.GetComponent<Collider>());
+                w.name = "Frayed Wire"; w.transform.SetParent(cableSegs[n - 1], false);
+                w.transform.localPosition = new Vector3(-0.3f + k * 0.2f, -1.4f, 0); w.transform.localScale = new Vector3(0.25f, 0.6f, 0.25f);
+                w.transform.localEulerAngles = new Vector3(0, 0, -30 + k * 20);
+                w.GetComponent<Renderer>().sharedMaterial = frayed;
+            }
+            cableLight = new GameObject("Cable Spark Light").AddComponent<Light>();
+            cableLight.transform.SetParent(transform, false);
+            cableLight.type = LightType.Point; cableLight.color = new Color(1f, 0.7f, 0.4f); cableLight.range = 2.2f; cableLight.intensity = 0;
+        }
+
+        // the cable sways (it was flailing when it fell) and spits sparks down onto the floor every so often
+        void UpdateCable(float t)
+        {
+            if (cableSegs == null) return;
+            // it's still settling from the intro's flailing: a big swing that decays to its idle sway over about 5 s
+            float age = t - cableBorn, settle = 1 + 5 * Mathf.Exp(-age / 1.8f);
+            float len = (CableTipY - 36) / 100f, sway = settle * (0.16f * Mathf.Sin(t * 1.3f) + 0.05f * Mathf.Sin(t * 3.7f));
+            var prev = cableTop;
+            for (int i = 0; i < cableSegs.Length; i++)
+            {
+                float u = (i + 1) / (float)cableSegs.Length;
+                var p = cableTop + new Vector3(sway * u * u, -len * u, 0);
+                var d = p - prev;
+                cableSegs[i].localPosition = (p + prev) / 2;
+                cableSegs[i].localRotation = Quaternion.FromToRotation(Vector3.up, d);
+                cableSegs[i].localScale = new Vector3(0.05f, d.magnitude / 2 + 0.01f, 0.05f);
+                prev = p;
+            }
+            cableSparkT -= Time.deltaTime;
+            bool burst = cableSparkT <= 0;
+            // Rivet rolling under it gets showered
+            var s = sim?.Invoke();
+            if (s != null && !showeredRivet && Mathf.Abs(s.x - CableX) < 40) { showeredRivet = true; burst = true; }
+            if (s != null && Mathf.Abs(s.x - CableX) > 200) showeredRivet = false;
+            if (burst) cableSparkT = 0.4f + Mathf.PerlinNoise(t * 0.7f, 3) * 1.4f;
+            cableLight.transform.localPosition = prev + new Vector3(0, -0.05f, -0.6f);
+            cableLight.intensity = burst ? 4 : Mathf.MoveTowards(cableLight.intensity, 0, Time.deltaTime * 20);
+            if (burst && fx) { fx.Sparks(prev + new Vector3(0, -0.04f, -0.05f), 12, new Color(1f, 0.75f, 0.4f)); fx.Sparks(prev, 4, new Color(0.7f, 0.85f, 1f)); }
         }
 
         // ---------------- trenches, the cradle, hatches, the pad ----------------

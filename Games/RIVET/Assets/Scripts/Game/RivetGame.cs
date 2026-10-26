@@ -152,8 +152,28 @@ namespace Rivet.Game
         void NewGame()
         {
             SaveWallet(0);
-            PlayCutscene(Cutscenes.Scene.Intro, () => { LoadLevel(0, 0); Play(); });
+            PlayCutscene(Cutscenes.Scene.Intro, () =>
+            {
+                LoadLevel(0, 0);
+                // he starts in front of the dead cradle, where the intro left him, and rolls out under the cable
+                sim.x = IntroRollStartX; prevX = sim.x;
+                Play();
+                // the intro's last beat plays in Level 1 itself: under the letterbox he rolls right, under the sparking
+                // cable, and control passes to the player as he rolls (Docs/Reviews/Cutscenes_Cinematic_Review_v1.md)
+                if (!cutscenes.Skipped) BeginScriptedRoll();
+            });
         }
+
+        // A cutscene's last beat played in the level: the letterbox stays up while he rolls right, then control passes over.
+        void BeginScriptedRoll()
+        {
+            introRollT = IntroRollLength;
+            ui.HideAll();
+            cutscenes.HoldBarsThenSlideOut(IntroRollLength);
+        }
+
+        const float IntroRollStartX = 250, IntroRollLength = 2.9f;
+        float introRollT;
 
         void PlayCutscene(Cutscenes.Scene which, System.Action then)
         {
@@ -295,7 +315,10 @@ namespace Rivet.Game
                 PlayCutscene(Cutscenes.Scene.Teleporter, () =>
                 {
                     LoadLevel(Levels.WarehouseStart, wallet); Play();
-                    if (fx) fx.TeleportPop(RivetSpace.ToWorld(sim.x, sim.y));   // he materialises on the dead pad
+                    if (cutscenes.Skipped) { if (fx) fx.TeleportPop(RivetSpace.ToWorld(sim.x, sim.y)); return; }   // he materialises on the dead pad
+                    // the cutscene already showed him arrive: the pad is only cooling, and he rolls off toward the dock light
+                    arrivalT = 1.6f;
+                    BeginScriptedRoll();
                 });
             }
             else if (levelIndex + 1 == Levels.CityStart)
@@ -1073,6 +1096,13 @@ namespace Rivet.Game
 
             // quick level pick while playing (1-9, 0 = Level 10; later levels from the title grid)
             if (UpdateDescent(jumpDown || (kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame))) return;
+            if (introRollT > 0)
+            {
+                // the intro's roll-out: scripted until it hands over
+                introRollT -= Time.deltaTime;
+                move = 1; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = downDown = jumpDown = false; jumpKey = upKey = magKey = false;
+                if (introRollT <= 0) { ui.ShowGame(); ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f); }
+            }
             if (kb != null)
                 for (int n = 0; n < Mathf.Min(Levels.Count, 10); n++)
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }

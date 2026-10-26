@@ -1,18 +1,20 @@
-// Shows cutscene image N of the scene named in Temp/cut.txt ("Intro 2"), starting the cutscene if needed.
+// Starts the cutscene named in Temp/cut.txt ("Intro", "Teleporter" or "Rooftop") and jumps its clock to the time given
+// after it ("Teleporter 9.5"), so a capture lands there. Since build v0.8.3 every cutscene runs on one clock.
 UnityEngine.Application.runInBackground = true;
-var parts = System.IO.File.ReadAllText("Temp/cut.txt").Split(' ');
+var parts = System.IO.File.ReadAllText("Temp/cut.txt").Trim().Split(' ');
 var which = (Rivet.Game.Cutscenes.Scene)System.Enum.Parse(typeof(Rivet.Game.Cutscenes.Scene), parts[0]);
-int n = int.Parse(parts[1]);
+float at = parts.Length > 1 ? float.Parse(parts[1]) : 0;
 var g = UnityEngine.Object.FindAnyObjectByType<Rivet.Game.RivetGame>();
 var f = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-var cs = UnityEngine.Object.FindAnyObjectByType<Rivet.Game.Cutscenes>();
+var cs = (Rivet.Game.Cutscenes)typeof(Rivet.Game.RivetGame).GetField("cutscenes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(UnityEngine.Object.FindAnyObjectByType<Rivet.Game.RivetGame>());
 var sceneField = typeof(Rivet.Game.Cutscenes).GetField("scene", f);
 if (cs == null || !cs.Playing || (Rivet.Game.Cutscenes.Scene)sceneField.GetValue(cs) != which)
 {
     System.Action then = () => { };
     typeof(Rivet.Game.RivetGame).GetMethod("PlayCutscene", f).Invoke(g, new object[] { which, then });
-    cs = UnityEngine.Object.FindAnyObjectByType<Rivet.Game.Cutscenes>();
+    cs = (Rivet.Game.Cutscenes)typeof(Rivet.Game.RivetGame).GetField("cutscenes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(UnityEngine.Object.FindAnyObjectByType<Rivet.Game.RivetGame>());
 }
-typeof(Rivet.Game.Cutscenes).GetMethod("ShowImage", f).Invoke(cs, new object[] { n });
+typeof(Rivet.Game.Cutscenes).GetField("prevIntroT", f).SetValue(cs, at - 0.02f);
+typeof(Rivet.Game.Cutscenes).GetField("introT", f).SetValue(cs, at - 0.01f);
 UnityEngine.Camera.main.aspect = 16f / 9f;
-return which + " " + n;
+return which + " " + at;

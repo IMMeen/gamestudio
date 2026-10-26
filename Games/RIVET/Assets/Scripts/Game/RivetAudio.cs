@@ -76,6 +76,9 @@ namespace Rivet.Game
         }
 
         // Landing thud scales with impact speed (prototype: min(0.35, v / 2200)); the clip is rendered at full 0.35.
+        // cuts every one-shot that's playing (a cutscene's hard silence)
+        public void StopAll() => oneShots.Stop();
+
         public void Land(float impact) => Play("land", Mathf.Min(0.35f, impact / 2200f) / 0.35f);
 
         public void Rumble(float low, float high, float ms)

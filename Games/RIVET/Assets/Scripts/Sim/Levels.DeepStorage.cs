@@ -39,7 +39,7 @@ namespace Rivet.Sim
             cubby = new Cubby { x0 = 5800, x1 = 5880, top = 392, floor = 460, grants = "jump", cost = 6 },
             signs = new List<Sign>
             {
-                new(250, 300, "ROLL  ◀  ▶"),
+                new(720, 300, "ROLL  ◀  ▶"),   // clear of the cradle and the hanging cable
                 new(1430, 290, "BUILD SPEED. RAMPS LAUNCH."),
                 new(5560, 420, "CHARGING BAY ▶"),
                 new(5490, 300, "JUMP  ▲", true, "JUMP  (A)"),
