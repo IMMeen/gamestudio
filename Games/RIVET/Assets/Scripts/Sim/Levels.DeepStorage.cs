@@ -206,7 +206,7 @@ namespace Rivet.Sim
             {
                 new(1520, 300, 460, 2.6f, 0.45f, 0) { late = true }, new(2000, 300, 460, 2.6f, 0.45f, 0.5f) { late = true },
             },
-            watcher = new WatcherDef { x0 = 940, x1 = 2560, y = 460, cx = 1760, doorX = 980 },
+            watcher = new WatcherDef { x0 = 940, x1 = 2560, y = 460, cx = 1760, doorX = 1100 },   // it wakes (and comes down) as Rivet reaches the first shield
             signs = new List<Sign>
             {
                 new(110, 330, "IT HAS SEEN YOU"),

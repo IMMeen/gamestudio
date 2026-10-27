@@ -100,7 +100,7 @@ namespace Rivet.Game
                     var c = CellCentre(def, row, col);
                     const float r = HexR;
                     if (shaken || doors.Exists(d => d.row == row && d.col == col)) continue;   // the Sparker doors are built on their own
-                    float inset = 0.9f + (float)rng.NextDouble() * 0.04f, depth = 0.05f + (float)rng.NextDouble() * 0.04f;
+                    float inset = 0.945f + (float)rng.NextDouble() * 0.02f, depth = 0.05f + (float)rng.NextDouble() * 0.04f;
                     (rng.NextDouble() < 0.3 ? b : a).Add(c, r * inset, depth, (float)rng.NextDouble() * 2 - 1);
                 }
             a.Build("Vault Panels", transform, plain);
@@ -110,7 +110,7 @@ namespace Rivet.Game
         // ---------------- the Sparkers' hexagon doors ----------------
         // Wall panels that are doors: when a Sparker comes out, its panel slides up suddenly off a dark socket with a
         // magenta glow inside, then slides back down once it's out (Matt). Docks (Level 4) and the Well's two doors.
-        const float HexR = 0.55f, HexW = HexR * 1.732f;   // large panels, so the wall reads calmer behind the play (Matt)
+        const float HexR = 1.1f, HexW = HexR * 1.732f;   // large panels, so the wall reads calm behind the play (Matt: twice v0.8.5)
         class Door { public int row, col; public Vector2 at; public Transform slab; public Material glow; public float open, hold; }
         readonly List<Door> doors = new();
 

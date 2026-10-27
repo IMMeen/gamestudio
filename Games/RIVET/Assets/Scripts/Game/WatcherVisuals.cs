@@ -191,25 +191,28 @@ namespace Rivet.Game
             return v;
         }
 
-        // ---------------- the descent (Docs/WatcherDescent_Storyboard_v0.1.png, Matt approved) ----------------
-        // An in-game cutscene as Level 5 loads, 6 s, driven by RivetGame (descentT 0..Length; < 0 = not playing):
-        // 0-1.2 high in the dark, lenses glimmering; 1.2-2.6 it lowers on its cables, tentacles coiled, eye shut;
-        // 2.6-3.8 a jolt to a stop and the tentacles uncoil to the floor; 3.8-5.0 the eye snaps open; then back to play.
-        public const float DescentLength = 6f;
+        // ---------------- the descent ----------------
+        // An in-engine cutscene when Rivet reaches the first blast shield (Matt), driven by RivetGame (descentT
+        // 0..Length; < 0 = not playing). Until then it hangs up in the dark, coiled, its eye shut.
+        // 0-0.6 high in the dark, lenses glimmering; 0.6-2.4 it lowers on its cables, tentacles coiled, eye shut;
+        // 2.4-2.8 a jolt to a stop and the tentacles uncoil; 2.8-5.6 they rear and wave, writhing and crackling, and the
+        // eye snaps open at 3.4; 5.6-6.6 they settle to rest over the floor; then back to play.
+        public const float DescentLength = 6.6f, EyeOpensAt = 3.4f, JoltAt = 2.4f;
         public float descentT = -1;
         public bool Descending => descentT >= 0;
+        public bool hidden = true;
         public Vector3 HomeWorld => transform.TransformPoint(rigHome);
         bool eyeOpened;
 
         void UpdateDescent(float t)
         {
-            float drop = t < 1.2f ? 4.4f : t < 2.6f ? Mathf.Lerp(4.4f, 0, Mathf.SmoothStep(0, 1, (t - 1.2f) / 1.4f)) : 0;
-            float jolt = t > 2.6f && t < 3.0f ? Mathf.Sin((t - 2.6f) * 40) * 0.06f * (1 - (t - 2.6f) / 0.4f) : 0;
+            float drop = t < 0.6f ? 4.4f : t < JoltAt ? Mathf.Lerp(4.4f, 0, Mathf.SmoothStep(0, 1, (t - 0.6f) / 1.8f)) : 0;
+            float jolt = t > JoltAt && t < JoltAt + 0.4f ? Mathf.Sin((t - JoltAt) * 40) * 0.06f * (1 - (t - JoltAt) / 0.4f) : 0;
             rig.root.localPosition = rigHome + new Vector3(0, drop + jolt, 0);
-            rig.root.localRotation = Quaternion.Euler(0, 0, t > 1.2f && t < 2.6f ? Mathf.Sin(t * 2.2f) * 3 : 0);
-            // the eye: shut until it snaps open at 3.8 s
-            float open = t < 3.8f ? 0 : Mathf.Clamp01((t - 3.8f) / 0.15f);
-            float flare = t < 3.8f ? 0 : 1 + 2.5f * Mathf.Exp(-(t - 3.8f) * 2.5f);
+            rig.root.localRotation = Quaternion.Euler(0, 0, t > 0.6f && t < JoltAt ? Mathf.Sin(t * 2.2f) * 3 : t > JoltAt ? Mathf.Sin(t * 1.4f) * 1.2f : 0);
+            // the eye: shut until it snaps open
+            float open = t < EyeOpensAt ? 0 : Mathf.Clamp01((t - EyeOpensAt) / 0.15f);
+            float flare = t < EyeOpensAt ? 0 : 1 + 2.5f * Mathf.Exp(-(t - EyeOpensAt) * 2.5f);
             rig.irisMat.SetColor("_EmissionColor", Magenta * 1.6f * open * flare);
             rig.pupilMat.SetColor("_EmissionColor", Magenta * 6f * open * flare);
             rig.pupil.gameObject.SetActive(open > 0);
@@ -217,27 +220,38 @@ namespace Rivet.Game
             rig.lensMat.SetColor("_EmissionColor", Magenta * (2.5f + 0.8f * Mathf.Sin(t * 5)));
             eyeLight.intensity = 5 * open * flare;
             if (open > 0 && !eyeOpened) { eyeOpened = true; if (fx) fx.Sparks(rig.pupil.position, 30, Magenta); }
-            if (t < 3.8f) eyeOpened = false;
-            // tentacles: coiled under the collar, then uncoiling down to their rest
-            float uncoil = Mathf.SmoothStep(0, 1, Mathf.Clamp01((t - 2.6f) / 1.0f));
+            if (t < EyeOpensAt) eyeOpened = false;
+            // tentacles: coiled under the collar; uncoiling into a menacing wave; settling to rest
+            float uncoil = Mathf.SmoothStep(0, 1, Mathf.Clamp01((t - JoltAt) / 0.8f));
+            float settle = Mathf.SmoothStep(0, 1, Mathf.Clamp01((t - 5.6f) / 1.0f));
             for (int i = 0; i < w.tentacles.Count; i++)
             {
                 var r = Root(i);
-                float side = (w.tentacles[i].rootX - w.def.cx) >= 0 ? 1 : -1;
+                float side = (w.tentacles[i].rootX - w.def.cx) >= 0 ? 1 : -1, spread = Mathf.Abs(w.tentacles[i].rootX - w.def.cx) / 100f;
                 var tipC = r + new Vector3(side * 0.25f, -0.35f, -0.1f);
                 var coil = Curve(r, r + new Vector3(side * 0.7f, -0.9f, 0), tipC + new Vector3(-side * 0.6f, -0.5f, 0), tipC);
+                var wave = WavePose(i, side, spread, t);
                 var rest = RestPose(i, t);
                 var p = new Vector3[coil.Length];
-                for (int k = 0; k < p.Length; k++) p[k] = Vector3.Lerp(coil[k], rest[k], uncoil);
+                for (int k = 0; k < p.Length; k++) p[k] = Vector3.Lerp(Vector3.Lerp(coil[k], wave[k], uncoil), rest[k], settle);
                 pose[i] = p;
                 Lay(rig, i, p);
                 rig.tentacleMats[i].color = new Color(0.66f, 0.67f, 0.7f);
-                float crackle = t > 2.6f && t < 3.8f ? 0.6f * Mathf.PerlinNoise(t * 30, i) : 0.1f;
+                float crackle = t > JoltAt && t < 5.8f ? 0.35f + 0.9f * Mathf.PerlinNoise(t * 30, i) : 0.1f;
                 rig.tentacleMats[i].SetColor("_EmissionColor", Crackle * crackle);
-                if (fx && t > 2.6f && t < 3.6f && UnityEngine.Random.value < 0.15f) fx.Sparks(rig.tips[i].position, 1, Crackle);
+                if (fx && t > JoltAt && t < 5.6f && UnityEngine.Random.value < 0.2f) fx.Sparks(rig.tips[i].position, 1, Crackle);
                 joints[i].gameObject.SetActive(false);
             }
             beam.gameObject.SetActive(false); floorGlow.gameObject.SetActive(false); beamLight.intensity = 0;
+        }
+
+        // reared up and out to its side, each one writhing on its own beat: an S that curls and uncurls, the tip lashing
+        Vector3[] WavePose(int i, float side, float spread, float t)
+        {
+            var r = Root(i);
+            float ph = i * 1.37f, a = Mathf.Sin(t * 2.6f + ph), b = Mathf.Sin(t * 1.9f + ph * 2);
+            var tip = r + new Vector3(side * (1.3f + spread * 0.9f + 0.35f * a), -0.6f + 0.9f * b, -0.5f + 0.2f * a);
+            return Curve(r, r + new Vector3(side * (0.3f + 0.4f * b), -1.3f, 0), tip + new Vector3(-side * 0.6f * a, -1.0f - 0.4f * b, 0), tip);
         }
 
         Vector3 Root(int i) => rig.root.localPosition + new Vector3((w.tentacles[i].rootX - w.def.cx) / 100f * 0.55f, -1.1f, -0.55f);   // the sockets on the collar
@@ -286,6 +300,7 @@ namespace Rivet.Game
             float dt = Time.deltaTime, t = Time.time;
 
             if (Descending) { UpdateDescent(descentT); return; }
+            if (hidden) { UpdateDescent(0); return; }   // up in the dark until Rivet reaches the shields and it comes down
             if (w.state is RivetSim.WatcherState.Dying or RivetSim.WatcherState.Dead) { UpdateDeath(dt, t); return; }
             if (seenState is RivetSim.WatcherState.Dying or RivetSim.WatcherState.Dead) Restore();   // put back (resume after game over)
             seenState = w.state;

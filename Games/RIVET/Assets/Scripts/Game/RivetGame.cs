@@ -192,38 +192,72 @@ namespace Rivet.Game
             fade = 1;
             ui.ShowGame();
             ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f);
-            // Level 5: The Watcher descends from the dark as the level loads (storyboard v0.1, Matt approved)
-            if (watcherFx && mode == Mode.Story) { watcherFx.descentT = 0; descentCam = new Vector2(camX, camY); ui.HideAll(); }
+            descentPlayed = false;
         }
 
-        Vector2 descentCam;
+        // The Watcher's descent (Matt): when Rivet reaches the first blast shield the game cuts to an in-engine shot of it
+        // coming down out of the dark and waving its tentacles, then cuts back to play. The sim waits; Jump or Esc skips.
+        //  0.0-2.4 low angle from the floor by the shield, looking up into the dark as it lowers on its cables
+        //  2.4-4.6 a closer shot from below: the jolt, the tentacles uncoil and rear, writhing; the eye snaps open
+        //  4.6-6.6 over Rivet's shoulder: the whole thing over the well, the tentacles still waving, then settling
+        bool descentPlayed;
+        float descentFov;
 
-        // The descent: the sim waits while the camera rises to the Watcher and comes back. Jump or Esc skips it.
+        void StartDescent()
+        {
+            if (!watcherFx || descentPlayed) { if (watcherFx) watcherFx.hidden = false; return; }
+            descentPlayed = true;
+            watcherFx.descentT = 0; descentFov = cam.fieldOfView;
+            ui.HideAll();
+        }
+
         bool UpdateDescent(bool skip)
         {
             if (!watcherFx || !watcherFx.Descending) return false;
             float t = watcherFx.descentT += Time.deltaTime;
             if (skip || t >= WatcherVisuals.DescentLength)
             {
-                watcherFx.descentT = -1;
+                watcherFx.descentT = -1; watcherFx.hidden = false;
+                cam.fieldOfView = descentFov;
                 ui.ShowGame();
-                ui.Banner("THE WATCHER", "Slam its tentacles: twice each", 3f, new Color(1f, 0.35f, 0.7f));
+                UpdateCamera(10f);
                 return false;
             }
             var w = sim.watcher;
-            // the well's view: centred on the arena, high enough to frame the eye and the floor
-            var well = new Vector2(Mathf.Clamp(w.def.cx - W / 2, -140, sim.level.xMax - W), w.EyeY - 140);
-            float k = t < 1.2f ? Mathf.SmoothStep(0, 1, t / 1.2f) : t < 5f ? 1 : 1 - Mathf.SmoothStep(0, 1, (t - 5f) / 1f);
-            camX = Mathf.Lerp(descentCam.x, well.x, k); camY = Mathf.Lerp(descentCam.y, well.y, k);
-            if (t > 2.6f && t < 2.7f) shake = 5;          // the jolt
-            if (t > 3.8f && t < 3.9f) shake = 8;          // the eye snaps open
+            var eye = watcherFx.HomeWorld;   // where the eye hangs once it has come down
+            var floor = RivetSpace.ToWorld(sim.x, w.def.y);
+            var me = RivetSpace.ToWorld(sim.x, sim.y);
+            Vector3 pos, look; float fov;
+            if (t < WatcherVisuals.JoltAt)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / WatcherVisuals.JoltAt);
+                pos = new Vector3(floor.x + 2.2f, floor.y + 0.3f, -5.5f);
+                look = Vector3.Lerp(eye + new Vector3(0, 4.4f, 0), eye + new Vector3(0, 0.4f, 0), k);   // the tilt follows it down
+                fov = 50;
+            }
+            else if (t < 4.6f)
+            {
+                float k = (t - WatcherVisuals.JoltAt) / (4.6f - WatcherVisuals.JoltAt);
+                pos = eye + new Vector3(-1.2f + 0.6f * k, -3.4f, -6.5f + 0.8f * k);
+                look = eye + new Vector3(0, -1.2f, 0);
+                fov = 50;
+            }
+            else
+            {
+                float k = Mathf.SmoothStep(0, 1, (t - 4.6f) / 2f);
+                pos = me + new Vector3(-1.6f, 0.7f, -4.2f - 0.8f * k);
+                look = Vector3.Lerp(eye + new Vector3(-1.0f, -1.0f, 0), eye + new Vector3(-1.6f, -1.8f, 0), k);
+                fov = 50;
+            }
+            if (t > WatcherVisuals.JoltAt && t < WatcherVisuals.JoltAt + 0.1f) shake = 6;            // the jolt
+            if (t > WatcherVisuals.EyeOpensAt && t < WatcherVisuals.EyeOpensAt + 0.1f) shake = 9;    // the eye snaps open
             shake = Mathf.Max(0, shake - Time.deltaTime * 20);
-            float sx = (Random.value - 0.5f) * shake * 2, sy = (Random.value - 0.5f) * shake * 2;
-            float dist = (H / 2 / RivetSpace.PxPerUnit) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            cam.transform.position = RivetSpace.ToWorld(camX + W / 2 + sx, camY + H / 2 + sy, -dist);
-            cam.transform.rotation = Quaternion.identity;
-            if (t - Time.deltaTime < 1.2f && t >= 1.2f) audioFx.Play("watcherWakes");
-            if (t - Time.deltaTime < 3.8f && t >= 3.8f) audioFx.Play("eyeCharge");
+            var jitter = (Vector3)(Random.insideUnitCircle * shake * 0.004f);
+            cam.fieldOfView = fov;
+            cam.transform.position = pos + jitter;
+            cam.transform.rotation = Quaternion.LookRotation(look - pos);
+            if (t - Time.deltaTime < 0.6f && t >= 0.6f) audioFx.Play("watcherWakes");
+            if (t - Time.deltaTime < WatcherVisuals.EyeOpensAt && t >= WatcherVisuals.EyeOpensAt) audioFx.Play("eyeCharge");
             acc = 0;
             UpdateVisuals();
             return true;
@@ -808,6 +842,7 @@ namespace Rivet.Game
             // the cost, and below it the meter the orbs drain into (on the wall face above the opening)
             bayPlate = SignPlates.Text(props, $"{cb.cost}", RivetSpace.ToWorld(cb.x0 + 18, cb.top - 126, -0.86f), 0.2f, Color.white); // above the meter: bays sit at the right edge of the screen
             bayPlate.name = "Bay Plate";
+            bayPlate.gameObject.SetActive(!RivetUI.NoText);
             bayMeter = BayMeter.Build(props, cb);
             PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 4.5f);
         }
@@ -1083,7 +1118,7 @@ namespace Rivet.Game
             if (state == State.Editor) { UpdateVisuals(); return; } // the editor owns the camera and input
             // Shift + I + O on the title reveals the hidden Edit button (spec section 13)
             if (state == State.Title && kb != null && kb.shiftKey.isPressed && kb.iKey.isPressed && kb.oKey.isPressed) ui.SetEditUnlocked(true);
-            if (signsRoot) signsRoot.SetActive(state != State.Title);
+            if (signsRoot) signsRoot.SetActive(state != State.Title && !RivetUI.NoText);
             if (state != State.Playing)
             {
                 audioFx.SetHum(false, 0, false);
@@ -1278,7 +1313,7 @@ namespace Rivet.Game
                     case SimEvent.TentacleHit: shake = Mathf.Max(shake, 4); break;
                     case SimEvent.TentacleSnap: shake = Mathf.Max(shake, 6); break;
                     case SimEvent.WatcherCrash: shake = Mathf.Max(shake, 12); break;
-                    case SimEvent.WatcherWakes: shake = Mathf.Max(shake, 3); break;   // its banner shows as the descent ends
+                    case SimEvent.WatcherWakes: StartDescent(); break;
                     case SimEvent.TeleporterOn: ui.Banner("THE TELEPORTER IS LIVE", "", 3f); break;
                     case SimEvent.TurretFire:
                         if (powerFx) for (int i = 0; i < sim.level.turrets.Count; i++) if (sim.bolts.Count > 0 && Mathf.Abs(sim.bolts[^1].pos.x - sim.level.turrets[i].x) < 30 && Mathf.Abs(sim.bolts[^1].pos.y - sim.level.turrets[i].y) < 1) powerFx.OnTurretFire(i);

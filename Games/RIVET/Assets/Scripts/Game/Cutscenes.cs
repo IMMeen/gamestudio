@@ -99,6 +99,7 @@ namespace Rivet.Game
             BuildSet();
             chrome.SetActive(true);
             skipLabel.text = which == Scene.Intro ? "Skip intro" : "Skip";
+            skipButton.SetActive(!RivetUI.NoText);   // Jump or Esc still skips
             RebuildDots();
             // every cutscene plays out by itself as an in-engine animation (Matt): no advance button or progress dots, only Skip
             nextLabel.transform.parent.gameObject.SetActive(false);
@@ -126,7 +127,7 @@ namespace Rivet.Game
                 barsOutT -= Time.deltaTime;
                 float k = Mathf.Clamp01(barsOutT / 0.8f);
                 topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, 64 * k * k);
-                if (barsOutT <= 0) { chrome.SetActive(false); topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, 64); skipButton.SetActive(true); }
+                if (barsOutT <= 0) { chrome.SetActive(false); topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, 64); skipButton.SetActive(!RivetUI.NoText); }
                 return;
             }
             if (!Playing) return;
@@ -278,15 +279,15 @@ namespace Rivet.Game
             Box("Back Wall", t, new Vector3(0, 2.5f, 2.3f), new Vector3(10, 5, 0.2f), graphite);
             var hex = HexPrism();
             var rng = new System.Random(31);
-            const float r = 0.5f, w = r * 1.732f;   // large panels: a calmer wall (Matt)
-            for (int row = 0; row < 8; row++)
-                for (int col = -6; col <= 6; col++)
+            const float r = 1.0f, w = r * 1.732f;   // large panels: a calm wall (Matt)
+            for (int row = 0; row < 5; row++)
+                for (int col = -4; col <= 4; col++)
                 {
                     if (rng.NextDouble() < 0.04) continue; // a panel fallen out
                     var go = new GameObject("Vault Panel");
                     go.transform.SetParent(t, false);
                     go.transform.localPosition = new Vector3(col * w + (row % 2) * w / 2, row * r * 1.5f, 2.17f);
-                    float inset = 0.9f + (float)rng.NextDouble() * 0.04f;
+                    float inset = 0.945f + (float)rng.NextDouble() * 0.02f;
                     go.transform.localScale = new Vector3(r * inset, r * inset, 0.05f + (float)rng.NextDouble() * 0.03f);
                     go.transform.localEulerAngles = new Vector3(0, 0, (float)rng.NextDouble() * 2 - 1);
                     go.AddComponent<MeshFilter>().sharedMesh = hex;
@@ -1068,7 +1069,7 @@ namespace Rivet.Game
             var dusty = Lit(new Color(0.2f, 0.2f, 0.21f), 0.2f, 0.12f); dusty.SetFloat("_Cull", 0);
             Box("Vault Wall", parent, new Vector3((x0 + x1) / 2, (y0 + y1) / 2, z + 0.1f), new Vector3(x1 - x0, y1 - y0, 0.1f), Lit(new Color(0.08f, 0.085f, 0.1f), 0.5f, 0.3f));
             var rng = new System.Random(seed);
-            const float r = 0.5f, w = r * 1.732f;
+            const float r = 1.0f, w = r * 1.732f;
             int row = 0;
             for (float y = y0; y < y1; y += r * 1.5f, row++)
                 for (float x = x0; x < x1; x += w)
@@ -1076,7 +1077,7 @@ namespace Rivet.Game
                     if (rng.NextDouble() < 0.04) continue;
                     var go = new GameObject("Vault Panel"); go.transform.SetParent(parent, false);
                     go.transform.localPosition = new Vector3(x + (row % 2) * w / 2, y, z);
-                    float s = r * (0.9f + (float)rng.NextDouble() * 0.04f);
+                    float s = r * (0.945f + (float)rng.NextDouble() * 0.02f);
                     go.transform.localScale = new Vector3(s, s, 0.06f);
                     go.AddComponent<MeshFilter>().sharedMesh = hex;
                     go.AddComponent<MeshRenderer>().sharedMaterial = rng.NextDouble() < 0.3 ? dusty : panel;

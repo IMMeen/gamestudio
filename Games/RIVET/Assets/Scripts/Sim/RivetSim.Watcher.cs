@@ -20,7 +20,7 @@ namespace Rivet.Sim
         public const float WATCHER_EYE_Y = 0;                       // the eye's height (px, y down) above the arena floor at 460
         // faster since v0.8.1 (Matt: the player should feel the threat): tells, pins and rests by phase 1/2/3
         static readonly float[] LashRear = { 0.6f, 0.55f, 0.5f }, LashPin = { 1.7f, 1.4f, 1.2f }, Rest = { 1.0f, 0.75f, 0.55f }, BlastCharge = { 0.9f, 0.8f, 0.65f };
-        public const float LASH_RETRACT = 0.4f, LASH_HALF = 100, LASH_THICK = 26;   // a dodge from a standstill (118 px) takes about 0.49 s
+        public const float LASH_RETRACT = 0.4f, LASH_HALF = 100, LASH_THICK = 26, SHIELD_GAP = 10;   // a dodge from a standstill (118 px) takes about 0.49 s
         public const float BLAST_SPEED = 600, BLAST_FOOT = 110, BLAST_HW = 24;
         public static float RearTime(int phase) => LashRear[phase - 1];
         public static float ChargeTime(int phase) => BlastCharge[phase - 1];
@@ -121,12 +121,13 @@ namespace Rivet.Sim
                         if (tn.t >= LashRear[ph - 1])
                         {
                             tn.state = TentacleState.Pinned; tn.t = 0;
+                            tn.aim = ShieldStop(tn.rootX, tn.aim);
                             tn.x0 = Mathf.Max(d.x0, tn.aim - LASH_HALF); tn.x1 = Mathf.Min(d.x1, tn.aim + LASH_HALF);
-                            // it lands on the floor beside a blast shield, not over it
+                            // never over a shield: it lies on the floor beside one
                             foreach (var c in level.crates)
                             {
-                                if (c.xMax <= tn.aim && c.xMax > tn.x0) tn.x0 = c.xMax;
-                                else if (c.x >= tn.aim && c.x < tn.x1) tn.x1 = c.x;
+                                if (c.xMax <= tn.aim && c.xMax + SHIELD_GAP > tn.x0) tn.x0 = c.xMax + SHIELD_GAP;
+                                else if (c.x >= tn.aim && c.x - SHIELD_GAP < tn.x1) tn.x1 = c.x - SHIELD_GAP;
                             }
                             events.Add(SimEvent.LashStrike);
                         }
@@ -207,13 +208,15 @@ namespace Rivet.Sim
                     else
                     {
                         int n = ph >= 2 ? 2 : 1;
+                        float first = x;
                         for (int k = 0; k < n; k++)
                         {
-                            float aim = k == 0 ? x : (x < d.cx ? x + 2 * LASH_HALF + 60 : x - 2 * LASH_HALF - 60);
+                            float aim = k == 0 ? x : (first < d.cx ? first + 2 * LASH_HALF + 60 : first - 2 * LASH_HALF - 60);
                             aim = Mathf.Clamp(aim, d.x0 + 40, d.x1 - 40);
                             var tn = PickTentacle(aim);
                             if (tn == null) break;
-                            tn.state = TentacleState.Rear; tn.t = 0; tn.aim = aim;
+                            tn.state = TentacleState.Rear; tn.t = 0; tn.aim = ShieldStop(tn.rootX, aim);
+                            if (k == 0) first = tn.aim;
                         }
                         w.lashesSinceBlast++;
                         events.Add(SimEvent.LashRear);
@@ -222,6 +225,20 @@ namespace Rivet.Sim
                 }
             }
             return defeated;
+        }
+
+        // A blast shield between a tentacle's root and its aim stops it (Matt): it comes down against the shield's near
+        // face instead, and Rivet behind the shield is safe. Returns the aim it actually strikes.
+        float ShieldStop(float rootX, float aim)
+        {
+            Rect? stop = null;
+            foreach (var c in level.crates)
+            {
+                bool between = rootX < aim ? c.xMax > rootX && c.x < aim + LASH_HALF : c.x < rootX && c.xMax > aim - LASH_HALF;
+                if (between && (stop == null || Mathf.Abs(c.center.x - rootX) < Mathf.Abs(stop.Value.center.x - rootX))) stop = c;
+            }
+            if (stop is Rect s) return rootX < aim ? Mathf.Min(aim, s.x - SHIELD_GAP - LASH_HALF) : Mathf.Max(aim, s.xMax + SHIELD_GAP + LASH_HALF);
+            return aim;
         }
 
         // The resting, unbroken tentacle whose root is nearest the aim.

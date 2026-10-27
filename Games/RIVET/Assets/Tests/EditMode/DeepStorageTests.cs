@@ -668,8 +668,8 @@ namespace Rivet.Tests
                     {
                         float d = (move > 0 ? c.x - sim.x : sim.x - c.xMax);
                         bool beyond = float.IsNaN(goal) || (move > 0 ? goal > c.x : goal < c.xMax);
-                        foreach (var tn in w.tentacles)   // never hop down onto a live tentacle lying beyond it
-                            if (tn.state == RivetSim.TentacleState.Pinned && (move > 0 ? tn.x0 < c.xMax + 140 && tn.x1 > c.xMax : tn.x1 > c.x - 140 && tn.x0 < c.x)) beyond = false;
+                        foreach (var tn in w.tentacles)   // never hop down onto a live tentacle lying beyond it (but the one it's going for, stopped by this shield, it hops up to and slams)
+                            if (tn.state == RivetSim.TentacleState.Pinned && tn != pinned && (move > 0 ? tn.x0 < c.xMax + 140 && tn.x1 > c.xMax : tn.x1 > c.x - 140 && tn.x0 < c.x)) beyond = false;
                         if (d > 0 && d < 40 && beyond) sim.PressJump();
                     }
                 int before = w.hp, hurtsBefore = sim.hurts;

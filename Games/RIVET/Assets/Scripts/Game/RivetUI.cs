@@ -28,7 +28,10 @@ namespace Rivet.Game
 
         public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels, Sandbox, ResumeCheckpoint, RestartLevel;
         UnityEngine.UI.Button customButton, editButton;
-        TextMeshProUGUI soundLabel;
+        TextMeshProUGUI soundLabel; GameObject soundButton;
+        // No text on screen during play (Matt, v0.8.7): no level name, orb count, banners, notes or hints; the shafts'
+        // height meter and the health hexagons stay. Menus keep their text.
+        public static readonly bool NoText = true;
 
         internal static TMP_FontAsset DisplayFont, BodyFont;
 
@@ -94,7 +97,7 @@ namespace Rivet.Game
             var srt = (RectTransform)sound.transform;
             srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(1, 1); srt.anchoredPosition = new Vector2(-12, -10); srt.sizeDelta = new Vector2(110, 22);
             sound.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
-            soundLabel = sound.GetComponentInChildren<TextMeshProUGUI>();
+            soundLabel = sound.GetComponentInChildren<TextMeshProUGUI>(); soundButton = sound.gameObject;
 
             // fade covers everything, never blocks clicks
             fadeImage = Img("Fade", root, Color.black);
@@ -254,7 +257,7 @@ namespace Rivet.Game
 
         List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton, challengeButton, sandboxButton;
 
-        public void ShowWallet(bool show) => walletGroup.gameObject.SetActive(show);
+        public void ShowWallet(bool show) => walletGroup.gameObject.SetActive(show && !NoText);
 
         public void SetRooftopAvailable(bool available)
         {
@@ -424,6 +427,7 @@ namespace Rivet.Game
 
             // Rivet's health hexagons, top left above everything else, and the bosses' red ones (HealthHud)
             Health = HealthHud.Create(h);
+            if (NoText) foreach (var g in new Component[] { levelName, walletGroup, walletNote, bannerBig, bannerSmall, jumpOffline }) g.gameObject.SetActive(false);
         }
 
         // ---------------- public API ----------------
@@ -485,7 +489,7 @@ namespace Rivet.Game
         public void UpdateHud(int orbs, bool jumpOff, float heightFraction, IReadOnlyList<bool> checkpointsActive)
         {
             wallet.text = orbs.ToString();
-            jumpOffline.gameObject.SetActive(jumpOff);
+            jumpOffline.gameObject.SetActive(jumpOff && !NoText);
             if (meter.gameObject.activeSelf)
             {
                 meterMarker.anchorMin = meterMarker.anchorMax = new Vector2(0.5f, Mathf.Clamp01(heightFraction));
@@ -548,6 +552,7 @@ namespace Rivet.Game
         void Update()
         {
             if (reenableModule) { module.enabled = true; reenableModule = false; }
+            if (NoText) soundButton.SetActive(MenuOpen);   // only on the menus; M still toggles the sound in play
 
             // The first press that wakes a controller is ignored so it can't pick a menu item (spec section 3).
             var pad = Gamepad.current;
