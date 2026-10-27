@@ -239,7 +239,10 @@ namespace Rivet.Game
         // small around him. 1 hanging, 2 the tremor, 3 the beam fails and he drops, 4 on the floor, 5 his eye wakes.
         static readonly Color Magenta = new(1f, 0.16f, 0.62f), BeamColor = new(0.72f, 0.9f, 1f), StripWhite = new(0.8f, 0.9f, 1f), Emergency = new(1f, 0.3f, 0.1f);
         const float BeamTop = 2.05f, BeamBottom = 0.17f, HangY = 1.15f, DaisTop = 0.12f, HangTilt = 10f;
-        static readonly Vector3 FloorSpot = new(0.30f, 0.18f, -0.65f); // where Rivet lies after rolling off the dais: on the cable's line
+        static readonly Vector3 FloorSpot = new(0.38f, 0.18f, -1.0f);  // where Rivet comes to rest on the floor, clear of the dais (front edge z -0.65)
+        static readonly Vector3 HopLand = new(0.22f, 0.18f, -0.88f);   // where his bounce over the lip lands
+        const float HopStart = 0.32f, HopTime = 0.5f, HopApex = 0.3f, RivetRadius = 0.18f;
+        bool hopLanded;
 
         Material shaftMat, coreMatBeam;
         Material plateMat, beamMat, beamGlowMat, ringGlowMat, stripMat;
@@ -435,7 +438,7 @@ namespace Rivet.Game
         void SetupIntroTimeline()
         {
             var t = setRoot.transform;
-            introT = prevIntroT = 0; introLanded = false; cracksMade = false; dustMade = false; cablePrevOmega = 0; Skipped = false;
+            introT = prevIntroT = 0; introLanded = false; cracksMade = false; dustMade = false; hopLanded = false; cablePrevOmega = 0; Skipped = false;
             rivet = SpawnRivet(t, new Vector3(0, HangY, 0), dusty: true);   // he has been in storage a long time
             rivet.localRotation = Quaternion.Euler(HangTilt, 0, 0);
             SetCore(0, RivetGame.EyeBlue);
@@ -585,16 +588,39 @@ namespace Rivet.Game
                         Dust(root, new Vector3(0, DaisTop + 0.02f, 0), 30);
                     }
                     float since = ft - landT;
-                    // a bounce, then he rolls forward off the dais lip to the floor and rocks to rest
-                    float bounce = Mathf.Abs(Mathf.Sin(since * 14)) * 0.05f * Mathf.Exp(-since * 7);
-                    float k = Smoother((since - 0.25f) / 0.9f);
-                    var p = Vector3.Lerp(landedAt, FloorSpot, k);
-                    p.y = Mathf.Lerp(landedAt.y, FloorSpot.y, Smoother((k - 0.35f) / 0.3f)) + bounce;   // off the lip
+                    // He never rolls through the dais or its emitter ring (Matt): a settle on the dais, then he bounces up
+                    // and out over the ring and the lip, lands on the floor clear of the dais, and rolls to rest.
+                    var away = (FloorSpot - landedAt); away.y = 0; away.Normalize();
+                    var axis = Vector3.Cross(Vector3.up, away);
+                    Vector3 p; float turned;
+                    if (since < HopStart)
+                    {
+                        p = landedAt + new Vector3(0, Mathf.Abs(Mathf.Sin(since * 14)) * 0.05f * Mathf.Exp(-since * 7), 0);
+                        turned = 0;
+                    }
+                    else if (since < HopStart + HopTime)
+                    {
+                        // the hop: a parabola from the dais centre to the floor, its apex high enough to clear the ring
+                        float u = (since - HopStart) / HopTime;
+                        p = Vector3.Lerp(landedAt, HopLand, u);
+                        p.y = Mathf.Lerp(landedAt.y, HopLand.y, u) + 4 * HopApex * u * (1 - u);
+                        turned = u * 120;
+                        if (u > 0.97f && !hopLanded) { hopLanded = true; Dust(root, HopLand + new Vector3(0, -0.16f, 0), 22); if (audioFx) audioFx.Play("bonk", 0.8f); }
+                    }
+                    else
+                    {
+                        // a small bounce where he lands, then a roll along the floor to rest
+                        float s2 = since - HopStart - HopTime;
+                        float k = Smoother(s2 / 0.7f);
+                        p = Vector3.Lerp(HopLand, FloorSpot, k) + new Vector3(0, Mathf.Abs(Mathf.Sin(s2 * 16)) * 0.035f * Mathf.Exp(-s2 * 9), 0);
+                        turned = 120 + k * Vector3.Distance(HopLand, FloorSpot) / RivetRadius * Mathf.Rad2Deg;
+                    }
                     rivet.localPosition = p;
-                    var spin = Quaternion.AngleAxis(-k * 160, Vector3.Cross(Vector3.up, (FloorSpot - landedAt).normalized));
-                    var rock = Quaternion.Euler(0, 0, 4 * Mathf.Sin(since * 6) * Mathf.Exp(-(since - 1.15f) * 3) * (k >= 1 ? 1 : 0));
-                    rivet.localRotation = k < 1 ? Quaternion.Slerp(spin * landedRot, RestPose, Smoother((k - 0.5f) * 2)) : RestPose * rock;
-                    if (!dustMade && k >= 1) { dustMade = true; Dust(root, FloorSpot + new Vector3(0, 0.02f, 0), 18); }
+                    var spin = Quaternion.AngleAxis(-turned, axis) * landedRot;
+                    float settle = Smoother((since - HopStart - HopTime - 0.35f) / 0.4f);
+                    var rock = Quaternion.Euler(0, 0, 4 * Mathf.Sin(since * 6) * Mathf.Exp(-(since - 1.6f) * 3) * settle);
+                    rivet.localRotation = Quaternion.Slerp(spin, RestPose * rock, settle);
+                    if (!dustMade && settle >= 1) { dustMade = true; Dust(root, FloorSpot + new Vector3(0, 0.02f, 0), 18); }
                 }
             }
             // the wake-up wobble (after the axial cut, so the cut itself is a perfect match)
