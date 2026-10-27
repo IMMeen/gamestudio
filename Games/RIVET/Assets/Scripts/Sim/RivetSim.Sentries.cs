@@ -26,6 +26,9 @@ namespace Rivet.Sim
         public const float ROLLER_CHARGE = 0.6f, ROLLER_FIRE = 0.15f, ROLLER_COOL = 1.4f, ROLLER_RANGE = 480, ROLLER_BEAM_Y = 30;
         public const float BOLT_SPEED = 520, BOLT_HALF = 20, ROLLER_BOLT_R = 7, ROLLER_PUSH = 230;
         public const float SPARKER_R = 15, SPARKER_PATROL = 70, SPARKER_SEE = 360, SPARKER_LOCK = 1.0f, SPARKER_DIVE = 600, SPARKER_BURST = 75;
+        // Sparkers from the wall (Matt): a hexagon door on the back wall slides up (SPARKER_DOOR s), the Sparker comes
+        // out of it (until SPARKER_EMERGE s) and, if Rivet is below, dives at once after a short lock (SPARKER_SNAP s).
+        public const float SPARKER_DOOR = 0.15f, SPARKER_EMERGE = 0.45f, SPARKER_SNAP = 0.4f, DOOR_INSET = 160;
 
         public enum RollerState { Patrol, Turn, Pursue, Charge, Fire, Cool, Destroyed }
         public class Roller
@@ -41,8 +44,9 @@ namespace Rivet.Sim
         public class Sparker
         {
             public SparkerDef def; public SparkerState state; public float x, y, t, phase; public int dir = 1, dock = -1;
-            public Vector2 target, from;
-            public bool fromLevel => dock == -1;   // -1: placed in the level; 0+: from a dock; -2: from the Watcher's vents
+            public Vector2 target, from, door;
+            public float lockTime = SPARKER_LOCK;
+            public bool fromLevel => dock == -1;   // -1: placed in the level; 0+: from a dock; -2: from the Watcher's wall doors
             public bool Alive => state != SparkerState.Gone;
         }
 
@@ -57,6 +61,7 @@ namespace Rivet.Sim
         public readonly List<Hatch> hatches = new();
         public readonly List<Vector2> bursts = new();      // Sparker bursts this step (for the visuals)
         readonly List<float> dockT = new();
+        bool watcherAttacking;   // set by the Watcher each step (last step's value is read here)
         public bool SentrySeesRivet { get; private set; }
 
         void InitSentries(LevelDef def)
@@ -277,7 +282,8 @@ namespace Rivet.Sim
                 if (dockT[i] <= 0 && mine < d.max)
                 {
                     dockT[i] = d.interval;
-                    sparkers.Add(new Sparker { def = new SparkerDef(d.x + d.dir * 60, d.y, d.x0, d.x1), state = SparkerState.Emerge, x = d.x, y = d.y, dock = i, dir = d.dir, phase = i * 0.37f });
+                    var door = DockDoor(d);
+                    sparkers.Add(new Sparker { def = new SparkerDef(door.x, door.y, d.x0, d.x1), state = SparkerState.Emerge, x = door.x, y = door.y, door = door, dock = i, dir = d.dir, phase = i * 0.37f });
                     events.Add(SimEvent.SparkerLaunch);
                 }
             }
@@ -288,23 +294,29 @@ namespace Rivet.Sim
                 switch (s.state)
                 {
                     case SparkerState.Emerge:
-                        s.t += dt; s.x += s.dir * 120 * dt;
-                        if (s.t > 0.5f) { s.state = SparkerState.Hover; s.t = 0; }
-                        break;
+                        // the door slides up, it comes out of the wall, and goes straight for him if he's below
+                        s.t += dt;
+                        if (s.t >= SPARKER_EMERGE)
+                        {
+                            s.t = 0;
+                            if (live && Mathf.Abs(x - s.x) < SPARKER_SEE && y > s.y + 20) { s.state = SparkerState.Lock; s.lockTime = SPARKER_SNAP; events.Add(SimEvent.SparkerLock); }
+                            else s.state = SparkerState.Hover;
+                        }
+                        continue;   // inside the wall until then: nothing touches it
                     case SparkerState.Hover:
                     {
                         s.t += dt;
                         s.x += s.dir * SPARKER_PATROL * dt;
                         if (s.x > s.def.x1) { s.x = s.def.x1; s.dir = -1; } else if (s.x < s.def.x0) { s.x = s.def.x0; s.dir = 1; }
                         s.y = s.def.y + 6 * Mathf.Sin((s.t + s.phase * 3) * 3.1f);
-                        if (live && Mathf.Abs(x - s.x) < SPARKER_SEE && y > s.y + 20) { s.state = SparkerState.Lock; s.t = 0; events.Add(SimEvent.SparkerLock); }
+                        if (live && Mathf.Abs(x - s.x) < SPARKER_SEE && y > s.y + 20 && !(s.dock == -2 && watcherAttacking)) { s.state = SparkerState.Lock; s.t = 0; events.Add(SimEvent.SparkerLock); }
                         break;
                     }
                     case SparkerState.Lock:
                         s.t += dt;
                         s.target = new Vector2(x, FloorUnder(x, y));    // the ring follows him until the dive starts
                         SentrySeesRivet = true;
-                        if (s.t >= SPARKER_LOCK) { s.state = SparkerState.Dive; s.t = 0; s.from = new Vector2(s.x, s.y); events.Add(SimEvent.SparkerDive); }
+                        if (s.t >= s.lockTime) { s.state = SparkerState.Dive; s.t = 0; s.from = new Vector2(s.x, s.y); events.Add(SimEvent.SparkerDive); }
                         break;
                     case SparkerState.Dive:
                     {
@@ -324,6 +336,9 @@ namespace Rivet.Sim
             sparkers.RemoveAll(s => s.state == SparkerState.Gone && !s.fromLevel);
             return defeated;
         }
+
+        // A dock's hexagon door on the back wall, in from the side wall it used to sit on
+        public static Vector2 DockDoor(DockDef d) => new(d.x + d.dir * DOOR_INSET, d.y);
 
         bool SparkerTouches(Sparker s)
         {

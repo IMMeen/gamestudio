@@ -44,7 +44,9 @@ namespace Rivet.Game
             // Levels 1-4 brighter (Matt), cold fill; The Watcher's Well stays the dark one
             bool well = def.watcher != null;
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : new Color(0.1f, 0.11f, 0.13f));
+            v.DoorCells(def);
             v.BackWall(def, levelIndex);
+            v.SparkerDoors();
             if (!def.vertical && !well) v.CeilingBand(def);   // the Watcher hangs from the dark above its well
             v.HazardEdges(def);
             if (!well) v.Monitors(def);
@@ -90,18 +92,88 @@ namespace Rivet.Game
 
             var a = new HexBatch(); var b = new HexBatch();
             var rng = new System.Random(1000 + seed);
-            const float r = 0.55f, w = r * 1.732f;   // large panels, so the wall reads calmer behind the play (Matt)
-            int cols = Mathf.CeilToInt((x1 - x0) / 100f / w), rows = Mathf.CeilToInt((bottom - top) / 100f / (r * 1.5f));
+            int cols = Mathf.CeilToInt((x1 - x0) / 100f / HexW), rows = Mathf.CeilToInt((bottom - top) / 100f / (HexR * 1.5f));
             for (int row = 0; row < rows; row++)
                 for (int col = 0; col < cols; col++)
                 {
-                    if (rng.NextDouble() < 0.035) continue;   // a panel shaken out by the tremors
-                    var c = new Vector3(x0 / 100f + col * w + (row % 2) * w / 2, -top / 100f - row * r * 1.5f, WallZ - 0.02f);
+                    bool shaken = rng.NextDouble() < 0.035;   // a panel shaken out by the tremors
+                    var c = CellCentre(def, row, col);
+                    const float r = HexR;
+                    if (shaken || doors.Exists(d => d.row == row && d.col == col)) continue;   // the Sparker doors are built on their own
                     float inset = 0.9f + (float)rng.NextDouble() * 0.04f, depth = 0.05f + (float)rng.NextDouble() * 0.04f;
                     (rng.NextDouble() < 0.3 ? b : a).Add(c, r * inset, depth, (float)rng.NextDouble() * 2 - 1);
                 }
             a.Build("Vault Panels", transform, plain);
             b.Build("Vault Panels (dusty)", transform, dusty);
+        }
+
+        // ---------------- the Sparkers' hexagon doors ----------------
+        // Wall panels that are doors: when a Sparker comes out, its panel slides up suddenly off a dark socket with a
+        // magenta glow inside, then slides back down once it's out (Matt). Docks (Level 4) and the Well's two doors.
+        const float HexR = 0.55f, HexW = HexR * 1.732f;   // large panels, so the wall reads calmer behind the play (Matt)
+        class Door { public int row, col; public Vector2 at; public Transform slab; public Material glow; public float open, hold; }
+        readonly List<Door> doors = new();
+
+        static float WallTop(LevelDef def) => def.vertical ? def.roof - 300 : -300;
+        static Vector3 CellCentre(LevelDef def, int row, int col) =>
+            new(-400 / 100f + col * HexW + (row % 2) * HexW / 2, -WallTop(def) / 100f - row * HexR * 1.5f, WallZ - 0.02f);
+
+        // the wall panel nearest a point in the level (game px): its row and column
+        static (int row, int col) CellAt(LevelDef def, Vector2 p)
+        {
+            var w = RivetSpace.ToWorld(p);
+            int row = Mathf.RoundToInt((-WallTop(def) / 100f - w.y) / (HexR * 1.5f));
+            int col = Mathf.RoundToInt((w.x + 4f - (row % 2) * HexW / 2) / HexW);
+            return (row, col);
+        }
+
+        // where a Sparker's door is on the wall (world), so it can be seen coming out of it
+        public static Vector3 DoorCentre(LevelDef def, Vector2 door) { var (row, col) = CellAt(def, door); return CellCentre(def, row, col); }
+
+        void DoorCells(LevelDef def)
+        {
+            var spots = new List<Vector2>();
+            foreach (var d in def.docks) spots.Add(RivetSim.DockDoor(d));
+            if (def.watcher != null) { spots.Add(RivetSim.VentDoor(def.watcher, -1)); spots.Add(RivetSim.VentDoor(def.watcher, 1)); }
+            foreach (var p in spots) { var (row, col) = CellAt(def, p); doors.Add(new Door { row = row, col = col, at = p }); }
+            this.def = def;
+        }
+
+        LevelDef def;
+
+        void SparkerDoors()
+        {
+            foreach (var d in doors)
+            {
+                var c = CellCentre(def, d.row, d.col);
+                // the socket: dark, with a magenta glow deep inside that brightens as the door opens
+                d.glow = Lit("Door Socket", Color.black, 0, 0.2f, Magenta * 0.05f);
+                var socket = new HexBatch(); socket.Add(new Vector3(c.x, c.y, WallZ - 0.005f), HexR * 0.95f, 0.01f, 0);
+                socket.Build("Sparker Door Socket", transform, d.glow);
+                // the door itself: a wall panel with a hazard-dark band, on its own so it can slide
+                var slab = new GameObject("Sparker Door").transform; slab.SetParent(transform, false); slab.localPosition = c;
+                var panel = new HexBatch(); panel.Add(Vector3.zero, HexR * 0.92f, 0.07f, 0);
+                panel.Build("Panel", slab, plain);
+                var band = new HexBatch(); band.Add(new Vector3(0, 0, -0.072f), HexR * 0.32f, 0.01f, 0);
+                band.Build("Door Lens", slab, Lit("Door Lens", Color.black, 0, 0.3f, Magenta * 0.6f));
+                d.slab = slab;
+            }
+        }
+
+        void UpdateDoors(RivetSim s)
+        {
+            float dt = Time.deltaTime;
+            foreach (var d in doors)
+            {
+                foreach (var sp in s.sparkers)
+                    if (sp.state == RivetSim.SparkerState.Emerge && (sp.door - d.at).sqrMagnitude < 1) d.hold = 0.55f;
+                d.hold -= dt;
+                // up suddenly (in 0.12 s), back down more slowly
+                d.open = d.hold > 0 ? Mathf.MoveTowards(d.open, 1, dt / 0.12f) : Mathf.MoveTowards(d.open, 0, dt / 0.45f);
+                float k = d.hold > 0 ? 1 - (1 - d.open) * (1 - d.open) : d.open * d.open;
+                d.slab.localPosition = CellCentre(def, d.row, d.col) + new Vector3(0, k * HexR * 1.9f, -0.03f * k);
+                d.glow.SetColor("_EmissionColor", Magenta * (0.05f + 1.6f * k));
+            }
         }
 
         // ---------------- lights ----------------
@@ -172,6 +244,7 @@ namespace Rivet.Game
             }
             if (s == null) return;
             UpdateMonitors(s, t);
+            UpdateDoors(s);
             UpdateCable(t);
             foreach (var (plate, h) in hatchViews)
                 if (plate.activeSelf == h.broken)

@@ -8,25 +8,25 @@ namespace Rivet.Game
     // The Watcher's sentries as the sentries concept sheet v0.1 draws them (Docs/DeepStorage_Sentries_Concept_v0.1.png),
     // built from primitives: ceramic white over graphite, dusty, each looking through a magenta lens. The Roller: a
     // squat black metal dome (Matt) on a tracked chassis with two fat wheels and twin emitters; its charge flares the
-    // lens and the emitters, then it spits a short magenta bolt that flies until it hits something. The Sparker: a ceramic ball with one lens, two ion pods and
-    // a capacitor belly that glows white-blue as it arms; while it locks on, a magenta ring marks the floor where it
-    // will dive; its EMP is a white-blue sphere. Wall docks are housings on the walls with a magenta light.
+    // lens and the emitters, then it spits a short magenta bolt that flies until it hits something. The Sparker: a black metal
+    // boomerang with a magenta dome (the Watcher's eye, Matt); its capacitor glows white-blue as it arms; while it locks on, a magenta ring marks the floor where it
+    // will dive; its EMP is a white-blue sphere. Sparkers come out of hexagon doors in the back wall (DeepStorageVisuals' doors).
     public class SentryVisuals : MonoBehaviour
     {
         static readonly Color Magenta = DeepStorageVisuals.Magenta, Emp = new(0.6f, 0.8f, 1f);
 
         Func<RivetSim> sim;
         LevelEffects fx;
-        static Material blackDome, ceramic, graphite, slate, tyre, chevron, chevronDark, beamMat, sightMat, ringMat, burstMat, thruster;
+        static Material blackDome, pupil, ceramic, graphite, slate, tyre, chevron, chevronDark, beamMat, sightMat, ringMat, burstMat, thruster;
 
         class RollerView
         {
             public RivetSim.Roller r; public Transform root, dome, wheelF, wheelB; public Material lens; public Light lensLight;
             public Light beamLight; public bool wrecked; public float spin;
         }
-        class SparkerView
+        public class SparkerView
         {
-            public Transform root, ring; public Material lens, belly; public Light light; public Vector2 last; public float t;
+            public Transform root, ring, body; public Material lens, belly; public Light light; public Vector2 last; public float t, spin;
         }
         class BurstFx { public Transform t; public Light light; public float age; }
         readonly List<RollerView> rollers = new();
@@ -42,7 +42,6 @@ namespace Rivet.Game
             MakeMaterials();
             var s = sim();
             foreach (var r in s.rollers) v.rollers.Add(v.BuildRoller(r));
-            foreach (var d in s.level.docks) v.BuildDock(d);
             return v;
         }
 
@@ -72,6 +71,7 @@ namespace Rivet.Game
             chevron = Lit("Sentry Chevron", new Color(0.8f, 0.8f, 0.8f), 0, 0.1f);
             chevronDark = Lit("Sentry Chevron Dark", new Color(0.1f, 0.11f, 0.12f), 0, 0.1f);
             thruster = Lit("Sparker Thruster", Color.black, 0, 0.1f, Emp * 2.5f);
+            pupil = Lit("Sparker Pupil", Color.black, 0, 0.9f, Color.Lerp(Magenta, Color.white, 0.5f) * 4f);
             beamMat = Additive(LevelLighting.BeamTexture());
             sightMat = Additive(Dashes());
             ringMat = Additive();
@@ -207,27 +207,40 @@ namespace Rivet.Game
         }
 
         // ---------------- Sparker ----------------
-        // 0.30 u across, built around its centre
-        SparkerView BuildSparker()
+        // A black metal boomerang 0.6 u across with a magenta dome on top: the Watcher's eye, watching through each of
+        // them (Matt). Its arms sweep back from the dome; blue-white thrusters under the tips, magenta running lights on
+        // them, a capacitor disc underneath that glows as it arms. Built around its centre, tipped toward the camera so
+        // the V reads from the side view; the body spins like a thrown boomerang while it dives.
+        public SparkerView BuildSparker()
         {
             var v = new SparkerView();
             v.root = new GameObject("Sparker").transform;
             v.root.SetParent(transform, false);
-            Part(PrimitiveType.Sphere, "Shell", v.root, Vector3.zero, Vector3.one * 0.3f, ceramic);
-            v.belly = Lit("Sparker Belly", new Color(0.2f, 0.22f, 0.26f), 0, 0.1f, Emp * 0.3f);
-            Part(PrimitiveType.Sphere, "Belly", v.root, new Vector3(0, -0.06f, -0.01f), new Vector3(0.26f, 0.18f, 0.26f), v.belly);
-            v.lens = Lit("Sparker Lens", Color.black, 0, 0.1f, Magenta * 2.5f);
-            Part(PrimitiveType.Sphere, "Lens", v.root, new Vector3(0.0f, 0.02f, -0.13f), new Vector3(0.11f, 0.11f, 0.06f), v.lens);
-            foreach (float sx in new[] { -0.2f, 0.2f })
+            v.body = new GameObject("Body").transform; v.body.SetParent(v.root, false);
+            v.body.localRotation = Quaternion.Euler(-28, 0, 0);
+            v.lens = Lit("Sparker Dome", new Color(0.35f, 0.02f, 0.2f), 0.2f, 0.92f, Magenta * 0.7f);
+            v.belly = Lit("Sparker Belly", new Color(0.12f, 0.13f, 0.15f), 0, 0.1f, Emp * 0.3f);
+            var wing = new GameObject("Wing"); wing.transform.SetParent(v.body, false);
+            wing.AddComponent<MeshFilter>().sharedMesh = BoomerangMesh();
+            wing.AddComponent<MeshRenderer>().sharedMaterial = blackDome;
+            // a thin magenta edge all round the wing, so the black shape reads against the dark vault
+            var edge = new GameObject("Wing Edge"); edge.transform.SetParent(v.body, false);
+            edge.AddComponent<MeshFilter>().sharedMesh = BoomerangMesh(1.16f, 0.2f);
+            edge.AddComponent<MeshRenderer>().sharedMaterial = v.lens;
+            foreach (int side in new[] { -1, 1 })
             {
-                Part(PrimitiveType.Cylinder, "Ion Pod", v.root, new Vector3(sx, 0, 0), new Vector3(0.1f, 0.07f, 0.1f), graphite);
-                Part(PrimitiveType.Cylinder, "Thruster", v.root, new Vector3(sx, -0.075f, 0), new Vector3(0.07f, 0.008f, 0.07f), thruster);
+                var tip = BoomerangAt(side * 0.94f);
+                Part(PrimitiveType.Sphere, "Running Light", v.body, tip + new Vector3(0, 0.012f, 0), Vector3.one * 0.026f, v.lens);
+                Part(PrimitiveType.Cylinder, "Thruster", v.body, BoomerangAt(side * 0.72f) + new Vector3(0, -0.022f, 0), new Vector3(0.06f, 0.006f, 0.06f), thruster);
             }
-            Part(PrimitiveType.Cylinder, "Antenna", v.root, new Vector3(0, 0.2f, 0), new Vector3(0.01f, 0.06f, 0.01f), slate);
-            Part(PrimitiveType.Sphere, "Antenna Tip", v.root, new Vector3(0, 0.27f, 0), Vector3.one * 0.025f, v.lens);
+            // the apex: a graphite collar and the dome, with the Watcher's hot pupil looking out of it
+            Part(PrimitiveType.Cylinder, "Collar", v.body, new Vector3(0, 0.02f, 0.01f), new Vector3(0.17f, 0.016f, 0.17f), graphite);
+            Part(PrimitiveType.Sphere, "Dome", v.body, new Vector3(0, 0.035f, 0.01f), new Vector3(0.14f, 0.12f, 0.14f), v.lens);
+            Part(PrimitiveType.Sphere, "Pupil", v.body, new Vector3(0, 0.06f, -0.06f), new Vector3(0.04f, 0.04f, 0.015f), pupil, new Vector3(-30, 0, 0));
+            Part(PrimitiveType.Cylinder, "Capacitor", v.body, new Vector3(0, -0.024f, 0.01f), new Vector3(0.13f, 0.008f, 0.13f), v.belly);
             v.light = new GameObject("Sparker Light").AddComponent<Light>();
             v.light.transform.SetParent(v.root, false); v.light.transform.localPosition = new Vector3(0, 0, -0.8f);
-            v.light.type = LightType.Point; v.light.color = Magenta; v.light.range = 1.2f; v.light.intensity = 0.5f;
+            v.light.type = LightType.Point; v.light.color = Magenta; v.light.range = 1.4f; v.light.intensity = 0.6f;
             // the lock-on ring on the floor (75 px: the burst's reach)
             var ring = new GameObject("Lock Ring");
             ring.transform.SetParent(transform, false);
@@ -237,19 +250,77 @@ namespace Rivet.Game
             return v;
         }
 
+        // The wing's centreline: a rounded V, apex at the origin, the arms sweeping back (+z) to the tips at u = -1 and 1.
+        static Vector3 BoomerangAt(float u)
+        {
+            float bend = (Mathf.Sqrt(u * u + 0.05f) - Mathf.Sqrt(0.05f)) / (Mathf.Sqrt(1.05f) - Mathf.Sqrt(0.05f));
+            return new Vector3(u * 0.31f, 0, 0.17f * bend);
+        }
+
+        // A boomerang wing: one piece, broad and thick at the elbow, thinning to rounded tips, lens-shaped in section.
+        static readonly Dictionary<(float, float), Mesh> boomerangs = new();
+        static Mesh BoomerangMesh(float wide = 1, float tall = 1)
+        {
+            if (boomerangs.TryGetValue((wide, tall), out var mesh) && mesh) return mesh;
+            const int N = 48, R = 12;
+            var verts = new List<Vector3>(); var tris = new List<int>();
+            for (int i = 0; i <= N; i++)
+            {
+                float u = -1 + 2f * i / N;
+                var c = BoomerangAt(u);
+                var tan = (BoomerangAt(Mathf.Clamp(u + 0.01f, -1, 1)) - BoomerangAt(Mathf.Clamp(u - 0.01f, -1, 1))).normalized;
+                var side = Vector3.Cross(Vector3.up, tan);   // in-plane, across the arm
+                float end = Mathf.Sqrt(Mathf.Clamp01((1 - Mathf.Abs(u)) / 0.12f));   // rounded tips
+                float w = wide * 0.085f * (1 - 0.5f * Mathf.Abs(u)) * end + (wide - 1) * 0.04f * end, h = tall * 0.028f * (1 - 0.35f * Mathf.Abs(u)) * Mathf.Max(end, 0.3f);
+                for (int k = 0; k < R; k++)
+                {
+                    float a = k * Mathf.PI * 2 / R;
+                    float cy = Mathf.Sin(a), sy = Mathf.Sign(cy) * Mathf.Pow(Mathf.Abs(cy), 0.8f);
+                    verts.Add(c + side * (Mathf.Cos(a) * w) + Vector3.up * (sy * h * (cy > 0 ? 1 : 0.6f)));
+                }
+            }
+            for (int i = 0; i < N; i++)
+                for (int k = 0; k < R; k++)
+                {
+                    int a0 = i * R + k, a1 = i * R + (k + 1) % R, b0 = a0 + R, b1 = a1 + R;
+                    tris.Add(a0); tris.Add(a1); tris.Add(b0);
+                    tris.Add(a1); tris.Add(b1); tris.Add(b0);
+                }
+            mesh = new Mesh { name = "Sparker Wing" };
+            mesh.SetVertices(verts); mesh.SetTriangles(tris, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            return boomerangs[(wide, tall)] = mesh;
+        }
+
         void UpdateSparker(RivetSim.Sparker s, SparkerView v, float dt)
         {
             v.t += dt;
             v.last = new Vector2(s.x, s.y);
             v.root.localPosition = RivetSpace.ToWorld(s.x, s.y, -0.1f);
             bool locking = s.state == RivetSim.SparkerState.Lock, diving = s.state == RivetSim.SparkerState.Dive;
-            // it leans into its patrol, and points its lens down the dive
-            var tilt = diving ? Quaternion.LookRotation(Vector3.forward, -(RivetSpace.ToWorld(s.target) - RivetSpace.ToWorld(s.x, s.y)).normalized) * Quaternion.Euler(0, 0, 180)
-                              : Quaternion.Euler(0, s.dir * -10, -s.dir * 8);
-            v.root.localRotation = Quaternion.Slerp(v.root.localRotation, tilt, 1 - Mathf.Exp(-dt * 12));
-            float arm = locking ? s.t / RivetSim.SPARKER_LOCK : diving ? 1 : 0;
+            if (s.state == RivetSim.SparkerState.Emerge)
+            {
+                // out of its hexagon door: hidden in the socket while the door slides up, then it flies out of the wall
+                var from = DeepStorageVisuals.DoorCentre(sim().level, s.door) + new Vector3(0, 0, 0.1f);
+                float k = Mathf.Clamp01((s.t - RivetSim.SPARKER_DOOR) / (RivetSim.SPARKER_EMERGE - RivetSim.SPARKER_DOOR));
+                float e = 1 - (1 - k) * (1 - k);
+                v.root.localPosition = Vector3.Lerp(from, RivetSpace.ToWorld(s.x, s.y, -0.1f), e);
+                v.root.localScale = Vector3.one * (k > 0 ? 1 : 0.001f);
+                v.root.localRotation = Quaternion.identity;
+                v.body.localRotation = Quaternion.Euler(Mathf.Lerp(-80, -28, e), 0, 0);
+            }
+            else v.root.localScale = Vector3.one;
+            // it leans into its patrol; diving, it banks toward Rivet and spins like a thrown boomerang
+            var dive = RivetSpace.ToWorld(s.target) - RivetSpace.ToWorld(s.x, s.y);
+            var tilt = diving ? Quaternion.Euler(0, 0, Mathf.Clamp(-dive.x * 40, -35, 35)) : Quaternion.Euler(0, s.dir * -10, -s.dir * 8);
+            if (s.state != RivetSim.SparkerState.Emerge)
+            {
+                v.root.localRotation = Quaternion.Slerp(v.root.localRotation, tilt, 1 - Mathf.Exp(-dt * 12));
+                v.spin = diving ? v.spin + dt * 1080 : Mathf.LerpAngle(v.spin, 0, 1 - Mathf.Exp(-dt * 6));
+                v.body.localRotation = Quaternion.Euler(-28, 0, 0) * Quaternion.Euler(0, v.spin, 0);
+            }
+            float arm = locking ? s.t / s.lockTime : diving ? 1 : 0;
             v.belly.SetColor("_EmissionColor", Emp * (0.3f + 4f * arm * (0.7f + 0.3f * Mathf.Sin(Time.time * (20 + 40 * arm)))));
-            v.lens.SetColor("_EmissionColor", Magenta * (locking || diving ? 6 : 2.5f));
+            v.lens.SetColor("_EmissionColor", Magenta * (locking || diving ? 2.2f : 0.7f));
             v.light.color = arm > 0 ? Color.Lerp(Magenta, Emp, arm) : Magenta;
             v.light.intensity = 0.5f + 2.5f * arm;
             v.ring.gameObject.SetActive(locking || diving);
@@ -270,21 +341,6 @@ namespace Rivet.Game
             l.type = LightType.Point; l.color = Emp; l.range = 4; l.intensity = 8;
             bursts.Add(new BurstFx { t = go.transform, light = l });
             if (fx) { var w = RivetSpace.ToWorld(at, -0.2f); fx.Sparks(w, 26, Emp); fx.Sparks(w, 10, Color.white); }
-        }
-
-        // ---------------- docks ----------------
-        void BuildDock(DockDef d)
-        {
-            var root = new GameObject("Sparker Dock").transform;
-            root.SetParent(transform, false);
-            root.localPosition = RivetSpace.ToWorld(d.x + d.dir * 6, d.y, 0.1f);
-            Part(PrimitiveType.Cube, "Housing", root, Vector3.zero, new Vector3(0.22f, 0.52f, 0.7f), graphite);
-            Part(PrimitiveType.Cube, "Slot", root, new Vector3(d.dir * 0.09f, -0.02f, -0.1f), new Vector3(0.06f, 0.3f, 0.36f), tyre);
-            var lamp = Lit("Dock Light", Color.black, 0, 0.1f, Magenta * 3f);
-            Part(PrimitiveType.Cube, "Status", root, new Vector3(d.dir * 0.11f, 0.2f, -0.2f), new Vector3(0.02f, 0.05f, 0.12f), lamp);
-            var l = new GameObject("Dock Glow").AddComponent<Light>();
-            l.transform.SetParent(root, false); l.transform.localPosition = new Vector3(d.dir * 0.5f, 0.2f, -1.1f);
-            l.type = LightType.Point; l.color = Magenta; l.range = 1.6f; l.intensity = 1.2f;
         }
 
         void Update()

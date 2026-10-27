@@ -11,7 +11,7 @@ namespace Rivet.Sim
     // across. Its damaging foot is the bottom 110 px (a jump clears it). It never passes through a blast shield (a
     // crate): the ray stops on the shield in a shower of sparks, and Rivet behind it is safe. Phases by health:
     // above 4 one lash at a time, an Eye Blast after every second lash; above 2 lashes in pairs with a blast after
-    // each pair, sweeping there and back, and Sparkers from its mantle vents (between attacks; one locking on holds
+    // each pair, sweeping there and back, and Sparkers from hexagon doors in the wall (between attacks; one locking on holds
     // back the next attack); the rest, the arena's late fields flicker on and the tells get faster still. The last
     // tentacle broken: it overloads and crashes into the well, and the teleporter (the exit) powers up.
     public partial class RivetSim
@@ -24,6 +24,8 @@ namespace Rivet.Sim
         public const float BLAST_SPEED = 600, BLAST_FOOT = 110, BLAST_HW = 24;
         public static float RearTime(int phase) => LashRear[phase - 1];
         public static float ChargeTime(int phase) => BlastCharge[phase - 1];
+        // the two hexagon doors in the well's back wall the Sparkers come out of, either side of the Watcher
+        public static Vector2 VentDoor(WatcherDef d, int side) => new(d.cx + side * 330, d.y - 250);
 
         public enum WatcherState { Dormant, Fight, Dying, Dead }
         public enum TentacleState { Rest, Rear, Pinned, Retract, Broken }
@@ -105,8 +107,9 @@ namespace Rivet.Sim
             lateFields = ph == 3;
             bool busy = w.blast != BlastState.None;
             foreach (var tn in w.tentacles) if (tn.state is TentacleState.Rear or TentacleState.Pinned) busy = true;
-            // one threat at a time to read: a vent Sparker locking on or diving holds back the next attack
-            foreach (var s in sparkers) if (s.dock == -2 && s.state is SparkerState.Lock or SparkerState.Dive) busy = true;
+            watcherAttacking = busy;   // its wall Sparkers wait while it attacks: one threat at a time
+            // one threat at a time to read: a wall-door Sparker coming out, locking on or diving holds back the next attack
+            foreach (var s in sparkers) if (s.dock == -2 && s.state is SparkerState.Emerge or SparkerState.Lock or SparkerState.Dive) busy = true;
 
             // the tentacles
             foreach (var tn in w.tentacles)
@@ -170,7 +173,7 @@ namespace Rivet.Sim
                     if (Hurt(TRAP_DAMAGE, w.blastX)) return true;
             }
 
-            // Sparkers from the mantle vents (phase 2 on), at most two at a time
+            // Sparkers from the wall doors (phase 2 on), at most two at a time
             if (w.Phase >= 2)
             {
                 w.ventT -= dt;
@@ -179,8 +182,8 @@ namespace Rivet.Sim
                 {
                     w.ventT = 5.5f;
                     int side = (int)(w.t * 7) % 2 == 0 ? -1 : 1;
-                    var start = new Vector2(d.cx + side * 140, w.EyeY + 160);
-                    sparkers.Add(new Sparker { def = new SparkerDef(start.x, d.y - 200, d.x0 + 60, d.x1 - 60), state = SparkerState.Emerge, x = start.x, y = start.y, dock = -2, dir = side });
+                    var start = VentDoor(d, side);   // a hexagon door in the well's back wall (Matt)
+                    sparkers.Add(new Sparker { def = new SparkerDef(start.x, start.y, d.x0 + 60, d.x1 - 60), state = SparkerState.Emerge, x = start.x, y = start.y, door = start, dock = -2, dir = side });
                     events.Add(SimEvent.SparkerLaunch);
                 }
             }

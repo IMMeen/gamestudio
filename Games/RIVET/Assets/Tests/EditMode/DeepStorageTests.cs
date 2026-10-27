@@ -608,7 +608,13 @@ namespace Rivet.Tests
                     float side = sim.x < pinned.aim ? -1 : 1;
                     float target = side < 0 ? pinned.x0 + 30 : pinned.x1 - 30;   // any part of it will do: the near end
                     float dx = target - sim.x, dist = Mathf.Abs(dx);
-                    if (sim.grounded)
+                    if (sim.grounded && feet < w.def.y - 60)
+                    {
+                        // up on a blast shield: no run-up needed, jump straight across onto it
+                        move = dx > 0 ? 1 : -1;
+                        if (dist < 200) sim.PressJump();
+                    }
+                    else if (sim.grounded)
                     {
                         bool onFarSide = (sim.x - target) * side > 0, coming = sim.vx * Mathf.Sign(dx) > 150;
                         if (!onFarSide) move = side > 0 ? 1 : -1;
@@ -625,10 +631,16 @@ namespace Rivet.Tests
                     }
                 }
                 else if (rearing == null && pinned == null && sim.grounded && Mathf.Abs(sim.x - home) > 10) { move = sim.x < home ? 1 : -1; goal = home; }   // back to cover
-                // a Sparker has locked on: keep rolling out of its ring
+                // a Sparker has locked on: keep rolling out of its ring, away from where it dives from (no hopping
+                // a shield up into its path)
+                bool dodging = false;
                 foreach (var sp in sim.sparkers)
                     if (sp.state is RivetSim.SparkerState.Lock or RivetSim.SparkerState.Dive && Mathf.Abs(sp.target.x - sim.x) < 110 && pinned == null && rearing == null)
-                        move = sim.x < (w.def.x0 + w.def.x1) / 2 ? 1 : -1;
+                    {
+                        move = sim.x < sp.x ? -1 : 1;
+                        if (sim.x - w.def.x0 < 60) move = 1; else if (w.def.x1 - sim.x < 60) move = -1;
+                        dodging = true;
+                    }
                 // the last phase's fields: never stand by one, and only cross one that stays dark long enough
                 if (sim.lateFields)
                     foreach (var z in sim.level.zappers)
@@ -648,10 +660,10 @@ namespace Rivet.Tests
                         if (tn.state != RivetSim.TentacleState.Pinned) continue;
                         float next = sim.x + move * (RivetSim.R + 8 + Mathf.Abs(sim.vx) * 0.06f);
                         bool entering = next > tn.x0 - RivetSim.R && next < tn.x1 + RivetSim.R && !(sim.x > tn.x0 - RivetSim.R && sim.x < tn.x1 + RivetSim.R);
-                        if (entering && !(tn == pinned && Mathf.Abs(sim.vx) > 150)) move = sim.vx * move > 30 ? -move : 0;
+                        if (entering && !(tn == pinned && (Mathf.Abs(sim.vx) > 150 || feet < w.def.y - 60))) move = sim.vx * move > 30 ? -move : 0;
                     }
                 // a blast shield in the way: hop it
-                if (move != 0 && sim.grounded)
+                if (move != 0 && sim.grounded && !dodging)
                     foreach (var c in sim.level.crates)
                     {
                         float d = (move > 0 ? c.x - sim.x : sim.x - c.xMax);
@@ -669,6 +681,8 @@ namespace Rivet.Tests
                     foreach (var tn in w.tentacles) if (tn.state == RivetSim.TentacleState.Pinned) log.Append($" pinned {tn.x0:0}-{tn.x1:0}");
                     foreach (var z in sim.level.zappers) if (sim.ZapperOn(z)) log.Append($" field@{z.x:0}");
                     if (w.blast == RivetSim.BlastState.Sweep) log.Append($" blast@{w.blastX:0}");
+                    foreach (var b in sim.bursts) log.Append($" burst@{b.x:0},{b.y:0}");
+                    foreach (var sp in sim.sparkers) log.Append($" sparker {sp.state}@{sp.x:0},{sp.y:0}");
                 }
             }
             fightLog = log.ToString();
