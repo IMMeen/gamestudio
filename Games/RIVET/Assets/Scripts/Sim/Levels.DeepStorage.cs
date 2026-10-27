@@ -52,6 +52,7 @@ namespace Rivet.Sim
             checkpoints = new List<Vector2> { new(60, 460), new(2300, 460), new(3770, 460), new(4940, 460) },
             exit = new Vector2(5705, 350),
             strips = Strips(400,40,0, 1100,40,1, 1800,40,2, 2500,40,0, 3200,40,1, 3900,40,0, 4600,40,2, 5300,40,1),
+            monitors = new List<Vector2> { new(2150, 150), new(3550, 150) },
             emergency = new List<Vector2> { new(760, 200), new(2900, 210), new(4300, 200), new(5600, 190) },
         };
 
@@ -95,6 +96,7 @@ namespace Rivet.Sim
             checkpoints = new List<Vector2> { new(60, 460), new(1580, 460), new(2600, 460), new(3950, 460) },
             exit = new Vector2(5400, 460),
             strips = Strips(300,40,0, 1100,250,1, 1700,40,0, 2300,40,2, 3000,250,0, 3600,250,1, 4100,40,1, 4800,250,0, 5300,250,2),
+            monitors = new List<Vector2> { new(1690, 130) },
             emergency = new List<Vector2> { new(600, 230), new(2550, 200), new(3950, 230), new(5450, 330) },
         };
 
@@ -139,6 +141,7 @@ namespace Rivet.Sim
             checkpoints = new List<Vector2> { new(60, 460), new(1800, 460), new(3320, 460), new(5050, 460) },
             exit = new Vector2(5860, 270),
             strips = Strips(400,40,1, 1100,40,0, 1900,40,2, 2600,40,0, 3500,40,1, 4300,40,0, 5000,40,2, 5700,40,0),
+            monitors = new List<Vector2> { new(2080, 150), new(3900, 150) },
             emergency = new List<Vector2> { new(200, 220), new(1610, 200), new(3120, 200), new(5300, 210) },
         };
 
@@ -180,6 +183,7 @@ namespace Rivet.Sim
             checkpoints = Pts(60,460, 230,-390, 700,-560, 450,-1070),
             exit = new Vector2(980, -1250),
             strips = Strips(240,380,0, 300,-100,1, 800,-480,0, 400,-860,2, 600,-1300,1, 500,-1700,0),
+            monitors = new List<Vector2> { new(860, 160), new(820, -1000) },
             emergency = new List<Vector2> { new(1040, 200), new(-10, -300), new(1040, -820), new(-10, -1150), new(1040, -1500) },
         };
 

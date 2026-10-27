@@ -241,7 +241,7 @@ namespace Rivet.Game
         const float BeamTop = 2.05f, BeamBottom = 0.17f, HangY = 1.15f, DaisTop = 0.12f, HangTilt = 10f;
         static readonly Vector3 FloorSpot = new(0.38f, 0.18f, -1.0f);  // where Rivet comes to rest on the floor, clear of the dais (front edge z -0.65)
         static readonly Vector3 HopLand = new(0.22f, 0.18f, -0.88f);   // where his bounce over the lip lands
-        const float HopStart = 0.32f, HopTime = 0.5f, HopApex = 0.3f, RivetRadius = 0.18f;
+        const float HopStart = 0f, HopTime = 0.5f, HopApex = 0.3f, RivetRadius = 0.18f;   // the bounce starts the instant he hits the base (Matt)
         bool hopLanded;
 
         Material shaftMat, coreMatBeam;
@@ -278,9 +278,9 @@ namespace Rivet.Game
             Box("Back Wall", t, new Vector3(0, 2.5f, 2.3f), new Vector3(10, 5, 0.2f), graphite);
             var hex = HexPrism();
             var rng = new System.Random(31);
-            const float r = 0.3f, w = r * 1.732f;
-            for (int row = 0; row < 11; row++)
-                for (int col = -10; col <= 10; col++)
+            const float r = 0.5f, w = r * 1.732f;   // large panels: a calmer wall (Matt)
+            for (int row = 0; row < 8; row++)
+                for (int col = -6; col <= 6; col++)
                 {
                     if (rng.NextDouble() < 0.04) continue; // a panel fallen out
                     var go = new GameObject("Vault Panel");
@@ -588,7 +588,7 @@ namespace Rivet.Game
                         Dust(root, new Vector3(0, DaisTop + 0.02f, 0), 30);
                     }
                     float since = ft - landT;
-                    // He never rolls through the dais or its emitter ring (Matt): a settle on the dais, then he bounces up
+                    // He never rolls through the dais or its emitter ring (Matt): the instant he hits the dais he bounces up
                     // and out over the ring and the lip, lands on the floor clear of the dais, and rolls to rest.
                     var away = (FloorSpot - landedAt); away.y = 0; away.Normalize();
                     var axis = Vector3.Cross(Vector3.up, away);
@@ -1068,7 +1068,7 @@ namespace Rivet.Game
             var dusty = Lit(new Color(0.2f, 0.2f, 0.21f), 0.2f, 0.12f); dusty.SetFloat("_Cull", 0);
             Box("Vault Wall", parent, new Vector3((x0 + x1) / 2, (y0 + y1) / 2, z + 0.1f), new Vector3(x1 - x0, y1 - y0, 0.1f), Lit(new Color(0.08f, 0.085f, 0.1f), 0.5f, 0.3f));
             var rng = new System.Random(seed);
-            const float r = 0.3f, w = r * 1.732f;
+            const float r = 0.5f, w = r * 1.732f;
             int row = 0;
             for (float y = y0; y < y1; y += r * 1.5f, row++)
                 for (float x = x0; x < x1; x += w)

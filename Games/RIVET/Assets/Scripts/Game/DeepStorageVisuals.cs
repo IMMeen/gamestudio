@@ -90,7 +90,7 @@ namespace Rivet.Game
 
             var a = new HexBatch(); var b = new HexBatch();
             var rng = new System.Random(1000 + seed);
-            const float r = 0.32f, w = r * 1.732f;
+            const float r = 0.55f, w = r * 1.732f;   // large panels, so the wall reads calmer behind the play (Matt)
             int cols = Mathf.CeilToInt((x1 - x0) / 100f / w), rows = Mathf.CeilToInt((bottom - top) / 100f / (r * 1.5f));
             for (int row = 0; row < rows; row++)
                 for (int col = 0; col < cols; col++)
@@ -277,40 +277,35 @@ namespace Rivet.Game
         }
 
         // ---------------- the Watcher's monitors (Levels 1-4) ----------------
-        // Screens on the back wall, each showing the Watcher's eye; its pupil follows Rivet, and now and then the picture
-        // rolls or the eye blinks. Spaced along the level away from the signs and strip lights.
+        // One or two large screens per level, placed by hand (LevelDef.monitors) on open wall with a long view of Rivet.
+        // Each shows the Watcher's great eye, which turns slowly to follow him, its pupil tightening as he comes closer,
+        // with the odd blink and rolling interference (Matt: fewer, larger, more menacing).
+        const float ScreenW = 2.3f, ScreenH = 1.5f, IrisR = 0.62f, PupilR = 0.2f, Gaze = 0.36f;
+
         void Monitors(LevelDef def)
         {
             var frames = new Boxes();
-            var spots = new List<Vector2>();
-            if (def.vertical)
-                for (float y = 300; y > def.roof + 100; y -= 520) spots.Add(new Vector2(spots.Count % 2 == 0 ? 120 : 900, y));
-            else
-                for (float x = 700; x < def.xMax - 300; x += 1150) spots.Add(new Vector2(x, 150));
             var screenTex = Scanlines();
-            foreach (var p0 in spots)
+            foreach (var p in def.monitors)
             {
-                var p = p0;
-                // step aside from signs and strip lights
-                foreach (var sg in def.signs) if (Mathf.Abs(sg.x - p.x) < 260 && Mathf.Abs(sg.y - p.y) < 140) p.x += 320;
-                foreach (var st in def.strips) if (Mathf.Abs(st.x - p.x) < 120 && Mathf.Abs(st.y - p.y) < 120) p.x += 180;
-                if (p.x > def.xMax - 120) continue;
-                var c = RivetSpace.ToWorld(p.x, p.y, WallZ - 0.12f);
-                frames.Box(c, new Vector3(0.78f, 0.56f, 0.12f));
-                frames.Box(c + new Vector3(0, 0.32f, 0.05f), new Vector3(0.06f, 0.12f, 0.06f));   // its bracket
+                var c = RivetSpace.ToWorld(p.x, p.y, WallZ - 0.14f);
+                frames.Box(c, new Vector3(ScreenW + 0.16f, ScreenH + 0.16f, 0.16f));
+                foreach (float sx in new[] { -0.7f, 0.7f }) frames.Box(c + new Vector3(sx, ScreenH / 2 + 0.25f, 0.06f), new Vector3(0.08f, 0.5f, 0.08f));   // hangers
                 var screen = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(screen.GetComponent<Collider>());
                 screen.name = "Watcher Monitor"; screen.transform.SetParent(transform, false);
-                screen.transform.localPosition = c + new Vector3(0, 0, -0.065f); screen.transform.localScale = new Vector3(0.68f, 0.46f, 1);
-                var sm = Lit("Monitor Screen", Color.black, 0, 0.1f, new Color(0.25f, 0.03f, 0.14f)); sm.SetTexture("_EmissionMap", screenTex); sm.EnableKeyword("_EMISSION");
+                screen.transform.localPosition = c + new Vector3(0, 0, -0.085f); screen.transform.localScale = new Vector3(ScreenW, ScreenH, 1);
+                var sm = Lit("Monitor Screen", Color.black, 0, 0.1f, new Color(0.18f, 0.02f, 0.1f)); sm.SetTexture("_EmissionMap", screenTex); sm.EnableKeyword("_EMISSION");
                 screen.GetComponent<Renderer>().sharedMaterial = sm;
-                var mon = new Monitor { screen = sm, centre = c + new Vector3(0, 0, -0.07f), seed = p.x * 0.013f, blink = 2 + (p.x % 7) * 0.3f };
-                var irisMat = Lit("Monitor Iris", Color.black, 0, 0.1f, Magenta * 1.6f);
-                mon.iris = Part(PrimitiveType.Cylinder, "Iris", mon.centre, new Vector3(0.26f, 0.004f, 0.26f), irisMat, new Vector3(90, 0, 0));
-                mon.pupilMat = Lit("Monitor Pupil", Color.black, 0, 0.1f, Color.Lerp(Magenta, Color.white, 0.4f) * 3f);
-                mon.pupil = Part(PrimitiveType.Cylinder, "Pupil", mon.centre + new Vector3(0, 0, -0.005f), new Vector3(0.09f, 0.004f, 0.09f), mon.pupilMat, new Vector3(90, 0, 0));
+                var mon = new Monitor { screen = sm, centre = c + new Vector3(0, 0, -0.095f), seed = p.x * 0.013f, blink = 2.5f + (p.x % 7) * 0.3f };
+                // the eye: a dark socket, the magenta iris, a hot pupil
+                Part(PrimitiveType.Cylinder, "Eye Socket", mon.centre + new Vector3(0, 0, 0.004f), new Vector3(IrisR * 2.5f, 0.004f, IrisR * 2.5f), Lit("Monitor Socket", new Color(0.04f, 0.01f, 0.03f), 0, 0.1f, new Color(0.1f, 0.01f, 0.05f)), new Vector3(90, 0, 0));
+                mon.iris = Part(PrimitiveType.Cylinder, "Iris", mon.centre, new Vector3(IrisR * 2, 0.004f, IrisR * 2), Lit("Monitor Iris", new Color(0.01f, 0.005f, 0.01f), 0, 0.6f, Color.black), new Vector3(90, 0, 0));
+                mon.pupilMat = Lit("Monitor Pupil", Color.black, 0, 0.1f, Magenta * 2.5f);   // a black iris with a hot magenta pupil, like the Watcher's own eye (Matt)
+                Part(PrimitiveType.Cylinder, "Iris Rim", mon.centre + new Vector3(0, 0, 0.002f), new Vector3(IrisR * 2.12f, 0.004f, IrisR * 2.12f), Lit("Monitor Iris Rim", Color.black, 0, 0.1f, Magenta * 1.6f), new Vector3(90, 0, 0)).SetParent(mon.iris, true);   // a hot rim that moves and blinks with the iris
+                mon.pupil = Part(PrimitiveType.Cylinder, "Pupil", mon.centre + new Vector3(0, 0, -0.005f), new Vector3(PupilR * 2, 0.004f, PupilR * 2), mon.pupilMat, new Vector3(90, 0, 0));
                 mon.glow = new GameObject("Monitor Glow").AddComponent<Light>();
-                mon.glow.transform.SetParent(transform, false); mon.glow.transform.localPosition = c + new Vector3(0, 0, -0.8f);
-                mon.glow.type = LightType.Point; mon.glow.color = Magenta; mon.glow.range = 1.8f; mon.glow.intensity = 0.8f;
+                mon.glow.transform.SetParent(transform, false); mon.glow.transform.localPosition = c + new Vector3(0, -0.3f, -1.2f);
+                mon.glow.type = LightType.Point; mon.glow.color = Magenta; mon.glow.range = 4f; mon.glow.intensity = 1.6f;
                 monitors.Add(mon);
             }
             frames.Build("Monitor Frames", transform, graphite);
@@ -331,20 +326,24 @@ namespace Rivet.Game
             foreach (var m in monitors)
             {
                 var d = me - m.centre; d.z = 0;
-                // the gaze: the iris slides toward Rivet within the screen, the pupil a little further
-                var look = Vector3.ClampMagnitude(d * 0.04f, 0.09f);
-                m.iris.localPosition = Vector3.Lerp(m.iris.localPosition, m.centre + look, 1 - Mathf.Exp(-Time.deltaTime * 6));
-                m.pupil.localPosition = m.iris.localPosition + look * 0.35f + new Vector3(0, 0, -0.005f);
-                // a blink every few seconds, and the odd rolling interference
+                // the gaze: the iris turns slowly and deliberately toward Rivet, the pupil a little further
+                var look = Vector3.ClampMagnitude(d * 0.06f, Gaze);
+                m.iris.localPosition = Vector3.Lerp(m.iris.localPosition, m.centre + look, 1 - Mathf.Exp(-Time.deltaTime * 2.5f));
+                m.pupil.localPosition = m.iris.localPosition + (m.iris.localPosition - m.centre) * 0.9f + new Vector3(0, 0, -0.005f);
+                // the pupil tightens and burns hotter as he comes close
+                float near = Mathf.Clamp01(1 - d.magnitude / 8f);
+                float pupil = PupilR * 2 * Mathf.Lerp(0.8f, 0.45f, near);
+                // a slow blink every several seconds, and the odd rolling interference
                 m.blink -= Time.deltaTime;
-                if (m.blink < -0.12f) m.blink = 3 + Mathf.PerlinNoise(m.seed, t * 0.1f) * 4;
-                float lid = m.blink < 0 ? 0.15f : 1;
-                m.iris.localScale = new Vector3(0.26f, 0.004f, 0.26f * lid);
-                m.pupil.localScale = new Vector3(0.09f, 0.004f, 0.09f * lid);
-                bool fuzz = Mathf.PerlinNoise(t * 0.7f, m.seed) > 0.82f;
-                m.screen.SetColor("_EmissionColor", new Color(0.25f, 0.03f, 0.14f) * (fuzz ? 1.8f + Mathf.Sin(t * 60) : 1));
-                m.screen.SetTextureOffset("_EmissionMap", new Vector2(0, t * (fuzz ? 2.5f : 0.15f)));
-                m.glow.intensity = 0.8f * (fuzz ? 0.5f : 1);
+                if (m.blink < -0.15f) m.blink = 4 + Mathf.PerlinNoise(m.seed, t * 0.1f) * 5;
+                float lid = m.blink < 0 ? 0.12f : 1;
+                m.iris.localScale = new Vector3(IrisR * 2, 0.004f, IrisR * 2 * lid);
+                m.pupil.localScale = new Vector3(pupil, 0.004f, pupil * lid);
+                m.pupilMat.SetColor("_EmissionColor", Color.Lerp(Magenta, Color.white, 0.3f * near) * (2.5f + 2.5f * near));
+                bool fuzz = Mathf.PerlinNoise(t * 0.5f, m.seed) > 0.85f;
+                m.screen.SetColor("_EmissionColor", new Color(0.1f, 0.012f, 0.06f) * (fuzz ? 1.8f + Mathf.Sin(t * 60) : 1));
+                m.screen.SetTextureOffset("_EmissionMap", new Vector2(0, t * (fuzz ? 2.5f : 0.1f)));
+                m.glow.intensity = (1.6f + 1.2f * near) * (fuzz ? 0.5f : 1);
             }
         }
 
