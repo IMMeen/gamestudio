@@ -149,7 +149,7 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level4_NotEnoughOrbs_IsRefused()
+        public void Level4_NotEnoughOrbs_LeavesTheBayPartCharged()
         {
             var sim = Load(9, wallet: 19);
             foreach (var o in sim.orbs) o.got = true; // the orb at x 6400 would top the wallet up to 20
@@ -157,7 +157,9 @@ namespace Rivet.Tests
             bool refused = false;
             for (int i = 0; i < 6 / Dt && !refused; i++) { sim.Step(Dt, new SimInput { move = 1 }); refused = sim.events.Contains(SimEvent.NotEnoughOrbs); sim.events.Clear(); }
             Assert.IsTrue(refused);
-            Assert.AreEqual(19, sim.wallet);
+            Assert.AreEqual(0, sim.wallet, "His 19 orbs went into the meter");
+            Assert.AreEqual(19, sim.bayDrained, "and it stays one short until he brings another");
+            Assert.IsFalse(sim.bayOpen);
             Assert.IsFalse(sim.canMagnet);
         }
     }

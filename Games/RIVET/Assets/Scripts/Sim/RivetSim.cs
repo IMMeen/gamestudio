@@ -87,10 +87,10 @@ namespace Rivet.Sim
         public int deaths;
         public float runTime, liftClock, chainClock;
         public bool cubbyUsed;
-        // The charging bay is sealed by an energy wall across its opening (cubby.x0). Touching it with enough orbs
-        // starts the drain: orbs leave the wallet one at a time into the meter beside the bay; when the meter is
-        // full the wall drops and Rivet can roll in to charge.
-        public bool bayOpen, bayDraining, bayTouch;
+        // The charging bay starts dormant and open (Matt, v0.8.8). While Rivet is inside it his orbs drain one at a
+        // time into the meter beside it and the bay powers up with the meter; if he runs out, it keeps what it has
+        // until he comes back with more. When the meter is full the bay is fully active (bayOpen) and charges him.
+        public bool bayOpen, bayDraining, inBay;
         public int bayDrained;
         float bayDrainT;
         public float BayFill => level.cubby == null || level.cubby.cost <= 0 ? 1 : (float)bayDrained / level.cubby.cost;
@@ -208,26 +208,29 @@ namespace Rivet.Sim
             }
             else if (cubby != null && !cubbyUsed && !HasSkill(cubby.grants))
             {
+                inBay = x > cubby.x0 + 22 && x < cubby.x1 + R && y > cubby.top && y - R < cubby.floor;
                 if (bayOpen)
                 {
-                    if (x > cubby.x0 + 22 && y > cubby.top) { infuse = 2.3f; bayMsg = 0; events.Add(SimEvent.InfuseStart); }
+                    if (inBay) { infuse = 2.3f; bayMsg = 0; events.Add(SimEvent.InfuseStart); }
                 }
-                else if (bayDraining)
+                else if (inBay && wallet > 0)
                 {
-                    // once started the drain runs to the end, a steady stream of orbs into the meter
+                    // a steady stream of orbs into the meter while he stays inside
+                    if (!bayDraining) { bayDraining = true; bayDrainT = 0; bayMsg = 0; }
                     bayDrainT += dt;
                     float every = BayDrainInterval;
-                    while (bayDrainT >= every && bayDrained < cubby.cost)
+                    while (bayDrainT >= every && bayDrained < cubby.cost && wallet > 0)
                     {
                         bayDrainT -= every; wallet--; bayDrained++;
                         events.Add(SimEvent.BayDrain);
                     }
                     if (bayDrained >= cubby.cost) { bayOpen = true; bayDraining = false; events.Add(SimEvent.BayOpen); }
                 }
-                else if (bayTouch)
+                else
                 {
-                    if (wallet >= cubby.cost) { bayDraining = true; bayDrainT = 0; bayMsg = 0; }
-                    else if (bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
+                    bayDraining = false;
+                    // inside with nothing left to give: it stays part-charged until he brings more
+                    if (inBay && bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
                 }
             }
             bayMsgCool = Mathf.Max(0, bayMsgCool - dt);
@@ -312,7 +315,6 @@ namespace Rivet.Sim
 
             bool was = grounded;
             Collide();
-            BayWall();
             grounded = contactGround; nx = contactNx; ny = contactNy;
             onElev = contactGround ? contactElev : null;
             AfterContact();
@@ -473,20 +475,6 @@ namespace Rivet.Sim
                         if (cw.t > CATWALK_RETURN) ResetCatwalk(cw);
                         break;
                 }
-            }
-        }
-
-        // The sealed bay's energy wall: a vertical barrier across the opening at cubby.x0 (bays open to the left).
-        void BayWall()
-        {
-            bayTouch = false;
-            var c = level.cubby;
-            if (c == null || bayOpen) return;
-            if (y + R <= c.top || y - R >= c.floor || x - R >= c.x1) return;
-            if (x + R >= c.x0 - 1)
-            {
-                bayTouch = true;
-                if (x + R > c.x0) { x = c.x0 - R; if (vx > 0) vx = -vx * 0.15f; }
             }
         }
 

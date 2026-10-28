@@ -836,15 +836,26 @@ namespace Rivet.Game
         {
             var color = PowerColors.TryGetValue(cb.grants, out var c) ? c : Color.white;
             var frame = kit.Spawn("BayFrame", props, RivetSpace.ToWorld(cb.x0, cb.floor));
-            var glow = PropKit.InstanceMaterial(frame, "Bay_Glow");
-            if (glow) { glow.color = color; glow.SetColor("_EmissionColor", color * 3f); }
+            var glow = bayGlow = PropKit.InstanceMaterial(frame, "Bay_Glow");
+            if (glow) { glow.color = color; glow.SetColor("_EmissionColor", color * 0.05f); }   // dormant until the meter fills (UpdateBayLook)
+            bayColor = color;
 
             // the cost, and below it the meter the orbs drain into (on the wall face above the opening)
             bayPlate = SignPlates.Text(props, $"{cb.cost}", RivetSpace.ToWorld(cb.x0 + 18, cb.top - 126, -0.86f), 0.2f, Color.white); // above the meter: bays sit at the right edge of the screen
             bayPlate.name = "Bay Plate";
             bayPlate.gameObject.SetActive(!RivetUI.NoText);
             bayMeter = BayMeter.Build(props, cb);
-            PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 4.5f);
+            bayLight = PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 0);
+        }
+
+        Material bayGlow; Light bayLight; Color bayColor;
+
+        // the bay's own glow and light follow how alive it is: dark when dormant, flickering up with the meter, full when it's ready
+        void UpdateBayLook(float alive)
+        {
+            float k = Mathf.Clamp01(alive / 0.55f);
+            if (bayGlow) bayGlow.SetColor("_EmissionColor", bayColor * (0.05f + 2.95f * k));
+            if (bayLight) bayLight.intensity = 4.5f * k;
         }
 
         void BuildCatwalks(LevelDef def, Transform props, float roofY)
@@ -1441,6 +1452,15 @@ namespace Rivet.Game
             float ty = L.vertical ? Mathf.Clamp(sim.y - H * 0.58f + Mathf.Clamp(sim.vy * 0.12f, -60, 90), L.roof - 60, 40) : Mathf.Clamp(sim.y - 420, L.camMin, 300);
             camX = Mathf.Lerp(camX, tx, 1 - Mathf.Exp(-dt * 5));
             camY = Mathf.Lerp(camY, ty, 1 - Mathf.Exp(-dt * 4));
+            // a charging bay is always wholly on screen once he's in it (Matt): the camera catches up as he nears it
+            // instead of lagging behind, and never leaves its far wall cut off while he's inside
+            var cb = L.cubby;
+            if (cb != null && sim.y > cb.top - 150 && sim.y < cb.floor + 150 && sim.x > cb.x0 - 300)
+            {
+                float need = cb.x1 + 40 - W;
+                if (sim.x > cb.x0 - RivetSim.R) camX = Mathf.Max(camX, need);
+                else camX = Mathf.Max(camX, Mathf.Lerp(camX, need, 1 - Mathf.Exp(-dt * 10)));
+            }
             shake = Mathf.Max(0, shake - dt * 20);
             if (state == State.Playing) shake = Mathf.Max(shake, 3.5f * sim.TremorStrength);   // tremors rattle the screen
             float sx = (Random.value - 0.5f) * shake * 2, sy = (Random.value - 0.5f) * shake * 2;
@@ -1562,7 +1582,10 @@ namespace Rivet.Game
                 fx.UpdateExit(exitCol);
                 var cb = sim.level.cubby;
                 bool inBay = cb != null && sim.x > cb.x0 && sim.x < cb.x1 && sim.y > cb.top && !sim.gone;
-                fx.UpdateBay(inBay, sim.infuse > 0, sim.cubbyUsed, sim.bayOpen, RivetSpace.ToWorld(x, y));
+                // spent: he charged here, or already had this power (open without a drain)
+                bool spent = cb != null && (sim.cubbyUsed || (sim.bayOpen && sim.bayDrained < cb.cost));
+                float alive = fx.UpdateBay(inBay, sim.infuse > 0, spent, sim.bayOpen ? 1 : sim.BayFill, RivetSpace.ToWorld(x, y));
+                if (cb != null) UpdateBayLook(spent && sim.infuse <= 0 ? 0.3f : alive);
                 if (bayMeter) bayMeter.Set(sim.BayFill, sim.bayDraining);
             }
             if (exitLight) exitLight.color = exitCol;

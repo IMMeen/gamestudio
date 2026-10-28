@@ -13,7 +13,7 @@ namespace Rivet.Game
 
         ParticleSystem sparks;            // shared world-space burst emitter (orbs, charging)
         Material bayFieldMat, bayDoorMat, exitFieldMat;
-        float bayDoorAlpha = 1;
+        float bayDoorAlpha = 0;
         ParticleSystem baySparkle, exitSparkle;
         readonly List<LineRenderer> arcs = new();
         Cubby bay; Color bayColor;
@@ -156,8 +156,9 @@ namespace Rivet.Game
         void BuildBay(Cubby cb, Color color)
         {
             bay = cb; bayColor = color;
-            // the bay is sealed in shimmering yellow energy: a field over the whole alcove, and a brighter wall across the
-            // opening (x0) that Rivet bumps into. Both drop once the meter beside the bay is full.
+            // the bay's shimmering yellow energy field over the whole alcove: dark while it's dormant, building with the
+            // meter as Rivet's orbs drain into it, full when the meter is (Matt, v0.8.8). The door quad (the old energy
+            // wall across the opening) only flashes as the bay comes fully alive.
             var q = Quad("Bay Field", RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -0.42f), new Vector2((cb.x1 - cb.x0) / 100f, (cb.floor - cb.top) / 100f));
             bayFieldMat = Additive(); bayFieldMat.SetTexture("_BaseMap", Streaks());
             q.GetComponent<Renderer>().sharedMaterial = bayFieldMat;
@@ -179,25 +180,28 @@ namespace Rivet.Game
             }
         }
 
-        // inside: Rivet is in the bay; charging: the 2.3 s infusion is running; open: the meter is full and the energy
-        // wall is down.
-        public void UpdateBay(bool inside, bool charging, bool used, bool open, Vector3 rivetWorld)
+        // fill: the meter (0 dormant .. 1 full); charging: the 2.3 s infusion is running; used: he has the power.
+        // Returns how alive the bay is (0..1) for the frame glow and light.
+        public float UpdateBay(bool inside, bool charging, bool used, float fill, Vector3 rivetWorld)
         {
-            if (bay == null) return;
-            // sealed: a strong shimmer; open: gone (a faint glow returns while charging)
-            float target = !open ? 1f : charging ? 0.35f : 0f;
-            bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * (open ? 2.5f : 3f));
+            if (bay == null) return 0;
+            // dormant: nothing; powering up: a weak, unsteady field that grows with the meter; full: a strong shimmer;
+            // spent (after charging him): a faint glow
+            bool full = fill >= 1;
+            float target = used && !charging ? 0.12f : full ? 1f : fill * 0.55f;
+            if (!full && fill > 0) target *= 0.75f + 0.25f * Mathf.PerlinNoise(Time.time * 6, 0.3f) + (Mathf.PerlinNoise(Time.time * 13, 2) > 0.8f ? -0.3f : 0);
+            bayActive = Mathf.MoveTowards(bayActive, target, Time.deltaTime * 2.5f);
             float shimmer = 0.85f + 0.15f * Mathf.Sin(Time.time * 11) + 0.08f * Mathf.Sin(Time.time * 29);
             bayFieldMat.SetColor("_BaseColor", new Color(BayYellow.r, BayYellow.g, BayYellow.b, 0.55f * bayActive * shimmer));
-            bayFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.15f, Time.time * -0.6f));
-            bayDoorAlpha = Mathf.MoveTowards(bayDoorAlpha, open ? 0 : 1, Time.deltaTime * 3);
+            bayFieldMat.SetTextureOffset("_BaseMap", new Vector2(Time.time * 0.15f, Time.time * -0.6f * (0.3f + 0.7f * bayActive)));
+            bayDoorAlpha = Mathf.MoveTowards(bayDoorAlpha, 0, Time.deltaTime * 2);
             bayDoorMat.SetColor("_BaseColor", new Color(1f, 0.9f, 0.45f, 0.9f * bayDoorAlpha * (0.8f + 0.2f * Mathf.Sin(Time.time * 17))));
             bayDoorMat.SetTextureOffset("_BaseMap", new Vector2(0, Time.time * 1.4f));
             var e = baySparkle.emission; e.rateOverTime = 40 * bayActive;
 
             // charging: sparks pour in from the bay's walls and arcs jump from the contacts to Rivet
             foreach (var lr in arcs) lr.enabled = charging;
-            if (!charging) return;
+            if (!charging) return bayActive;
             if (Random.value < 0.7f)
             {
                 float wx = Random.value < 0.5f ? bay.x0 : bay.x1, wy = Random.Range(bay.top, bay.floor);
@@ -217,6 +221,7 @@ namespace Rivet.Game
                     lr.SetPosition(k, p);
                 }
             }
+            return bayActive;
         }
 
         // A spray of sparks for the test powers (wall jumps, shield hits, bots going down).
@@ -238,10 +243,11 @@ namespace Rivet.Game
             Burst(from, 3, OrbCyan, 0, 0, time * 0.9f, time, 0.02f, 0.04f, toward: meterTop);
         }
 
-        // The meter is full: the energy wall drops in a shower of yellow sparks.
+        // The meter is full: the bay comes fully alive in a flash and a shower of yellow sparks.
         public void BayOpened()
         {
             if (bay == null) return;
+            bayDoorAlpha = 1;
             for (int i = 0; i < 8; i++)
             {
                 var p = RivetSpace.ToWorld(bay.x0 + 3, Mathf.Lerp(bay.top, bay.floor, (i + 0.5f) / 8), 0);
