@@ -14,6 +14,7 @@ namespace Rivet.EditorTools
         const string ModelsDir = "Assets/Art/Models";
         const string CityModelsDir = "Assets/Resources/RivetCity";   // Act Two kit, loaded at runtime with Resources.Load
         const string IntroModelsDir = "Assets/Resources/RivetIntro"; // the intro's vault kit (Tools/Blender/build_intro_set.py)
+        const string WatcherModelsDir = "Assets/Resources/RivetWatcher"; // The Watcher's hull (Tools/Blender/build_watcher.py)
         const string MaterialsDir = "Assets/Art/Materials";
 
         struct Look
@@ -43,6 +44,22 @@ namespace Rivet.EditorTools
             ["Rivet_Status"] = new(new Color(0.3f, 0.72f, 1f), 0f, 0.7f, new Color(0.3f, 0.72f, 1f) * 3f),
             ["Rivet_Port"] = new(new Color(0.44f, 0.89f, 1f), 0f, 0.7f, new Color(0.44f, 0.89f, 1f) * 2f),
             ["Rivet_Aperture"] = new(new Color(0.16f, 0.17f, 0.19f), 0.85f, 0.55f),   // the lens's six aperture blades (model sheet v3.2)
+            // the warehouse roof's dressing for the rooftop scene (Tools/Blender/build_roof_props.py -> Assets/Resources/RivetCity/RoofProps.fbx)
+            ["Roof_Concrete"] = new(new Color(0.3f, 0.29f, 0.28f), 0f, 0.1f),
+            ["Roof_Tar"] = new(new Color(0.08f, 0.08f, 0.085f), 0.1f, 0.2f),
+            ["Roof_Steel"] = new(new Color(0.32f, 0.33f, 0.35f), 0.8f, 0.5f),
+            ["Roof_Rust"] = new(new Color(0.32f, 0.15f, 0.08f), 0.4f, 0.1f),
+            ["Roof_Dark"] = new(new Color(0.02f, 0.02f, 0.02f), 0f, 0.1f),
+            // The Watcher's hull, concept v0.3 (Tools/Blender/build_watcher.py -> Assets/Resources/RivetWatcher/Watcher.fbx)
+            ["Watcher_Ceramic"] = new(new Color(0.55f, 0.56f, 0.57f), 0.05f, 0.3f),
+            ["Watcher_Armour"] = new(new Color(0.12f, 0.13f, 0.15f), 0.6f, 0.45f),
+            ["Watcher_Slate"] = new(new Color(0.2f, 0.2f, 0.23f), 0.4f, 0.4f),
+            ["Watcher_Steel"] = new(new Color(0.4f, 0.41f, 0.44f), 0.85f, 0.55f),
+            ["Watcher_Rust"] = new(new Color(0.33f, 0.14f, 0.06f), 0.3f, 0.1f),
+            ["Watcher_Oil"] = new(new Color(0.02f, 0.02f, 0.025f), 0.2f, 0.75f),
+            ["Watcher_Vent"] = new(new Color(0.03f, 0.03f, 0.035f), 0.3f, 0.2f),
+            ["Watcher_HazardYellow"] = new(new Color(0.7f, 0.5f, 0.08f), 0.1f, 0.3f),
+            ["Watcher_Cable"] = new(new Color(0.05f, 0.05f, 0.06f), 0.2f, 0.3f),
             // the intro's stasis vault kit (Tools/Blender/build_intro_set.py -> Assets/Resources/RivetIntro/IntroSet.fbx)
             ["Intro_Graphite"] = new(new Color(0.1f, 0.105f, 0.12f), 0.55f, 0.35f),
             ["Intro_Ceramic"] = new(new Color(0.62f, 0.63f, 0.64f), 0.1f, 0.35f),
@@ -100,7 +117,7 @@ namespace Rivet.EditorTools
         {
             Directory.CreateDirectory(MaterialsDir);
             int remapped = 0;
-            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir, IntroModelsDir }))
+            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir, IntroModelsDir, WatcherModelsDir }))
             {
                 var path = AssetDatabase.GUIDToAssetPath(guid);
                 var importer = (ModelImporter)AssetImporter.GetAtPath(path);

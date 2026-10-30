@@ -19,6 +19,7 @@ namespace Rivet.Game
         public Transform root, squash, body, core, lidTop, lidBottom, antenna;
         public Quaternion BodyRotation = Quaternion.identity, CoreTarget = Quaternion.identity;
         public float LidOpen = 1, Aperture = 1;
+        public Vector2 AntennaBias;   // a steady lean (degrees: x pitch, y roll), e.g. bent by the wind
         public readonly List<Material> dustMats = new();
         public Material coreMat, antennaMat;
 
@@ -156,7 +157,7 @@ namespace Rivet.Game
             float lid = Mathf.LerpUnclamped(-10, 0, LidOpen);
             if (lidTop) lidTop.localRotation = lidTopBase * Quaternion.Euler(lid, 0, 0);
             if (lidBottom) lidBottom.localRotation = lidBottomBase * Quaternion.Euler(-lid, 0, 0);
-            if (antenna) antenna.localRotation = antennaBase * Quaternion.Euler(ant.x, 0, ant.y);
+            if (antenna) antenna.localRotation = antennaBase * Quaternion.Euler(ant.x + AntennaBias.x, 0, ant.y + AntennaBias.y);
             float shut = 1 - Mathf.Clamp01(Aperture);
             for (int k = 0; k < 6; k++)
                 if (blades[k])

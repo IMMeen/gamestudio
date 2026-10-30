@@ -311,6 +311,67 @@ namespace Rivet.Game
                 s.Band(4.5f, 0.05f, 300, 0.7f, 0, 0.8f, 1.5f);
                 s.Tone(2400, 0.05f, Wave.Sine, 0.01f, 300, 1.6f);
             });
+            // the Watcher's descent (cutscene production review)
+            Add("descentRumble", s => { s.Drone(32, 6.6f, 0.11f, 0.4f, 0, 0.6f, 1.2f, 0.3f); s.Band(6.4f, 0.12f, 60, 0.7f, 0, 0.8f, 1.2f); });
+            Add("descentClank", s => { s.Partial(310, 0.9f, 0.025f, 4, 0.0f); s.Partial(523, 0.7f, 0.014f, 6); s.Noise(0.05f, 0.18f, 900); s.Noise(0.08f, 0.1f, 400, 0.18f); });
+            Add("cableGroan", s => { s.Sweep(58, 44, 1.6f, Wave.Sawtooth, 0.022f, 0, 0.2f, 0.5f); s.Sweep(87, 71, 1.4f, Wave.Triangle, 0.015f, 0.1f, 0.2f, 0.5f); s.Band(1.5f, 0.12f, 220, 2, 0, 0.1f, 0.8f, u => 220 - 70 * u); });
+            Add("lensChirp", s => { s.Tone(2300, 0.05f, Wave.Sine, 0.03f, 500); s.Noise(0.01f, 0.08f, 5200); });
+            Add("irisTwitch", s => { s.Noise(0.02f, 0.18f, 3800); s.Sweep(700, 950, 0.07f, Wave.Square, 0.006f, 0, 0.005f, 0.02f); });
+            Add("watcherShriek", s =>
+            {
+                // rising to its peak about 0.95 s in (the cut back to play), with a magenta electrical flood under it
+                s.Sweep(900, 2600, 0.95f, Wave.Sawtooth, 0.05f, 0, 0.6f, 0.05f);
+                s.Sweep(1350, 3900, 0.95f, Wave.Square, 0.012f, 0, 0.7f, 0.05f);
+                s.Sweep(2600, 1400, 0.55f, Wave.Sawtooth, 0.06f, 0.95f, 0.005f, 0.4f);
+                s.Band(1.5f, 0.2f, 3000, 1.2f, 0, 0.5f, 0.5f);
+                s.Tone(70, 0.6f, Wave.Sine, 0.12f, -20, 0.95f);
+            });
+            Add("bossTheme", s =>
+            {
+                // the boss theme's opening: a low ostinato in D minor, a stab on each bar
+                float[] bass = { 73.4f, 73.4f, 87.3f, 73.4f, 77.8f, 73.4f, 65.4f, 73.4f };
+                for (int k = 0; k < 16; k++) s.Tone(bass[k % 8], 0.2f, Wave.Sawtooth, 0.04f, 0, k * 0.22f);
+                foreach (float at in new[] { 0f, 1.76f }) { s.Partial(293.7f, 1.2f, 0.03f, 2.5f, at); s.Partial(349.2f, 1.2f, 0.02f, 2.5f, at); s.Partial(440f, 1.2f, 0.015f, 2.5f, at); s.Band(0.3f, 0.2f, 120, 0.8f, at, 0.005f, 0.25f); }
+            });
+            // "The teleporter", production pass
+            Add("teleArcs", s => { var r = new System.Random(41); for (int k = 0; k < 14; k++) s.Noise(0.02f + (float)r.NextDouble() * 0.03f, 0.16f, 4000 + (float)r.NextDouble() * 4000, (float)r.NextDouble() * 0.55f); s.Sweep(120, 240, 0.55f, Wave.Sawtooth, 0.02f, 0, 0.05f, 0.02f); });
+            Add("teleDepart", s => { s.Whoosh(1.0f); s.Tone(1600, 0.2f, Wave.Sawtooth, 0.06f, -1400); s.Noise(0.08f, 0.5f, 3000); s.Tone(60, 0.5f, Wave.Sine, 0.1f, -20); });
+            Add("cableCreak", s => { s.Sweep(180, 140, 0.8f, Wave.Sawtooth, 0.008f, 0, 0.2f, 0.3f); s.Band(0.8f, 0.05f, 900, 3, 0, 0.2f, 0.3f, u => 900 - 300 * u); });
+            Add("metalSettle", s => { s.Partial(240, 1.2f, 0.03f, 3); s.Partial(611, 0.9f, 0.014f, 5); s.Noise(0.1f, 0.2f, 500); s.Noise(0.05f, 0.1f, 1500, 0.35f); });
+            Add("servoDie", s => { s.Sweep(900, 110, 1.0f, Wave.Square, 0.008f, 0, 0.05f, 0.3f); s.Sweep(1800, 220, 1.0f, Wave.Sine, 0.006f, 0, 0.05f, 0.3f); });
+            Add("teleWhoosh", s => { s.Sweep(220, 880, 1.7f, Wave.Sawtooth, 0.02f, 0, 0.3f, 0.2f); s.Band(1.7f, 0.3f, 300, 1.3f, 0, 0.3f, 0.3f, u => 300 * Mathf.Pow(4, u)); s.Sweep(440, 1760, 1.7f, Wave.Sine, 0.012f, 0, 0.3f, 0.2f); });
+            Add("teleTop", s => { s.Tone(2400, 0.4f, Wave.Sine, 0.02f, 400); s.Noise(0.3f, 0.08f, 6000); });
+            Add("drip", s => { s.Sweep(1400, 2200, 0.06f, Wave.Sine, 0.03f, 0, 0.003f, 0.04f); s.Noise(0.01f, 0.05f, 4000, 0.05f); });
+            Add("padCrackle", s => { var r = new System.Random(43); for (int k = 0; k < 10; k++) s.Noise(0.015f + (float)r.NextDouble() * 0.03f, 0.18f, 3500 + (float)r.NextDouble() * 4000, (float)r.NextDouble() * 0.5f); s.Tone(100, 0.5f, Wave.Square, 0.012f, 20); });
+            Add("padFlare", s => { s.Sweep(110, 220, 0.6f, Wave.Sawtooth, 0.025f, 0, 0.1f, 0.2f); s.Band(0.6f, 0.12f, 1200, 1, 0, 0.1f, 0.3f); });
+            Add("teleStream", s => { s.Band(0.7f, 0.18f, 2000, 1.5f, 0, 0.2f, 0.05f, u => 2000 + 4000 * u); s.Sweep(500, 1500, 0.7f, Wave.Sine, 0.01f, 0, 0.2f, 0.05f); });
+            Add("arrivalThump", s => { s.Tone(55, 0.6f, Wave.Sine, 0.16f, -20); s.Band(0.25f, 0.5f, 90, 0.8f, 0, 0.003f, 0.2f); s.Partial(311, 0.4f, 0.015f, 10); });
+            Add("steamHiss", s => s.Band(2.2f, 0.12f, 5200, 1.5f, 0, 0.05f, 1.6f));
+            Add("warehouseWind", s => { s.Band(3.2f, 0.12f, 380, 0.8f, 0, 1.6f, 0.6f); s.Band(3.2f, 0.05f, 900, 1.2f, 0, 1.8f, 0.6f); });
+            // "The beacon" on the roof, production pass
+            Add("roofWind", s => { s.Band(16.8f, 0.14f, 340, 0.7f, 0, 0.8f, 1f, u => 340 + 120 * Mathf.Sin(u * 21)); s.Band(16.8f, 0.04f, 1400, 1.5f, 0, 1f, 1f); });
+            Add("doorBump", s => { s.Partial(180, 0.6f, 0.04f, 7); s.Partial(437, 0.4f, 0.02f, 9); s.Noise(0.04f, 0.3f, 700); s.Sweep(300, 210, 0.45f, Wave.Sawtooth, 0.01f, 0.05f, 0.05f, 0.2f); s.Noise(0.03f, 0.15f, 1200, 0.38f); });
+            Add("gust", s => s.Band(1.4f, 0.22f, 600, 1.0f, 0, 0.25f, 0.8f, u => 500 + 600 * Mathf.Sin(u * Mathf.PI)));
+            Add("gravelRoll", s => { s.Band(1.5f, 0.12f, 1800, 1.5f, 0, 0.05f, 0.3f, null, u => 0.6f + 0.4f * Mathf.Sin(u * 75)); var r = new System.Random(47); for (int k = 0; k < 24; k++) s.Noise(0.008f, 0.07f, 3000 + (float)r.NextDouble() * 3000, (float)r.NextDouble() * 1.4f); });
+            Add("skid", s => s.Band(0.4f, 0.18f, 2200, 1.2f, 0, 0.01f, 0.3f, u => 2200 - 900 * u));
+            Add("cityDistant", s =>
+            {
+                // far off: two sirens wailing, a building collapsing, fire crackle
+                for (int k = 0; k < 2; k++) s.Sweep(600, 900, 1.6f, Wave.Sine, 0.006f, 0.3f + k * 1.6f, 0.5f, 0.6f);
+                s.Band(2.2f, 0.18f, 70, 0.8f, 1.8f, 0.3f, 1.6f);
+                var r = new System.Random(53); for (int k = 0; k < 30; k++) s.Noise(0.01f, 0.03f + (float)r.NextDouble() * 0.03f, 2500 + (float)r.NextDouble() * 2500, (float)r.NextDouble() * 4f);
+            });
+            Add("beaconTone", s => { s.Drone(55, 6f, 0.05f, 0.5f, 0, 0.3f, 2f, 0.4f); s.Drone(82.4f, 6f, 0.025f, 0.5f, 0, 0.3f, 2f, 0.4f, Wave.Triangle); s.Noise(0.2f, 0.25f, 200); });
+            Add("roofTheme", s =>
+            {
+                // the first statement of a theme: a rising figure on a soft bell, over a held fifth
+                float[] f = { 392, 440, 523.3f, 587.3f, 523.3f, 659.3f };
+                float[] at = { 0, 0.35f, 0.7f, 1.05f, 1.6f, 1.95f };
+                for (int k = 0; k < f.Length; k++) { s.Partial(f[k], 1.4f, 0.03f, 1.6f, at[k], 0.02f); s.Partial(f[k] * 2, 0.8f, 0.008f, 3f, at[k], 0.02f); }
+                s.Drone(196, 3.2f, 0.02f, 0.3f, 0, 0.6f, 1f, 0.2f, Wave.Triangle); s.Drone(293.7f, 3.2f, 0.012f, 0.3f, 0, 0.6f, 1f, 0.2f);
+            });
+            Add("rollOff", s => { s.Band(1.6f, 0.18f, 900, 1.2f, 0, 0.05f, 0.2f, u => 700 + 900 * u, u => 0.6f + 0.4f * Mathf.Sin(u * 90)); });
+            Add("dropWhoosh", s => s.Band(0.6f, 0.3f, 400, 1.2f, 0, 0.1f, 0.3f, u => 400 + 800 * u));
             Add("roof0", s => { s.Noise(1.6f, 0.12f, 300); s.Tone(55, 1.6f, Wave.Sine, 0.03f, -10); });
             Add("roof1", s => { s.Tone(110, 2.2f, Wave.Sine, 0.04f); s.Tone(220, 2.2f, Wave.Triangle, 0.02f, 4); s.Tone(880, 1.4f, Wave.Sine, 0.015f, 40, 0.3f); });
             Add("roof2", s =>

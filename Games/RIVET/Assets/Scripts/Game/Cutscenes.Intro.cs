@@ -880,24 +880,9 @@ namespace Rivet.Game
         }
 
         // ---------------- effects ----------------
-        static Material litAlpha;
-        // lit, alpha-blended particles (grit, dust): they take the scene's light instead of glowing
-        static Material LitAlpha()
-        {
-            if (litAlpha) return new Material(litAlpha);
-            var template = Resources.Load<Material>("RivetMaterials/ParticlesLitAlpha");
-            if (template) litAlpha = new Material(template);
-            else
-            {
-                litAlpha = new Material(Shader.Find("Universal Render Pipeline/Particles/Lit"));
-                litAlpha.SetFloat("_Surface", 1); litAlpha.SetFloat("_Blend", 0);
-                litAlpha.SetOverrideTag("RenderType", "Transparent");
-                litAlpha.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); litAlpha.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha); litAlpha.SetFloat("_ZWrite", 0);
-                litAlpha.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); litAlpha.renderQueue = (int)RenderQueue.Transparent;
-            }
-            litAlpha.SetTexture("_BaseMap", SoftDot());
-            return new Material(litAlpha);
-        }
+        // Soft alpha-blended particles (grit, dust, steam, smoke, cloud): URP Particles/Lit ignored its texture's alpha at
+        // runtime (every particle drew as a square), so these use the project's unlit alpha blend, tinted to their light.
+        static Material LitAlpha() => LevelEffects.AlphaBlend();
 
         // grit shaken down from the ceiling: lit and alpha-blended, as fine streaks
         void Grit(Transform parent)
@@ -907,7 +892,7 @@ namespace Rivet.Game
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main; main.loop = false; main.startLifetime = 2.4f; main.startSpeed = 0.2f;
             main.gravityModifier = 0.25f; main.maxParticles = 500; main.startSize = new ParticleSystem.MinMaxCurve(0.003f, 0.007f);
-            main.startColor = new Color(0.55f, 0.53f, 0.49f, 0.85f);
+            main.startColor = new Color(0.4f, 0.39f, 0.37f, 0.85f);
             main.duration = 3;
             var em = ps.emission; em.rateOverTime = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, 260), new Keyframe(0.4f, 200), new Keyframe(1, 60)));
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(5f, 0.1f, 3.2f); sh.rotation = new Vector3(90, 0, 0);

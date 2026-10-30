@@ -3,7 +3,8 @@
 // Dust lies where the surface faced up while he hung in the beam (_DustUp, object space, so it rolls with him):
 // dot(n, up) > 0.3, about 70% coverage, colour #8A8478, smoothness 0.05, with finger-width clean streaks where
 // he was handled. _DustClear (xyz dir, w cos of radius) wipes a patch where a clump slid off. Scratches and scuffs
-// are always on (_Wear).
+// are always on (_Wear). _Dissolve assembles him out of noise (the teleporter's arrival): 1 is gone, 0 solid, with a
+// glowing edge (_DissolveEdge) where he's still forming.
 Shader "Rivet/Dusty Lit"
 {
     Properties
@@ -53,6 +54,8 @@ Shader "Rivet/Dusty Lit"
         _DustColor("Dust colour", Color) = (0.541, 0.518, 0.471, 1)
         _DustClear("Cleared patch (dir, cos radius)", Vector) = (0,1,0,2)
         _Wear("Scratches and scuffs", Range(0, 1)) = 1
+        _Dissolve("Dissolve (1 = gone)", Range(0, 1)) = 0
+        [HDR] _DissolveEdge("Dissolve edge", Color) = (0.4, 1, 0.55, 1)
     }
 
     SubShader
@@ -104,7 +107,8 @@ Shader "Rivet/Dusty Lit"
 
             float4 _DustUp, _DustClear;
             half4 _DustColor;
-            half _DustAmount, _DustMax, _Wear;
+            half _DustAmount, _DustMax, _Wear, _Dissolve;
+            half4 _DissolveEdge;
 
             float Hash3(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
             float Noise3(float3 x)
@@ -137,6 +141,15 @@ Shader "Rivet/Dusty Lit"
                 float3 p = TransformWorldToObject(input.positionWS);
                 float3 n = normalize(TransformWorldToObjectNormal(normalize(input.normalWS)));
 
+                // the teleporter's dissolve: noise below the threshold is gone, a glowing seam where he's still forming
+                float formEdge = 0;
+                if (_Dissolve > 0.001)
+                {
+                    float nd = Noise3(p * 55) * 0.7 + Noise3(p * 140) * 0.3;
+                    clip(nd - _Dissolve * 1.05);
+                    formEdge = 1 - smoothstep(0, 0.08, nd - _Dissolve * 1.05);
+                }
+
                 // wear: fine scratches (stretched noise in two directions) catch light as bare metal; soft scuffs darken
                 float s1 = Noise3(p * float3(900, 40, 40)), s2 = Noise3(float3(p.y * 900, p.x * 40, p.z * 40) + 11);
                 float scratch = saturate((max(s1, s2) - 0.86) * 9.0) * step(0.45, Noise3(p * 30 + 5));
@@ -160,6 +173,7 @@ Shader "Rivet/Dusty Lit"
                 surfaceData.smoothness = lerp(surfaceData.smoothness, 0.05, dust);
                 surfaceData.specular = lerp(surfaceData.specular, 0, dust);
                 surfaceData.emission *= (1 - dust * 0.8);
+                surfaceData.emission += _DissolveEdge.rgb * formEdge * 4;
 
                 InputData inputData;
                 InitializeInputData(input, surfaceData.normalTS, inputData);

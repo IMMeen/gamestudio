@@ -39,7 +39,9 @@ namespace Rivet.Game
         // understanding of the mission (he turns green as he beams out through an exit); red is aggression, for the
         // physical enemies of the later Devastation street levels (not used in Act 1 yet). Add new states here.
         public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
-        Color EyeColor() => sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() || sim.hurtT > 0 ? EyeRed : EyeBlue;
+        // Red (aggression) through the Watcher's fight, from the descent's insert until it is destroyed (cutscene review)
+        Color EyeColor() => watcherFx && watcherFx.Descending && watcherFx.descentT < WatcherVisuals.RedAt ? EyeBlue
+                          : sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() || sim.hurtT > 0 ? EyeRed : EyeBlue;
 
         // red (aggression) while Scampers are on him or coming for him nearby, a sentry has seen him or The Watcher fights
         bool Threatened()
@@ -176,6 +178,7 @@ namespace Rivet.Game
 
         // before he rolls, 0.2 s of anticipation: his core leans right and his body rocks back 5 degrees (intro review)
         const float IntroRollStartX = 250, IntroRollLength = 2.9f, RollAnticipation = 0.2f;
+        const float DropInHeight = 140, DropInSpeed = 340, DropInRoll = 0.9f;   // Level 17 after the rooftop (px, px/s, s)
         float introRollT;
         List<Material> introDust;
         float Anticipation => introRollT > IntroRollLength ? Mathf.Sin((1 - (introRollT - IntroRollLength) / RollAnticipation) * Mathf.PI) : 0;
@@ -200,13 +203,17 @@ namespace Rivet.Game
             descentPlayed = false;
         }
 
-        // The Watcher's descent (Matt): when Rivet reaches the first blast shield the game cuts to an in-engine shot of it
-        // coming down out of the dark and waving its tentacles, then cuts back to play. The sim waits; Jump or Esc skips.
-        //  0.0-2.4 low angle from the floor by the shield, looking up into the dark as it lowers on its cables
-        //  2.4-4.6 a closer shot from below: the jolt, the tentacles uncoil and rear, writhing; the eye snaps open
-        //  4.6-6.6 over Rivet's shoulder: the whole thing over the well, the tentacles still waving, then settling
+        // The Watcher's descent (Matt; cutscene production review): when Rivet reaches the first blast shield the game cuts
+        // to an in-engine scene of it coming down out of the dark, then cuts back to play. The sim waits; Jump or Esc skips.
+        //  0.0-0.4 close on Rivet at the shield: a sound from above and his face tilts up
+        //  0.4-0.8 the camera rises from his eye line past chains and the winch gear to its lenses glinting far above
+        //  0.8-2.6 low from the floor: it lowers on its cables, backlit, a silhouette before the detail comes up
+        //  2.6-3.8 closer from below: the jolt and bounce; the tentacles uncoil, outer pair first, whipping out
+        //  3.8-5.0 on the eye: the lenses snap on, the iris twitches twice, snaps open and locks onto him
+        //  5.0-5.6 an insert of Rivet: his lids narrow and his eye goes red, the antenna with it
+        //  5.6-6.4 back in the play frame on the shriek's peak, one heavy shake; the fight begins (the boss theme)
         bool descentPlayed;
-        float descentFov;
+        float descentFov, descentPitch, descentLids;
 
         void StartDescent()
         {
@@ -214,55 +221,99 @@ namespace Rivet.Game
             descentPlayed = true;
             watcherFx.descentT = 0; descentFov = cam.fieldOfView;
             ui.HideAll();
+            audioFx.Play("descentRumble");
         }
 
         bool UpdateDescent(bool skip)
         {
             if (!watcherFx || !watcherFx.Descending) return false;
+            float prev = watcherFx.descentT;
             float t = watcherFx.descentT += Time.deltaTime;
+            bool At(float when) => prev < when && t >= when;
+            var me = rivetRoot ? rivetRoot.position : RivetSpace.ToWorld(sim.x, sim.y);   // where he's drawn
+            watcherFx.RivetWorld = me;
             if (skip || t >= WatcherVisuals.DescentLength)
             {
                 watcherFx.descentT = -1; watcherFx.hidden = false;
+                descentPitch = descentLids = 0;
                 cam.fieldOfView = descentFov;
                 ui.ShowGame();
-                UpdateCamera(10f);
+                if (skip) UpdateCamera(10f);
                 return false;
             }
             var w = sim.watcher;
             var eye = watcherFx.HomeWorld;   // where the eye hangs once it has come down
             var floor = RivetSpace.ToWorld(sim.x, w.def.y);
-            var me = RivetSpace.ToWorld(sim.x, sim.y);
             Vector3 pos, look; float fov;
-            if (t < WatcherVisuals.JoltAt)
+            // his face: tilts up at the sound from above; narrows in the insert as his eye goes red
+            descentPitch = Mathf.Lerp(0, 16, Mathf.SmoothStep(0, 1, (t - 0.2f) / 0.2f));
+            descentLids = t < WatcherVisuals.InsertAt ? 0 : -6 * Mathf.SmoothStep(0, 1, (t - WatcherVisuals.InsertAt - 0.1f) / 0.2f);
+            if (t < 0.4f)
             {
-                float k = Mathf.SmoothStep(0, 1, t / WatcherVisuals.JoltAt);
+                pos = me + new Vector3(0.45f, 0.08f, -1.05f);
+                look = me + new Vector3(0, 0.06f, 0);
+                fov = 40;
+            }
+            else if (t < WatcherVisuals.LowerAt)
+            {
+                // rising from his eye line up past the chains toward the lenses far above
+                float k = Mathf.SmoothStep(0, 1, (t - 0.4f) / 0.4f);
+                pos = Vector3.Lerp(me + new Vector3(0.45f, 0.15f, -1.2f), me + new Vector3(0.6f, 4.2f, -2.6f), k);
+                look = Vector3.Lerp(me + new Vector3(0, 1.5f, 0), eye + new Vector3(0, 4.4f, 0), k);
+                fov = 46;
+            }
+            else if (t < WatcherVisuals.JoltAt)
+            {
+                float k = Mathf.SmoothStep(0, 1, (t - WatcherVisuals.LowerAt) / (WatcherVisuals.JoltAt - WatcherVisuals.LowerAt));
                 pos = new Vector3(floor.x + 2.2f, floor.y + 0.3f, -5.5f);
                 look = Vector3.Lerp(eye + new Vector3(0, 4.4f, 0), eye + new Vector3(0, 0.4f, 0), k);   // the tilt follows it down
                 fov = 50;
             }
-            else if (t < 4.6f)
+            else if (t < WatcherVisuals.LensesAt)
             {
-                float k = (t - WatcherVisuals.JoltAt) / (4.6f - WatcherVisuals.JoltAt);
+                float k = (t - WatcherVisuals.JoltAt) / (WatcherVisuals.LensesAt - WatcherVisuals.JoltAt);
                 pos = eye + new Vector3(-1.2f + 0.6f * k, -3.4f, -6.5f + 0.8f * k);
                 look = eye + new Vector3(0, -1.2f, 0);
                 fov = 50;
             }
+            else if (t < WatcherVisuals.InsertAt)
+            {
+                // on the eye: a slow push in as it wakes
+                float k = Mathf.SmoothStep(0, 1, (t - WatcherVisuals.LensesAt) / (WatcherVisuals.InsertAt - WatcherVisuals.LensesAt));
+                pos = eye + new Vector3(0.3f, -0.5f, -4.6f + 0.7f * k);
+                look = eye + new Vector3(0, -0.1f, 0);
+                fov = 38;
+            }
+            else if (t < WatcherVisuals.BackAt)
+            {
+                // the insert: Rivet, close, his eye going red
+                pos = me + new Vector3(-0.25f, 0.1f, -0.95f);
+                look = me + new Vector3(0, 0.05f, 0);
+                fov = 34;
+            }
             else
             {
-                float k = Mathf.SmoothStep(0, 1, (t - 4.6f) / 2f);
-                pos = me + new Vector3(-1.6f, 0.7f, -4.2f - 0.8f * k);
-                look = Vector3.Lerp(eye + new Vector3(-1.0f, -1.0f, 0), eye + new Vector3(-1.6f, -1.8f, 0), k);
-                fov = 50;
+                cam.fieldOfView = descentFov;
+                UpdateCamera(10f);
+                pos = cam.transform.position; look = pos + cam.transform.forward; fov = descentFov;
             }
-            if (t > WatcherVisuals.JoltAt && t < WatcherVisuals.JoltAt + 0.1f) shake = 6;            // the jolt
-            if (t > WatcherVisuals.EyeOpensAt && t < WatcherVisuals.EyeOpensAt + 0.1f) shake = 9;    // the eye snaps open
+            if (At(WatcherVisuals.JoltAt)) shake = 6;            // the jolt
+            if (At(WatcherVisuals.EyeOpensAt)) shake = 7;        // the eye snaps open
+            if (At(WatcherVisuals.BackAt)) shake = 12;           // back in play on the shriek's peak: one heavy shake
             shake = Mathf.Max(0, shake - Time.deltaTime * 20);
             var jitter = (Vector3)(Random.insideUnitCircle * shake * 0.004f);
             cam.fieldOfView = fov;
             cam.transform.position = pos + jitter;
             cam.transform.rotation = Quaternion.LookRotation(look - pos);
-            if (t - Time.deltaTime < 0.6f && t >= 0.6f) audioFx.Play("watcherWakes");
-            if (t - Time.deltaTime < WatcherVisuals.EyeOpensAt && t >= WatcherVisuals.EyeOpensAt) audioFx.Play("eyeCharge");
+            // sound: a sound from above, the rumble under the descent, cable groans, servo chirps for the lenses, the
+            // shriek, and the boss theme on the cut back
+            if (At(0.15f)) audioFx.Play("descentClank");
+            if (At(WatcherVisuals.LowerAt)) audioFx.Play("cableGroan", 0.7f);
+            if (At(WatcherVisuals.JoltAt)) audioFx.Play("cableGroan");
+            for (int k = 0; k < 4; k++) if (At(WatcherVisuals.LensesAt + k * 0.06f)) audioFx.Play("lensChirp", 0.8f);
+            if (At(4.15f) || At(4.33f)) audioFx.Play("irisTwitch");
+            if (At(WatcherVisuals.EyeOpensAt)) audioFx.Play("watcherShriek");
+            if (At(WatcherVisuals.BackAt)) audioFx.Play("bossTheme");
             acc = 0;
             UpdateVisuals();
             return true;
@@ -369,6 +420,15 @@ namespace Rivet.Game
                     PlayerPrefs.SetInt(RooftopKey, 1); PlayerPrefs.Save();
                     ui.SetRooftopAvailable(true);
                     LoadLevel(Levels.CityStart, wallet); Play();
+                    // no fade (cutscene review): the scene cuts on his drop off the roof, so Level 17 opens with him
+                    // landing from above, still carrying his speed, under the letterbox for a moment
+                    if (!cutscenes.Skipped)
+                    {
+                        sim.y -= DropInHeight; sim.vx = DropInSpeed; prevX = sim.x; prevY = sim.y;
+                        introRollT = DropInRoll;
+                        ui.HideAll();
+                        cutscenes.HoldBarsThenSlideOut(DropInRoll);
+                    }
                 });
             }
             else if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
@@ -1054,9 +1114,9 @@ namespace Rivet.Game
             lidTilt = Mathf.Lerp(lidTilt, tilt, k);
             gazeYaw = Mathf.Lerp(gazeYaw, -16 * facing * Mathf.Clamp01(Mathf.Abs(sim.vx) / 250f), 1 - Mathf.Exp(-dt * 6));
             gazePitch = Mathf.Lerp(gazePitch, pitch, 1 - Mathf.Exp(-dt * 6));
-            rivetCore.localRotation = Quaternion.Euler(gazePitch, gazeYaw, -8 * Anticipation) * coreBaseRot;
-            if (lidTop) lidTop.localRotation = lidTopBase * Quaternion.Euler(lidTopOpen, 0, lidTilt);
-            if (lidBottom) lidBottom.localRotation = lidBottomBase * Quaternion.Euler(-lidBottomOpen, 0, 0);
+            rivetCore.localRotation = Quaternion.Euler(gazePitch + descentPitch, gazeYaw, -8 * Anticipation) * coreBaseRot;
+            if (lidTop) lidTop.localRotation = lidTopBase * Quaternion.Euler(lidTopOpen + descentLids, 0, lidTilt);
+            if (lidBottom) lidBottom.localRotation = lidBottomBase * Quaternion.Euler(-lidBottomOpen - descentLids * 0.6f, 0, 0);
         }
 
         void AddCoreLight()

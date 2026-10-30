@@ -118,16 +118,43 @@ namespace Rivet.Game
             pos = last.position; look = last.look; fov = last.fov;
         }
 
-        static IntroTimeline cached;
+        static readonly Dictionary<string, IntroTimeline> cached = new();
 
         // the tuned asset if there is one, else the defaults below
-        public static IntroTimeline Load()
+        public static IntroTimeline Load() => Load("IntroTimeline", Default);
+
+        // another cutscene's timeline (Resources/RivetIntro/<name>.asset), the same class: its cues and cuts
+        public static IntroTimeline Load(string name, Func<IntroTimeline> defaults)
         {
-            if (cached) return cached;
-            cached = Resources.Load<IntroTimeline>("RivetIntro/IntroTimeline");
-            if (!cached) cached = Default();
-            return cached;
+            if (cached.TryGetValue(name, out var tl) && tl) return tl;
+            tl = Resources.Load<IntroTimeline>("RivetIntro/" + name);
+            if (!tl) tl = defaults();
+            return cached[name] = tl;
         }
+
+        static IntroTimeline Cues(string name, float length, (string, float)[] shots, (string, float)[] cues)
+        {
+            var tl = CreateInstance<IntroTimeline>();
+            tl.name = name + " (defaults)"; tl.length = length;
+            tl.shots = System.Array.ConvertAll(shots, s => new Shot { name = s.Item1, start = s.Item2, keys = new[] { new CameraKey(s.Item2, Vector3.zero, Vector3.forward, 40) } });
+            tl.cues = System.Array.ConvertAll(cues, c => new Cue(c.Item1, c.Item2));
+            return tl;
+        }
+
+        // "The teleporter" (cutscene production review): cameras are worked out in code from the set; the cuts and
+        // every event time are here
+        public static IntroTimeline TeleporterDefault() => Cues("TeleporterTimeline", 12.6f,
+            new[] { ("1 Departure", 0f), ("1b Last lens", 2.6f), ("1c Wreck", 3.8f), ("2 Up", 4.6f), ("3 Arrival", 6.8f) },
+            new[] { ("arcs", 0.05f), ("stretch", 0.35f), ("flash", 0.6f), ("lensFlicker", 2.6f), ("lensDead", 3.5f), ("streak", 4.6f), ("whip", 6.1f),
+                    ("topFlash", 6.6f), ("padFlicker", 7.8f), ("padRing", 8.2f), ("padFlare", 8.3f), ("stream", 8.6f), ("assemble", 9.0f),
+                    ("drop", 9.4f), ("eyeBlue", 9.8f), ("lookLeft", 10.0f), ("lookRight", 10.7f), ("lookUp", 11.3f), ("antenna", 11.7f), ("wind", 11.8f) });
+
+        // "The beacon" on the rooftop (cutscene production review)
+        public static IntroTimeline RooftopDefault() => Cues("RooftopTimeline", 16.8f,
+            new[] { ("1 Out onto the roof", 0f), ("2 The city", 3.2f), ("3 The beacon", 7.4f), ("4 His eye", 10.8f), ("5 He goes", 14.6f) },
+            new[] { ("doorBump", 0.25f), ("threshold", 0.9f), ("roll", 1.2f), ("skid", 2.7f), ("scanFire", 4.2f), ("scanTower", 5.2f), ("scanDark", 6.2f),
+                    ("beacon", 7.7f), ("antennaFlick", 7.95f), ("turn", 8.35f), ("rim", 10.8f), ("aperture", 11.4f), ("blink", 11.6f), ("green", 12.1f),
+                    ("rack", 12.2f), ("anticipation", 14.6f), ("go", 14.8f), ("drop", 16.3f) });
 
         // The intro production review's shot list (Art Director + 3D Modeler, approved by Matt 2026-10-30):
         // cuts at 0, 4.8, 7.0, 9.8, 12.8, 15.0, then Level 1 rolls out at 18.4; a 0.4 s insert of a lens at 8.6.
