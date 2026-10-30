@@ -181,5 +181,34 @@ namespace Rivet.Tests
             for (int k = 0; k < 2 / Dt && !sim.grounded; k++) sim.Step(Dt, new SimInput());
             Assert.AreEqual(RivetSim.BOSS_HEX - 1, l.hp);
         }
+
+        [Test]
+        public void YButton_SlamsInMidAir_AndBurstsOnTheGround()
+        {
+            // jump, then Y: a Slam; Y on the ground: a Static Burst
+            var sim = Yard(); sim.canBurst = true; sim.canJump = true;
+            Place(sim, 300, 460);
+            for (int k = 0; k < 30 && !sim.grounded; k++) sim.Step(Dt, new SimInput());
+            Assert.IsTrue(sim.grounded, "settled on the floor");
+            sim.PressAction(); sim.Step(Dt, new SimInput());
+            Assert.IsFalse(sim.slamming, "no Slam from the ground");
+            Assert.Greater(sim.burstCool, 0, "a Static Burst instead");
+
+            sim.burstCool = 0;
+            sim.PressJump(JumpSource.Key);
+            for (int k = 0; k < 15; k++) sim.Step(Dt, new SimInput { jumpHeld = true });   // well clear of the ground
+            Assert.IsFalse(sim.grounded);
+            sim.PressAction(); sim.Step(Dt, new SimInput());
+            Assert.IsTrue(sim.slamming, "Y in mid-air slams");
+            Assert.AreEqual(0, sim.burstCool, "and doesn't burst");
+
+            // Slam owned, no Burst (Act One after the Level 4 bay): Y on the ground does nothing
+            var one = Yard(); one.canSlam = true;
+            Place(one, 300, 460);
+            for (int k = 0; k < 30 && !one.grounded; k++) one.Step(Dt, new SimInput());
+            one.PressAction(); one.Step(Dt, new SimInput());
+            Assert.IsFalse(one.slamming);
+            Assert.AreEqual(0, one.burstCool);
+        }
     }
 }

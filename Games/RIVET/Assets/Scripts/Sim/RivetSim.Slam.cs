@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    // Ground Slam (minimum version, 2026-10-17): in mid-air, press down and Rivet drives straight down; when he hits the
+    // Ground Slam (minimum version, 2026-10-17): in mid-air, press F / (Y) and Rivet drives straight down; when he hits the
     // ground a shockwave runs SLAM_REACH either way along it. Like a Static Burst it destroys any Scamper it reaches
     // (minor enemies die to one hit) and takes one red hexagon off a Heavy Loader. Slamming down onto a Scamper
     // destroys it too, and he carries on down. Bought at the Level 4 bay (canSlam); Rivet also has it wherever he has
@@ -17,8 +17,16 @@ namespace Rivet.Sim
         public bool slamming;
         bool slamReq;
 
-        // Called on the frame down (S / Down / d-pad down) goes down.
+        // Requests the dive; SlamStart ignores it unless he's in mid-air.
         public void PressSlam() { if (SlamAvailable) slamReq = true; }
+
+        // Called on the frame the F / (Y) button goes down (Matt, 2026-10-30: jump, then Y slams). In mid-air, off a
+        // chain, with the Slam owned, it's a Ground Slam; anywhere else it's a Static Burst.
+        public void PressAction()
+        {
+            if (SlamAvailable && !grounded && coyote <= 0 && chain == null) PressSlam();
+            else PressBurst();
+        }
 
         // Before gravity: start the dive.
         void SlamStart()

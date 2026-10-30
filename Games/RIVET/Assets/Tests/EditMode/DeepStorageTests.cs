@@ -451,7 +451,7 @@ namespace Rivet.Tests
             bool slammed = false;
             for (int k = 0; k < 3 / Dt && sim.exiting <= 0; k++)
             {
-                if (!slammed && sim.vy > 0 && !sim.grounded) { sim.PressSlam(); slammed = true; }
+                if (!slammed && sim.vy > 0 && !sim.grounded) { sim.PressAction(); slammed = true; }
                 sim.Step(Dt, new SimInput { move = sim.x < sim.level.exit.x + 30 ? 1 : 0 });
             }
             Assert.IsTrue(h.broken);
@@ -626,7 +626,7 @@ namespace Rivet.Tests
                     else
                     {
                         move = dist > 25 ? (dx > 0 ? 1 : -1) : 0;
-                        if (!sim.slamming && dist < 18 && feet < w.def.y - 40) sim.PressSlam();
+                        if (!sim.slamming && dist < 18 && feet < w.def.y - 40) sim.PressAction();
                         if (!sim.slamming && !sim.usedDouble && sim.vy > 0 && dist > 50 && feet > w.def.y - 90) sim.PressJump();
                     }
                 }

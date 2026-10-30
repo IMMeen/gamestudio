@@ -147,7 +147,7 @@ namespace Rivet.Sim
 
         // Level 4: a vertical maintenance shaft. Double-jump up zig-zag gantries 170 px apart (a single jump rises about
         // 129) while Sparkers drop from wall docks. The Slam bay is halfway up; above it a Roller patrols a gantry and a
-        // sign shows jump, then Down, to crush it. At the top the exit room sits under a hatch only a Slam breaks.
+        // sign shows jump, then F / (Y), to crush it. At the top the exit room sits under a hatch only a Slam breaks.
         static LevelDef DroneShaft() => new LevelDef
         {
             name = "The Drone Shaft",
@@ -175,7 +175,7 @@ namespace Rivet.Sim
             {
                 new(560, 410, "UP. SPARKERS DIVE: ROLL OUT OF THE RING"),
                 new(760, -600, "SLAM BAY ▶"),
-                new(380, -810, "JUMP, THEN ▼ : SLAM", true, "JUMP, THEN DOWN: SLAM"),
+                new(380, -810, "JUMP, THEN F: SLAM", true, "JUMP (A), THEN (Y): SLAM"),
                 new(560, -1450, "SLAM THROUGH THE HATCH", true),
             },
             cells = Pts(230,250, 580,80, 930,-90, 580,-260, 230,-430, 900,-600, 1000,-600, 400,-770, 560,-770, 850,-940, 450,-1110,

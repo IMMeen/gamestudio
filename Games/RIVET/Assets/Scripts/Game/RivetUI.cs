@@ -179,7 +179,7 @@ namespace Rivet.Game
                 "Roll  ← → / A D / left stick        Jump  Space / ↑ / W / (A)  (hold for higher)\n" +
                 "Magnetize in mid-air  X / Shift / (X)        Climb a chain  ↑ ↓        Let go  Space / (A)\n" +
                 "Restart from checkpoint  R / Back        Title  Esc / Start        Pick a level  1-9, 0\n" +
-                "Act Two:  Static burst  F / (Y)        Ground slam  ↓ / S in mid-air\n" +
+                "Static burst  F / (Y)        Ground slam  jump, then F / (Y) in mid-air\n" +
                 "Sandbox only:  Wall jump  jump at a wall        Glide  G / RT        Shield  C / LT",
                 11, Cream, FontStyles.Normal, 84);
             block.alignment = TextAlignmentOptions.Center;
