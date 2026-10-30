@@ -23,7 +23,7 @@ namespace Rivet.Game
     public partial class Cutscenes
     {
         public static float RoofLength => IntroTimeline.Load("RooftopTimeline", IntroTimeline.RooftopDefault).length;
-        static readonly Vector3 BeaconAt = new(34, -40, 150), RoofMark = new(0.4f, 0.18f, 3.2f), DoorOut = new(-1.62f, 0.18f, -1.5f), DoorIn = new(-2.15f, 0.18f, -1.5f);
+        static readonly Vector3 BeaconAt = new(34, -40, 180), RoofMark = new(0.4f, 0.18f, 3.2f), DoorOut = new(-1.62f, 0.18f, -1.5f), DoorIn = new(-2.15f, 0.18f, -1.5f);
         static readonly Vector3 HousePos = new(-2.8f, 0, -1.5f);
         RivetRig roofRig;
         Transform door; Light doorLight, beaconKey, beaconCloud, beaconWash, rimLight;
@@ -74,6 +74,8 @@ namespace Rivet.Game
 
             // hazy moonlight from behind the city
             var moon = AddLight(t, "Moon", LightType.Directional, Vector3.zero, new Color(0.55f, 0.6f, 0.72f), 0.5f, 0);
+            var cityFill = AddLight(t, "City Fill", LightType.Directional, Vector3.zero, new Color(0.42f, 0.4f, 0.45f), 0.22f, 0);   // the ruins' faces toward him, just readable
+            cityFill.transform.rotation = Quaternion.Euler(18, 15, 0);
             moon.transform.rotation = Quaternion.Euler(25, 200, 0);
             moon.shadows = LightShadows.Soft; moon.shadowStrength = 0.7f;
             var skyMat = Unlit(Color.white); skyMat.SetTexture("_BaseMap", SkyTexture());
@@ -89,7 +91,7 @@ namespace Rivet.Game
             // the skyline: the Destroyed Buildings pack in three depth layers with haze between them
             Skyline(t);
             var hazeTex = HazeTexture();
-            foreach (var (z, a) in new[] { (36f, 0.22f), (68f, 0.3f), (108f, 0.38f), (150f, 0.45f), (-34f, 0.25f), (-66f, 0.35f) })
+            foreach (var (z, a) in new[] { (50f, 0.2f), (88f, 0.28f), (140f, 0.36f), (190f, 0.42f), (-38f, 0.25f), (-75f, 0.35f) })
             {
                 var haze = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(haze.GetComponent<Collider>());
                 haze.name = "City Haze"; haze.transform.SetParent(t, false);
@@ -143,19 +145,22 @@ namespace Rivet.Game
             var rng = new System.Random(2077);
             if (art == null || !art.Complete) { return; }
             // three layers out over the city, and two behind the warehouse (the close-up looks back past him)
-            var layers = new[] { (art.InBand(CityRuinArt.Band.Near), 44f, 1.0f, 12f), (art.InBand(CityRuinArt.Band.Far), 78f, 1.15f, 18f), (art.InBand(CityRuinArt.Band.Far), 122f, 1.45f, 24f),
-                                 (art.InBand(CityRuinArt.Band.Near), -40f, 1.0f, 14f), (art.InBand(CityRuinArt.Band.Far), -75f, 1.2f, 20f) };
-            foreach (var (pieces, z, scale, step) in layers)
+            // (z, the tallest a piece may stand in metres from the street 40 m below the roof, spacing): most of the city
+            // sits below his eye line, a few towers rise above it, the far rows taller
+            var layers = new[] { (art.InBand(CityRuinArt.Band.Near), 62f, 30f, 14f), (art.InBand(CityRuinArt.Band.Far), 105f, 46f, 20f), (art.InBand(CityRuinArt.Band.Far), 165f, 62f, 26f),
+                                 (art.InBand(CityRuinArt.Band.Near), -48f, 28f, 16f), (art.InBand(CityRuinArt.Band.Far), -90f, 44f, 22f) };
+            foreach (var (pieces, z, tallest, step) in layers)
             {
                 if (pieces.Count == 0) continue;
                 for (float x = -110; x < 130; x += step + (float)rng.NextDouble() * step * 0.6f)
                 {
                     var pc = pieces[rng.Next(pieces.Count)];
+                    if (Mathf.Abs(x - BeaconAt.x) < 14 && z > 120) continue;   // a clear view down to the beacon's foot
                     var go = Instantiate(pc.prefab, city, false);
                     go.name = pc.name;
                     float yaw = pc.yaw >= 0 ? pc.yaw : rng.Next(4) * 90;
                     go.transform.localRotation = Quaternion.Euler(0, yaw, 0);
-                    float s = scale * (0.85f + (float)rng.NextDouble() * 0.35f);
+                    float s = Mathf.Min(1.2f, tallest / Mathf.Max(1, pc.bounds.size.y)) * (0.7f + (float)rng.NextDouble() * 0.3f);
                     go.transform.localScale = Vector3.one * s;
                     go.transform.localPosition = new Vector3(x, -40 - pc.bounds.min.y * s, z + (float)rng.NextDouble() * 10);
                     foreach (var c in go.GetComponentsInChildren<Collider>()) Destroy(c);
@@ -193,9 +198,9 @@ namespace Rivet.Game
             {
                 var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
                 q.name = "Clouds"; q.transform.SetParent(t, false);
-                q.transform.localPosition = new Vector3(10 + k * 15, 22 + k * 6, 110 + k * 40); q.transform.localRotation = Quaternion.Euler(90 - 8, 0, 0);
+                q.transform.localPosition = new Vector3(10 + k * 15, 48 + k * 8, 150 + k * 30); q.transform.localRotation = Quaternion.Euler(90 - 12, 0, 0);
                 q.transform.localScale = new Vector3(320, 160, 1);
-                var m = LitAlpha(); m.SetTexture("_BaseMap", tex); m.SetColor("_BaseColor", new Color(0.3f, 0.2f, 0.15f, 0.7f));   // their undersides lit by the fires
+                var m = LitAlpha(); m.SetTexture("_BaseMap", tex); m.SetColor("_BaseColor", new Color(0.26f, 0.17f, 0.13f, 0.6f));   // their undersides lit by the fires
                 clouds.Add(m);
                 m.SetTextureScale("_BaseMap", new Vector2(2, 1)); m.SetTextureOffset("_BaseMap", new Vector2(k * 0.37f, k * 0.21f));
                 q.GetComponent<Renderer>().sharedMaterial = m;
@@ -214,7 +219,7 @@ namespace Rivet.Game
                 {
                     float u = x / (float)n, v = y / (float)n, f = 0, amp = 0.5f, fr = 4;
                     for (int o = 0; o < 5; o++) { f += amp * (Mathf.PerlinNoise(u * fr + 17 * o, v * fr * 0.6f + 31 * o)); amp *= 0.5f; fr *= 2; }
-                    float a = Mathf.Clamp01((f - 0.42f) * 2.6f);
+                    float a = Mathf.Clamp01((f - 0.38f) * 1.3f) * 0.8f;   // soft-edged
                     px[y * n + x] = new Color(1, 1, 1, a);
                 }
             cloudTex.SetPixels(px); cloudTex.Apply();
@@ -306,14 +311,14 @@ namespace Rivet.Game
                 // up over his shoulder to the city: 80% of the move in the first 2.5 s, then holding
                 float u = Mathf.Clamp01((t - 3.2f) / 3.4f), k = 1 - Mathf.Pow(1 - u, 2.3f);
                 pos = Vector3.Lerp(RoofMark + new Vector3(0.5f, 0.2f, -1.0f), RoofMark + new Vector3(0.65f, 0.42f, -1.6f), k);
-                look = Vector3.Lerp(RoofMark + new Vector3(0, 0.3f, 3), new Vector3(10f, -6f, 70f), k);
+                look = Vector3.Lerp(RoofMark + new Vector3(0, 0.3f, 3), new Vector3(10f, -8f, 95f), k);
                 fov = 44; focus = 40;
             }
             else if (shot == 2)
             {
                 float k = Smoother((t - 7.4f) / 2.6f);
                 pos = RoofMark + new Vector3(0.65f, 0.42f, -1.6f) + new Vector3(-0.1f, 0, 0.15f) * k;
-                look = Vector3.Lerp(new Vector3(10f, -6f, 70f), new Vector3(30f, 4f, 140f), Smoother((t - 7.7f) / 1.4f));
+                look = Vector3.Lerp(new Vector3(10f, -8f, 95f), new Vector3(32f, 8f, 180f), Smoother((t - 7.7f) / 1.4f));
                 fov = 44; focus = 60;
             }
             else if (shot == 3)
@@ -425,7 +430,7 @@ namespace Rivet.Game
             beaconCol.localScale = new Vector3(1, rise, 1);
             beaconMat.SetFloat("_Intensity", 1.4f * rise * pulse);
             beaconCloud.intensity = 60 * rise * pulse;
-            foreach (var m in clouds) m.SetColor("_BaseColor", Color.Lerp(new Color(0.3f, 0.2f, 0.15f, 0.7f), new Color(0.22f, 0.42f, 0.25f, 0.75f), 0.6f * rise * pulse));   // the beacon lights them green
+            foreach (var m in clouds) m.SetColor("_BaseColor", Color.Lerp(new Color(0.26f, 0.17f, 0.13f, 0.6f), new Color(0.2f, 0.4f, 0.24f, 0.65f), 0.6f * rise * pulse));   // the beacon lights them green
             beaconWash.intensity = 0.12f * rise * pulse;
             rimLight.intensity = t < tl["rim"] ? 0 : 2.6f * pulse;
 

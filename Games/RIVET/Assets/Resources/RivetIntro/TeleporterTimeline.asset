@@ -1,0 +1,122 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e08e8ae33e552924398c771dc585f17e, type: 3}
+  m_Name: TeleporterTimeline
+  m_EditorClassIdentifier: Rivet::Rivet.Game.IntroTimeline
+  length: 12.6
+  shots:
+  - name: 1 Departure
+    start: 0
+    anchor: 0
+    lookLag: 0
+    focus: 0
+    focalLength: 50
+    aperture: 2.8
+    keys:
+    - time: 0
+      position: {x: 0, y: 0, z: 0}
+      look: {x: 0, y: 0, z: 1}
+      fov: 40
+      ease: 1
+  - name: 1b Last lens
+    start: 2.6
+    anchor: 0
+    lookLag: 0
+    focus: 0
+    focalLength: 50
+    aperture: 2.8
+    keys:
+    - time: 2.6
+      position: {x: 0, y: 0, z: 0}
+      look: {x: 0, y: 0, z: 1}
+      fov: 40
+      ease: 1
+  - name: 1c Wreck
+    start: 3.8
+    anchor: 0
+    lookLag: 0
+    focus: 0
+    focalLength: 50
+    aperture: 2.8
+    keys:
+    - time: 3.8
+      position: {x: 0, y: 0, z: 0}
+      look: {x: 0, y: 0, z: 1}
+      fov: 40
+      ease: 1
+  - name: 2 Up
+    start: 4.6
+    anchor: 0
+    lookLag: 0
+    focus: 0
+    focalLength: 50
+    aperture: 2.8
+    keys:
+    - time: 4.6
+      position: {x: 0, y: 0, z: 0}
+      look: {x: 0, y: 0, z: 1}
+      fov: 40
+      ease: 1
+  - name: 3 Arrival
+    start: 6.8
+    anchor: 0
+    lookLag: 0
+    focus: 0
+    focalLength: 50
+    aperture: 2.8
+    keys:
+    - time: 6.8
+      position: {x: 0, y: 0, z: 0}
+      look: {x: 0, y: 0, z: 1}
+      fov: 40
+      ease: 1
+  cues:
+  - name: arcs
+    time: 0.05
+  - name: stretch
+    time: 0.35
+  - name: flash
+    time: 0.6
+  - name: lensFlicker
+    time: 2.6
+  - name: lensDead
+    time: 3.5
+  - name: streak
+    time: 4.6
+  - name: whip
+    time: 6.1
+  - name: topFlash
+    time: 6.6
+  - name: padFlicker
+    time: 7.8
+  - name: padRing
+    time: 8.2
+  - name: padFlare
+    time: 8.3
+  - name: stream
+    time: 8.6
+  - name: assemble
+    time: 9
+  - name: drop
+    time: 9.4
+  - name: eyeBlue
+    time: 9.8
+  - name: lookLeft
+    time: 10
+  - name: lookRight
+    time: 10.7
+  - name: lookUp
+    time: 11.3
+  - name: antenna
+    time: 11.7
+  - name: wind
+    time: 11.8

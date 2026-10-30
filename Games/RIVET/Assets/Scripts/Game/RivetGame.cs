@@ -40,8 +40,10 @@ namespace Rivet.Game
         // physical enemies of the later Devastation street levels (not used in Act 1 yet). Add new states here.
         public static readonly Color EyeBlue = new(0.3f, 0.72f, 1f), EyeBeacon = new(0.4f, 1f, 0.55f), EyeRed = new(1f, 0.23f, 0.18f);
         // Red (aggression) through the Watcher's fight, from the descent's insert until it is destroyed (cutscene review)
-        Color EyeColor() => watcherFx && watcherFx.Descending && watcherFx.descentT < WatcherVisuals.RedAt ? EyeBlue
-                          : sim.exiting > 0 || flareT > 0 ? EyeBeacon : Threatened() || sim.hurtT > 0 ? EyeRed : EyeBlue;
+        Color EyeColor() => EyeFor(watcherFx && watcherFx.Descending ? watcherFx.descentT : -1, sim.exiting > 0 || flareT > 0, Threatened() || sim.hurtT > 0);
+        // descentT < 0 when the Watcher isn't coming down; threatened includes the Watcher's fight (Watcher.Fighting)
+        public static Color EyeFor(float descentT, bool purpose, bool threatened) =>
+            descentT >= 0 && descentT < WatcherVisuals.RedAt ? EyeBlue : purpose ? EyeBeacon : threatened ? EyeRed : EyeBlue;
 
         // red (aggression) while Scampers are on him or coming for him nearby, a sentry has seen him or The Watcher fights
         bool Threatened()
@@ -185,7 +187,7 @@ namespace Rivet.Game
             audioFx.SetHum(false, 0, false);
             state = State.Cutscene;
             ui.HideAll();
-            var sky = cam.transform.Find("Sky Gradient"); if (sky) Destroy(sky.gameObject); // the level's sky would cover the cutscene sets
+            foreach (Transform c in cam.transform) if (c.name == "Sky Gradient") Destroy(c.gameObject);   // the level's sky would cover the cutscene sets (every one: a level loaded the same frame leaves two)
             fade = 0; ui.Fade = 0;
             cutscenes.Play(which, then);
         }

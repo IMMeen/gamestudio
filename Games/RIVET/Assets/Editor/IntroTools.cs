@@ -1,15 +1,13 @@
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace Rivet.EditorTools
 {
-    // The intro's tunable timeline asset, and the template a build needs for the intro's lit, alpha-blended grit.
+    // The cutscenes' tunable timeline assets (Resources/RivetIntro).
     public static class IntroTools
     {
         const string TimelinePath = "Assets/Resources/RivetIntro/IntroTimeline.asset";
-        const string LitAlphaPath = "Assets/Resources/RivetMaterials/ParticlesLitAlpha.mat";
-
+        
         // Writes Resources/RivetIntro/IntroTimeline.asset from IntroTimeline.Default() (asks before replacing one).
         [MenuItem("RIVET/Create Intro Timeline")]
         public static void CreateTimeline()
@@ -29,17 +27,25 @@ namespace Rivet.EditorTools
             Selection.activeObject = tl;
         }
 
-        // A URP Particles/Lit material set up for alpha blending, so builds keep that shader variant.
-        [MenuItem("RIVET/Create Lit Particle Template")]
-        public static void CreateLitAlpha()
+        // The teleporter's and the rooftop's timelines (the same class: their cuts and every event time)
+        [MenuItem("RIVET/Create Teleporter and Rooftop Timelines")]
+        public static void CreateOtherTimelines()
         {
-            var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Lit")) { name = "ParticlesLitAlpha" };
-            m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0);
-            m.SetOverrideTag("RenderType", "Transparent");
-            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha); m.SetFloat("_ZWrite", 0);
-            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.renderQueue = (int)RenderQueue.Transparent;
-            AssetDatabase.DeleteAsset(LitAlphaPath);
-            AssetDatabase.CreateAsset(m, LitAlphaPath);
+            if ((AssetDatabase.LoadAssetAtPath<Rivet.Game.IntroTimeline>("Assets/Resources/RivetIntro/TeleporterTimeline.asset") ||
+                 AssetDatabase.LoadAssetAtPath<Rivet.Game.IntroTimeline>("Assets/Resources/RivetIntro/RooftopTimeline.asset")) &&
+                !EditorUtility.DisplayDialog("Cutscene timelines", "Replace the tuned teleporter and rooftop timelines with the defaults?", "Replace", "Cancel")) return;
+            WriteOtherTimelines();
+        }
+
+        public static void WriteOtherTimelines()
+        {
+            foreach (var (name, tl) in new[] { ("TeleporterTimeline", Rivet.Game.IntroTimeline.TeleporterDefault()), ("RooftopTimeline", Rivet.Game.IntroTimeline.RooftopDefault()) })
+            {
+                var path = $"Assets/Resources/RivetIntro/{name}.asset";
+                tl.name = name;
+                AssetDatabase.DeleteAsset(path);
+                AssetDatabase.CreateAsset(tl, path);
+            }
             AssetDatabase.SaveAssets();
         }
     }
