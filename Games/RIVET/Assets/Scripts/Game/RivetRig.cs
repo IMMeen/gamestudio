@@ -175,7 +175,8 @@ namespace Rivet.Game
     {
         static Shader shader;
 
-        public static List<Material> Apply(Transform model, Quaternion storedRotation, List<Material> into = null, System.Action<Material> eye = null, System.Action<Material> status = null)
+        // dusty: false keeps his own shiny materials (instanced copies still), e.g. the intro since Matt's v0.8.9 notes
+        public static List<Material> Apply(Transform model, Quaternion storedRotation, List<Material> into = null, bool dusty = true, System.Action<Material> eye = null, System.Action<Material> status = null)
         {
             into ??= new List<Material>();
             if (!shader) shader = Resources.Load<Shader>("RivetShaders/RivetDusty");
@@ -191,7 +192,7 @@ namespace Rivet.Game
                     var copy = new Material(mats[i]) { name = n };
                     if (n.StartsWith("Rivet_Core") && !n.Contains("Rim")) { copy.EnableKeyword("_EMISSION"); eye?.Invoke(copy); }
                     else if (n.StartsWith("Rivet_Status")) { copy.EnableKeyword("_EMISSION"); status?.Invoke(copy); }
-                    else if (shader)
+                    else if (shader && dusty)
                     {
                         copy.shader = shader;
                         copy.SetVector("_DustUp", upObj);
@@ -200,6 +201,7 @@ namespace Rivet.Game
                         copy.SetFloat("_DustMax", max);
                         copy.SetFloat("_DustAmount", 1);
                         copy.SetVector("_DustClear", new Vector4(0, 1, 0, 2));
+                        copy.SetFloat("_Wear", 0);   // no scratches or scuffs: he stays shiny (Matt)
                         into.Add(copy);
                     }
                     mats[i] = copy;

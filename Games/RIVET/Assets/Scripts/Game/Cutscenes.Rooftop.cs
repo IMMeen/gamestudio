@@ -243,8 +243,7 @@ namespace Rivet.Game
             var t = setRoot.transform;
             introT = prevIntroT = 0; skidded = false; gustDone = false;
             roofRig = RivetRig.Build(t, rivetModel, DoorIn);
-            var dm = RivetDust.Apply(roofRig.root, roofRig.root.rotation, null, e => { rivetCore = e; coreBase = e.HasProperty("_BaseColor") ? e.GetColor("_BaseColor") : Color.white; }, st => rivetAntenna = st);
-            foreach (var m in dm) m.SetFloat("_DustAmount", 0.15f);   // a little grime from the warehouse
+            RivetDust.Apply(roofRig.root, roofRig.root.rotation, null, dusty: false, eye: e => { rivetCore = e; coreBase = e.HasProperty("_BaseColor") ? e.GetColor("_BaseColor") : Color.white; }, status: st => rivetAntenna = st);   // shiny
             rivet = roofRig.root;
             rivetLight = AddLight(roofRig.root, "Core Light", LightType.Point, new Vector3(0, 0, -0.5f), RivetGame.EyeBlue, 0, 2.5f);
             // he comes out facing +X (the roof), then turns to the city (-Z front faces the camera's way: yaw 180 faces +Z)

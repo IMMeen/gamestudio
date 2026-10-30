@@ -91,14 +91,21 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Roll_ComesToRestJustAsTheFloorShotStarts()
+        public void Landing_IsWhereHeStays_AndHeHasSettledByTheFloorShot()
         {
+            // Matt (v0.8.9 notes): no roll; he stays where his bounce off the dais lands him, and play starts there
             var tl = Defaults;
-            var (land1, land2, rollStart, rollEnd) = Cutscenes.Landings(tl);
-            Assert.Less(land1, land2); Assert.Less(land2, rollStart); Assert.Less(rollStart, rollEnd);
-            Assert.AreEqual(0.875f, rollEnd - rollStart, 0.03f, "about 0.9 s of grind");
-            Assert.That(rollEnd, Is.InRange(12.5f, 12.85f), "still by the cut to the floor shot (12.8)");
-            Assert.AreEqual(Cutscenes.RestDistance, new Vector2(Cutscenes.FloorSpot.x, Cutscenes.FloorSpot.z).magnitude, 1e-3f);
+            var (land1, land2, settled) = Cutscenes.Landings(tl);
+            Assert.Less(land1, land2); Assert.Less(land2, settled);
+            Assert.Less(settled, 12.8f, "settled before the cut to the floor shot");
+            var landing = Cutscenes.BounceAt(Cutscenes.BounceFlight);
+            Assert.That(Vector3.Distance(landing, Cutscenes.FloorSpot), Is.LessThan(0.01f), "the floor shots are staged where he lands");
+        }
+
+        [Test]
+        public void Timeline_HasNoDustClump()
+        {
+            Assert.IsFalse(System.Array.Exists(Defaults.cues, c => c.name == "clumpSlide"), "he stays shiny: no dust to slide off");
         }
 
         [Test]

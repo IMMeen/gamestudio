@@ -157,14 +157,11 @@ namespace Rivet.Game
             PlayCutscene(Cutscenes.Scene.Intro, () =>
             {
                 LoadLevel(0, 0);
-                // he starts in front of the dead cradle, where the intro left him, and rolls out under the cable
-                sim.x = IntroRollStartX; prevX = sim.x;
-                // still dusty from storage: it shakes off as he rolls through Level 1
-                if (rivetModel && rivetRoot) introDust = RivetDust.Apply(rivetRoot, rivetRoot.rotation, null, eye => coreMat = eye, st => antennaMat = st);
+                // he starts where the intro left him, just past the dead cradle under the sparking cable, and the player
+                // has control at once (Matt: no scripted roll); the letterbox slides away
+                sim.x = IntroLandX; prevX = sim.x;
                 Play();
-                // the intro's last beat plays in Level 1 itself: under the letterbox he rolls right, under the sparking
-                // cable, and control passes to the player as he rolls (Docs/Reviews/Cutscenes_Cinematic_Review_v1.md)
-                if (!cutscenes.Skipped) BeginScriptedRoll();
+                if (!cutscenes.Skipped) cutscenes.HoldBarsThenSlideOut(0.8f);
             });
         }
 
@@ -177,10 +174,9 @@ namespace Rivet.Game
         }
 
         // before he rolls, 0.2 s of anticipation: his core leans right and his body rocks back 5 degrees (intro review)
-        const float IntroRollStartX = 250, IntroRollLength = 2.9f, RollAnticipation = 0.2f;
+        const float IntroLandX = 250, IntroRollLength = 2.9f, RollAnticipation = 0.2f;   // the teleporter's hand-off still rolls out
         const float DropInHeight = 140, DropInSpeed = 340, DropInRoll = 0.9f;   // Level 17 after the rooftop (px, px/s, s)
         float introRollT;
-        List<Material> introDust;
         float Anticipation => introRollT > IntroRollLength ? Mathf.Sin((1 - (introRollT - IntroRollLength) / RollAnticipation) * Mathf.PI) : 0;
 
         void PlayCutscene(Cutscenes.Scene which, System.Action then)
@@ -446,7 +442,6 @@ namespace Rivet.Game
         {
             var def = store != null ? store.LevelFor(i) : Levels.Get(i);   // saved editor edits replace the original
             levelIndex = i; challengeIndex = -1; mode = Mode.Story;
-            introDust = null;
             levelLabel = $"LEVEL {i + 1}";
             BuildWorld(def, NewSimFor(def, wallet, i), $"Level {i + 1}: {def.name}");
         }
@@ -1189,12 +1184,11 @@ namespace Rivet.Game
             bool magKey = kb != null && (kb.xKey.isPressed || kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
             bool magDown = (kb != null && (kb.xKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame)) || (pad != null && pad.buttonWest.wasPressedThisFrame);
             bool jumpDown = jumpKeyDown || upKeyDown || padADown;
-            // test powers (sandbox): Glide G / right trigger, Shield C / left trigger, Static Burst F / (Y)
+            // test powers (sandbox): Glide G / right trigger, Shield C / left trigger
             bool glideHeld = (kb != null && kb.gKey.isPressed) || (pad != null && pad.rightTrigger.ReadValue() > 0.5f);
             bool shieldHeld = (kb != null && kb.cKey.isPressed) || (pad != null && pad.leftTrigger.ReadValue() > 0.5f);
+            // F / (Y): Ground Slam in mid-air (jump, then Y), Static Burst otherwise
             bool burstDown = (kb != null && kb.fKey.wasPressedThisFrame) || (pad != null && pad.buttonNorth.wasPressedThisFrame);
-            // Ground Slam: down in mid-air
-            bool downDown = (kb != null && (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame)) || (pad != null && pad.dpad.down.wasPressedThisFrame);
 
             fade = Mathf.Max(0, fade - Time.deltaTime * 2.2f);
             ui.Fade = fade;
@@ -1221,7 +1215,7 @@ namespace Rivet.Game
             {
                 // the intro's roll-out: scripted until it hands over
                 move = introRollT > IntroRollLength ? 0 : 1;
-                introRollT -= Time.deltaTime; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = downDown = jumpDown = false; jumpKey = upKey = magKey = false;
+                introRollT -= Time.deltaTime; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = jumpDown = false; jumpKey = upKey = magKey = false;
                 if (introRollT <= 0) { ui.ShowGame(); ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f); }
             }
             if (kb != null)
@@ -1248,8 +1242,7 @@ namespace Rivet.Game
             if (upKeyDown) sim.PressJump(JumpSource.Up);
             if (padADown) sim.PressJump(JumpSource.PadA);
             if (magDown) sim.PressMagnet();
-            if (burstDown) sim.PressBurst();
-            if (downDown) sim.PressSlam();
+            if (burstDown) sim.PressAction();
 
             acc = Mathf.Min(acc + Time.deltaTime, 0.25f);
             var inp = new SimInput
@@ -1336,7 +1329,7 @@ namespace Rivet.Game
                             "magnet" => ("MAGNETISM ONLINE", "X / Shift / (X) in mid-air near a chain"),
                             "double" => ("DOUBLE JUMP ONLINE", "Jump again in mid-air"),
                             "glide" => ("GLIDE ONLINE", "After a jump, hold G / right trigger to glide"),
-                            "slam" => ("SLAM ONLINE", "In mid-air: S / Down / (d-pad down)"),
+                            "slam" => ("SLAM ONLINE", "Jump, then F / (Y) in mid-air"),
                             _ => (sim.skillName.ToUpper() + " ONLINE", ""),
                         };
                         ui.Banner(title, how, 4.5f);
@@ -1559,11 +1552,6 @@ namespace Rivet.Game
             float sq = sim.squash * 0.18f;
             rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);
             rivetBody.localRotation = Quaternion.Euler(0, 0, -sim.angle * Mathf.Rad2Deg + 5 * Anticipation);
-            if (introDust != null)
-            {
-                float dust = 1 - 0.75f * Mathf.Clamp01((sim.x - IntroRollStartX) / 3000f);
-                foreach (var m in introDust) if (m) m.SetFloat("_DustAmount", dust);
-            }
 
             // the eye lens: a dim ember when Rivet sits still, brightening as it rolls (power 0.3 still .. 1+ moving)
             float pw = sim.power;

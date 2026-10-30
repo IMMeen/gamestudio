@@ -92,13 +92,13 @@ MonoBehaviour:
     aperture: 2
     keys:
     - time: 8.6
-      position: {x: -0.98, y: 2, z: 0.3}
-      look: {x: -1.35, y: 2.05, z: 0.9}
+      position: {x: -0.85, y: 1.38, z: 0.3}
+      look: {x: -1.2, y: 1.42, z: 0.9}
       fov: 28
       ease: 1
     - time: 9
-      position: {x: -1, y: 2, z: 0.32}
-      look: {x: -1.35, y: 2.05, z: 0.9}
+      position: {x: -0.87, y: 1.38, z: 0.32}
+      look: {x: -1.2, y: 1.42, z: 0.9}
       fov: 27
       ease: 0
   - name: 3c Beam failing
@@ -204,8 +204,6 @@ MonoBehaviour:
     time: 10.6
   - name: drop
     time: 10.75
-  - name: clumpSlide
-    time: 13.3
   - name: sparkLand
     time: 13.9
   - name: rackFocus

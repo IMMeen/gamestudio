@@ -42,14 +42,14 @@ namespace Rivet.Game
 
             // the Rivet who leaves: on the pad, eye green in the field
             teleFrom = RivetRig.Build(t, rivetModel, new Vector3(PadX, 0.24f, 0.3f));
-            var fm = RivetDust.Apply(teleFrom.root, teleFrom.root.rotation, null, e => fromEye = e, st => fromStatus = st);
+            var fm = RivetDust.Apply(teleFrom.root, teleFrom.root.rotation, null, eye: e => fromEye = e, status: st => fromStatus = st);
             foreach (var m in fm) m.SetFloat("_DustAmount", 0);
             teleFrom.Snap();
             fromLight = AddLight(teleFrom.root, "Core Light", LightType.Point, new Vector3(0, 0, -0.5f), RivetGame.EyeBeacon, 0, 2.5f);
             // the Rivet who arrives: not there yet (fully dissolved)
             teleTo = RivetRig.Build(t, rivetModel, ArrivalOffset + new Vector3(0, 0.26f, 0.3f));
             teleTo.dustMats.Clear();
-            RivetDust.Apply(teleTo.root, teleTo.root.rotation, teleTo.dustMats, e => toEye = e, st => toStatus = st);
+            RivetDust.Apply(teleTo.root, teleTo.root.rotation, teleTo.dustMats, eye: e => toEye = e, status: st => toStatus = st);
             foreach (var m in teleTo.dustMats) { m.SetFloat("_DustAmount", 0); m.SetFloat("_Dissolve", 1); }
             teleTo.Snap();
             teleTo.root.gameObject.SetActive(false);

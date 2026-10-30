@@ -10,27 +10,29 @@ namespace Rivet.Game
     // 2026-10-30). One clock, one Rivet (a character rig: RivetRig), one cable (a Verlet rope: RopeCable). Every time
     // comes from IntroTimeline (Resources/RivetIntro/IntroTimeline.asset, tunable in the Inspector).
     //  1 Reveal       0.0-4.8   wide and high over the vault, crane down and push in to him hanging dormant, lids shut,
-    //                           in the last of a hall of empty cradles; at 2.6 the nearest Watcher lens turns to him
+    //                           in the last of a hall of empty cradles; at 2.6 the Watcher's one lens turns to him
     //  2 Tremor       4.8-7.0   a distant boom and warm flash (4.6), two waves of shake, a crack runs across the vault
-    //                           panels and one tilts out and hangs; grit and chips fall; the alarm's first tone
+    //                           panels and one tilts out and hangs; grit and chips fall; the alarm's first tone. From
+    //                           the boom until the beam fails the lens darts about, searching for the source (Matt)
     //  3 Cable        7.0-9.8   the hatch bursts and the cable drops, snaps taut and swings; a whip-pan follows it onto
     //                           the housing at 8.0 (sparks, flash); a 0.4 s insert of a lens snapping focus; the beam buzzes
     //  4 Beam fails   9.8-12.8  a death surge at 10.15 and 0.6 s of dark silence; he rises 2 cm and drops (g 6), tumbles,
-    //                           clangs onto the dais, bounces clear of the ring and rolls to rest, face 15 degrees off camera
-    //  5 On the floor 12.8-15.0 low on his face axis: a clump of dust slides off him, a spark lands beside him, a
-    //                           Watcher lens behind him pulls focus
+    //                           clangs onto the dais and bounces clear of the ring onto the floor, where he stays (Matt:
+    //                           no roll), settling upright with his face 15 degrees off camera; the lens locks onto him
+    //  5 On the floor 12.8-15.0 low on his face axis: a spark lands beside him and the lens behind him pulls focus
     //  6 Eye wakes    15.0-18.4 an axial cut in on the same line: two blips, then the lids open, the aperture opens and
     //                           his eye catches blue; he looks left at the lens, then snaps right
-    // Then Level 1 itself plays the roll-out under the same cable (RivetGame.NewGame).
+    // Then Level 1 starts with him right there, under the same cable, and the player has control (RivetGame.NewGame).
+    // He stays shiny throughout: his normal brushed-steel materials (Matt).
     public partial class Cutscenes
     {
         public static float IntroLength => IntroTimeline.Load().length;
         public const float BeamTop = 2.05f, BeamBottom = 0.17f, HangY = 1.15f, DaisTop = 0.12f, RivetR = 0.18f, RingRadius = 0.5f, RingTube = 0.045f;
         static readonly Vector3 CablePivot = new(1.6f, 3.44f, -0.42f);
         const float CableLen = 2.32f;
-        // the bounce off the dais (launch 1.4 m/s up, 1.9 out along RollDir, so it clears the emitter ring), a hop
-        // tick on the floor, then a roll decelerating at 1.6 m/s^2 to rest at FloorSpot
-        public const float FallG = 6f, BounceUp = 1.4f, BounceOut = 1.9f, TickUp = 0.35f, TickOut = 1.5f, RollV0 = 1.4f, RollDecel = 1.6f;
+        // the bounce off the dais (launch 1.4 m/s up, 1.9 out along RollDir, so it clears the emitter ring); where he
+        // lands on the floor is where he stays (FloorSpot), settling upright over SettleTime
+        public const float FallG = 6f, BounceUp = 1.4f, BounceOut = 1.9f, SettleTime = 0.7f;
         public static readonly Vector3 RollDir = new Vector3(0.355f, 0, -0.935f).normalized;
         static readonly Vector3 HousingMin = new(-0.66f, 2.18f, -0.5f), HousingMax = new(0.66f, 3.33f, 0.5f);
 
@@ -40,14 +42,15 @@ namespace Rivet.Game
         RivetRig rr;
         RopeCable cable;
         Transform hatch, hangingPanel;
-        Material beamMat, beamGlowMat, beamCoreMat, beamFrontMat, stripMat, alarmMat, scrapeMat, glintMat;
+        Material beamMat, beamGlowMat, beamCoreMat, beamFrontMat, stripMat, alarmMat, glintMat;
         readonly List<Material> ringGlowMats = new();
         Light beamLight, beamWash, stripSpot, emergencyLight, floorFill, sparkLight, boomLight, topEdge, landSparkLight;
         Transform glint;
 
         class Lens { public Transform housing; public Material glass; public Light light; public Quaternion rest; public Transform pupil; }
         readonly List<Lens> lenses = new();
-        Lens nearLens, rackLens;
+        Lens nearLens;
+        public static readonly Vector3 LensAt = new(-1.2f, 1.42f, 0.9f);
 
         Volume introVolume; DepthOfField dof; ChromaticAberration chroma;
         bool savedFog; FogMode savedFogMode; Color savedFogColor; float savedFogStart, savedFogEnd;
@@ -55,29 +58,27 @@ namespace Rivet.Game
         // motion
         Vector3 rivetPos;
         readonly List<(float t, Vector3 p)> trail = new();
-        float tLand1, tLand2, tRollStart, tRollEnd;
-        bool landed1, landed2, rollStarted, settled, clumpDone, sparkDone;
+        float tLand1, tLand2, tSettled;
+        bool landed1, landed2, settled, sparkDone;
         int crackShown;
         readonly List<(Vector3 a, Vector3 b)> crackPath = new();
         class Chunk { public Transform t; public Vector3 v, w; public bool bounced, resting; }
         readonly List<Chunk> chunks = new();
-        Transform clump; Vector3 clumpVel; float clumpT = -1;
         Transform landSpark; float landSparkT = -1;
         float whooshCool, prevTipSpeed, flashRing, chromaKick;
-        Mesh scrapeMesh;
 
         public static Vector3 FloorSpot => new Vector3(0, RivetR, 0) + RollDir * RestDistance;
-        public static float RestDistance => BounceOut * BounceFlight + TickOut * (2 * TickUp / FallG) + RollV0 * RollV0 / (2 * RollDecel);
+        public static float RestDistance => BounceOut * BounceFlight;
         public static float BounceFlight { get { float a = FallG / 2, b = BounceUp, c = DaisTop + RivetR - RivetR; return (b + Mathf.Sqrt(b * b + 4 * a * c)) / (2 * a); } }   // from the dais top down to the floor
         public static float FallTime => Mathf.Sqrt(2 * (HangY + 0.02f - (DaisTop + RivetR)) / FallG);
         // his face at rest turns 15 degrees off the camera axis (the axis runs from the floor spot along RollDir)
         static Vector3 FaceDir => Quaternion.Euler(0, -15, 0) * RollDir;
 
-        // when he hits the dais, lands on the floor, starts to roll and comes to rest
-        public static (float land1, float land2, float rollStart, float rollEnd) Landings(IntroTimeline tl)
+        // when he hits the dais, lands on the floor, and has settled there
+        public static (float land1, float land2, float settled) Landings(IntroTimeline tl)
         {
-            float l1 = tl["drop"] + FallTime, l2 = l1 + BounceFlight, rs = l2 + 2 * TickUp / FallG;
-            return (l1, l2, rs, rs + RollV0 / RollDecel);
+            float l1 = tl["drop"] + FallTime, l2 = l1 + BounceFlight;
+            return (l1, l2, l2 + SettleTime);
         }
 
         // his centre on the bounce off the dais, ht seconds after he hits it
@@ -233,12 +234,9 @@ namespace Rivet.Game
             beamLight = AddLight(t, "Beam Light", LightType.Point, new Vector3(0, HangY, -0.8f), BeamColor, 1.6f, 2.5f);
             beamWash = AddLight(t, "Beam Wash", LightType.Spot, new Vector3(0, BeamTop - 0.05f, 0), BeamColor, 6, 3, new Vector3(0, 0, 0), 50);
 
-            // the Watcher's lenses: one on a drop rod near him (it turns to him at 2.6 and tracks his fall), a cluster
-            // high on the bulkhead's left, a pair on its right, and one low on it (the one that pulls focus in shot 5)
-            nearLens = AddLens(t, new Vector3(-1.35f, 2.05f, 0.9f), rod: true);
-            foreach (var lp in new[] { new Vector3(-1.2f, 3.32f, 1.555f), new Vector3(-1.0f, 3.18f, 1.555f), new Vector3(-1.38f, 3.12f, 1.555f), new Vector3(1.1f, 3.3f, 1.555f), new Vector3(1.3f, 3.18f, 1.555f) })
-                AddLens(t, lp);
-            rackLens = AddLens(t, new Vector3(-0.42f, 0.98f, 1.555f));
+            // the Watcher's one lens (Matt): on a drop rod beside him. It turns to him at 2.6, searches wildly from the
+            // tremor until the beam fails, then locks onto him and tracks his fall; it pulls focus behind him in shot 5
+            nearLens = AddLens(t, LensAt, rod: true);
 
             // a stuttering cold strip light hung over the left of the cradle, a dead one on the right
             stripMat = Lit(Color.black, 0, 0.5f, StripWhite * 2f);
@@ -340,7 +338,7 @@ namespace Rivet.Game
             pupil.GetComponent<Renderer>().sharedMaterial = l.glass;
             l.pupil = pupil.transform;
             l.light = AddLight(l.housing, "Lens Glow", LightType.Point, new Vector3(0, 0, -0.14f), Magenta, 0.25f, 0.8f);
-            if (rod) Box("Drop Rod", t, at + new Vector3(0, 1.5f, 0.02f), new Vector3(0.02f, 3.0f, 0.02f), Lit(new Color(0.1f, 0.105f, 0.12f), 0.55f, 0.35f));
+            if (rod) Box("Drop Rod", t, at + new Vector3(0, (4.75f - at.y) / 2 + 0.05f, 0.02f), new Vector3(0.02f, 4.75f - at.y, 0.02f), Lit(new Color(0.1f, 0.105f, 0.12f), 0.55f, 0.35f));
             l.rest = l.housing.localRotation;
             lenses.Add(l);
             return l;
@@ -351,14 +349,15 @@ namespace Rivet.Game
         {
             var t = setRoot.transform;
             introT = prevIntroT = 0; Skipped = false;
-            landed1 = landed2 = rollStarted = settled = clumpDone = sparkDone = false; crackShown = 0;
-            clumpT = landSparkT = -1; whooshCool = 0; prevTipSpeed = 0; flashRing = 0; chromaKick = 0;
-            (tLand1, tLand2, tRollStart, tRollEnd) = Landings(tl);
+            landed1 = landed2 = settled = sparkDone = false; crackShown = 0;
+            landSparkT = -1; whooshCool = 0; prevTipSpeed = 0; flashRing = 0; chromaKick = 0;
+            (tLand1, tLand2, tSettled) = Landings(tl);
+            Saccades();
 
-            // Rivet: dusty from storage, eye and antenna dark, lids shut, aperture closed
+            // Rivet: shiny (his own materials), eye and antenna dark, lids shut, aperture closed
             rr = RivetRig.Build(t, rivetModel, new Vector3(0, HangY, 0));
             rivetCore = null; rivetAntenna = null;
-            RivetDust.Apply(rr.root, rr.root.rotation, rr.dustMats, eye => { rivetCore = eye; coreBase = eye.HasProperty("_BaseColor") ? eye.GetColor("_BaseColor") : Color.white; }, st => rivetAntenna = st);
+            RivetDust.Apply(rr.root, rr.root.rotation, rr.dustMats, dusty: false, eye: eye => { rivetCore = eye; coreBase = eye.HasProperty("_BaseColor") ? eye.GetColor("_BaseColor") : Color.white; }, status: st => rivetAntenna = st);
             rr.LidOpen = 0; rr.Aperture = 0; rr.CoreTarget = Quaternion.identity; rr.BodyRotation = Quaternion.identity;
             rr.Snap();
             rivetLight = AddLight(rr.root, "Core Light", LightType.Point, new Vector3(0, 0, -0.5f), RivetGame.EyeBlue, 0, 2.5f);
@@ -381,13 +380,6 @@ namespace Rivet.Game
             cable.sim.collide = CableCollide;
             cable.sim.force = CableForce;
             cable.gameObject.SetActive(false);
-
-            // the scrape his roll leaves in the dust on the floor
-            scrapeMesh = new Mesh { name = "Scrape" };
-            var sg = MeshObj(t, "Scrape", scrapeMesh, Vector3.zero, scrapeMat = LevelEffects.AlphaBlend());
-            scrapeMat.SetTexture("_BaseMap", Texture2D.whiteTexture);
-            scrapeMat.SetColor("_BaseColor", new Color(0.02f, 0.02f, 0.025f, 0.45f));
-            sg.SetActive(false);
 
             rivetPos = new Vector3(0, HangY, 0);
             fade = 1;
@@ -567,9 +559,7 @@ namespace Rivet.Game
                 topEdge.intensity = 0;
             }
 
-            // ---- shot 5's micro-events: a clump of dust slides off him, a spark lands beside him ----
-            if (AtCue("clumpSlide")) StartClump(root);
-            UpdateClump(t, dt, root);
+            // ---- shot 5's micro-event: a spark lands beside him ----
             if (AtCue("sparkLand")) StartLandSpark(root);
             UpdateLandSpark(dt);
 
@@ -630,35 +620,15 @@ namespace Rivet.Game
                 {
                     if (!landed1) Land1(root);
                     if (!landed2) Land2(root);
-                    float dTick = BounceOut * BounceFlight;
-                    float dist, spin;
-                    if (t < tRollStart)
-                    {
-                        float ht = t - tLand2;
-                        dist = dTick + TickOut * ht;
-                        pos.y = RivetR + TickUp * ht - 0.5f * FallG * ht * ht;
-                    }
-                    else
-                    {
-                        if (!rollStarted) { rollStarted = true; audioFx?.Play("introRoll"); }
-                        float rt = Mathf.Min(t, tRollEnd) - tRollStart;
-                        dist = dTick + TickOut * (tRollStart - tLand2) + RollV0 * rt - 0.5f * RollDecel * rt * rt;
-                        pos.y = RivetR;
-                        if (t >= tRollEnd && !settled) { settled = true; audioFx?.Play("introSettle"); Dust(root, FloorSpot + new Vector3(0, -0.16f, 0), 10); }
-                    }
-                    var flat = RollDir * dist;
-                    pos.x = flat.x; pos.z = flat.z;
-                    spin = BounceOut * BounceFlight / RivetR * Mathf.Rad2Deg * 0.8f + (dist - dTick) / RivetR * Mathf.Rad2Deg;
-                    var rolled = Quaternion.AngleAxis(-spin, spinAxis) * BodyAtLand();
-                    // a 2 Hz wobble about his off-centre mass, decaying over 1.2 s once he stops; during the roll it rides on it
-                    float since = t - tRollEnd;
-                    float wob = since < 0 ? 3 * Mathf.Sin((t - tRollStart) * Mathf.PI * 4) : 6 * Mathf.Sin(since * Mathf.PI * 4) * Mathf.Exp(-since * 3);
-                    // in the last half second of the roll he settles upright, band level and lined up with the face plate
+                    // he stays where he lands (Matt: no roll): a 2 Hz wobble about his off-centre mass dying away, and he
+                    // settles upright, band level and lined up with the face plate
+                    pos = FloorSpot;
+                    float since = t - tLand2;
+                    var spun = Quaternion.AngleAxis(-BounceOut * BounceFlight / RivetR * Mathf.Rad2Deg * 0.8f, spinAxis) * BodyAtLand();
                     var rest = Quaternion.LookRotation(-FaceDir, Vector3.up);
-                    float up = Smoother((t - (tRollEnd - 0.5f)) / 0.5f);
-                    rr.BodyRotation = Quaternion.AngleAxis(wob, RollDir) * Quaternion.Slerp(rolled, rest, up);
-                    // the scrape line through the dust behind him
-                    UpdateScrape(Mathf.Max(dTick, dist));
+                    float wob = 7 * Mathf.Sin(since * Mathf.PI * 4) * Mathf.Exp(-since * 3);
+                    rr.BodyRotation = Quaternion.AngleAxis(wob, RollDir) * Quaternion.Slerp(spun, rest, Smoother(since / SettleTime));
+                    if (!settled && t >= tSettled) { settled = true; audioFx?.Play("introSettle"); }
                 }
                 // the core: upright, turning to rest 15 degrees off the camera axis; the wake-up looks later
                 rr.CoreTarget = CoreLook(t);
@@ -716,26 +686,7 @@ namespace Rivet.Game
             rr.Contact();
             rr.KickCore(new Vector3(2, 1, 0));
             audioFx?.Play("introHop");
-            Dust(root, RollDir * (BounceOut * BounceFlight) + new Vector3(0, 0.02f, 0), 14);
-            scrapeMesh.Clear();
-        }
-
-        void UpdateScrape(float dist)
-        {
-            float start = BounceOut * BounceFlight;
-            if (dist <= start + 0.01f) return;
-            var right = Vector3.Cross(Vector3.up, RollDir) * 0.012f;
-            const int n = 16;
-            var v = new Vector3[(n + 1) * 2]; var tri = new int[n * 6];
-            for (int i = 0; i <= n; i++)
-            {
-                var c = RollDir * Mathf.Lerp(start, dist, i / (float)n) + new Vector3(0, 0.003f, 0);
-                v[i * 2] = c - right; v[i * 2 + 1] = c + right;
-                if (i < n) { int k = i * 6, a = i * 2; tri[k] = a; tri[k + 1] = a + 2; tri[k + 2] = a + 1; tri[k + 3] = a + 1; tri[k + 4] = a + 2; tri[k + 5] = a + 3; }
-            }
-            scrapeMesh.Clear(); scrapeMesh.vertices = v; scrapeMesh.triangles = tri; scrapeMesh.RecalculateBounds();
-            scrapeMat.SetColor("_BaseColor", new Color(0.02f, 0.02f, 0.025f, 0.45f));
-            var go = setRoot.transform.Find("Scrape"); if (go) go.gameObject.SetActive(true);
+            Dust(root, FloorSpot + new Vector3(0, -0.16f, 0), 14);
         }
 
         // ---------------- lenses ----------------
@@ -753,14 +704,33 @@ namespace Rivet.Game
                 float g = glow;
                 if (l == nearLens)
                 {
-                    // the nearest housing turns 12 degrees toward him at 2.6 (0.5 s, easing out) and its iris tightens;
-                    // from the drop it tracks him down
+                    // it turns 12 degrees toward him at 2.6 (0.5 s, easing out) and its iris tightens; from the boom until
+                    // the beam fails it darts about searching for the source (Matt); then it finds him and tracks his fall
+                    var rest = setRoot.transform.rotation * l.rest;
                     var toHim = Quaternion.LookRotation(-(me - l.housing.position), Vector3.up);
-                    var turned = Quaternion.RotateTowards(setRoot.transform.rotation * l.rest, toHim, 12);
+                    var turned = Quaternion.RotateTowards(rest, toHim, 12);
                     float u = EaseOut((t - turn) / 0.5f);
-                    var target = t < tl["drop"] ? Quaternion.Slerp(setRoot.transform.rotation * l.rest, turned, u) : toHim;
-                    l.housing.rotation = t < tl["drop"] ? target : Quaternion.Slerp(l.housing.rotation, target, 1 - Mathf.Exp(-Time.deltaTime * 14));
                     float iris = Mathf.Lerp(1f, 0.55f, u);
+                    float searchFrom = tl["boomFlash"];
+                    if (t < searchFrom) l.housing.rotation = Quaternion.Slerp(rest, turned, u);
+                    else if (t < death)
+                    {
+                        int k = SaccadeAt(t);
+                        var (st, yaw, pitch) = saccades[k];
+                        var target = rest * Quaternion.Euler(pitch, yaw, 0);
+                        l.housing.rotation = Quaternion.RotateTowards(l.housing.rotation, target, 520 * Time.deltaTime);   // a fast dart, then a hold
+                        if (k != lastSaccade) { lastSaccade = k; audioFx?.Play("lensChirp", 0.45f); }
+                        float since = t - st;
+                        iris = 0.5f + (since < 0.08f ? 0.35f * Mathf.Sin(since / 0.08f * Mathf.PI) : 0);              // the iris twitches on each dart
+                    }
+                    else
+                    {
+                        // found him: it swings onto him with a little overshoot and tracks him down
+                        float lk = Mathf.Clamp01((t - death) / 0.35f);
+                        var onHim = Quaternion.SlerpUnclamped(l.housing.rotation, toHim, lk < 1 ? 1 - Mathf.Pow(1 - lk, 3) * Mathf.Cos(lk * 7) : 1);
+                        l.housing.rotation = Quaternion.Slerp(l.housing.rotation, onHim, 1 - Mathf.Exp(-Time.deltaTime * 18));
+                        iris = 0.45f;
+                    }
                     if (t > 8.6f && t < 9.0f) iris = Mathf.PerlinNoise(t * 9, 2) > 0.5f ? 0.4f : 0.85f;        // the insert: the iris snapping focus
                     l.pupil.localScale = new Vector3(0.02f, 0.02f, 0.008f) * iris;
                     g = Mathf.Max(g, Mathf.Lerp(0.55f, 1.1f, u));
@@ -775,6 +745,23 @@ namespace Rivet.Game
                 l.light.intensity = 0.3f * g;
             }
         }
+
+        // the lens's search: darts of 20-40 degrees every 0.15-0.4 s, from the boom until the beam fails
+        readonly List<(float t, float yaw, float pitch)> saccades = new();
+        int lastSaccade = -1;
+        void Saccades()
+        {
+            saccades.Clear(); lastSaccade = -1;
+            var r = new System.Random(11);
+            float yaw = 0, pitch = 0;
+            for (float t = tl["boomFlash"]; t < tl["beamDeath"]; t += 0.15f + (float)r.NextDouble() * 0.25f)
+            {
+                float a = (float)(r.NextDouble() * Mathf.PI * 2), d = 20 + (float)r.NextDouble() * 20;
+                yaw = Mathf.Clamp(yaw + Mathf.Cos(a) * d, -45, 45); pitch = Mathf.Clamp(pitch + Mathf.Sin(a) * d * 0.6f, -25, 25);
+                saccades.Add((t, yaw, pitch));
+            }
+        }
+        int SaccadeAt(float t) { int k = 0; for (int i = 0; i < saccades.Count; i++) if (saccades[i].t <= t) k = i; return k; }
 
         // ---------------- camera ----------------
         float ShakeAt(float t)
@@ -825,9 +812,9 @@ namespace Rivet.Game
             {
                 float focus = shot.focus > 0 ? shot.focus : Vector3.Distance(cam.transform.position, root.TransformPoint(rivetPos));
                 float rf = t - tl["rackFocus"];
-                if (rackLens != null && rf >= 0 && rf < 1.0f)
+                if (nearLens != null && rf >= 0 && rf < 1.0f)
                 {
-                    float toLens = Vector3.Distance(cam.transform.position, rackLens.housing.position);
+                    float toLens = Vector3.Distance(cam.transform.position, nearLens.housing.position);
                     float k = rf < 0.3f ? Smoother(rf / 0.3f) : rf < 0.6f ? 1 : 1 - Smoother((rf - 0.6f) / 0.3f);
                     focus = Mathf.Lerp(focus, toLens, k);
                 }
@@ -1016,46 +1003,6 @@ namespace Rivet.Game
             col.color = g;
             go.GetComponent<ParticleSystemRenderer>().sharedMaterial = LitAlpha();
             ps.Play();
-        }
-
-        void StartClump(Transform root)
-        {
-            if (clumpDone || !rr.body) return;
-            clumpDone = true;
-            // the dust patch on top of his shell (where it faces up now) goes, and a clump slides off toward the camera side
-            var upInBody = rr.body.InverseTransformDirection(setRoot.transform.TransformDirection((Vector3.up + RollDir * 0.35f).normalized));
-            clumpT = 0;
-            clump = GameObject.CreatePrimitive(PrimitiveType.Sphere).transform; Destroy(clump.GetComponent<Collider>());
-            clump.name = "Dust Clump"; clump.SetParent(root, false); clump.localScale = new Vector3(0.035f, 0.014f, 0.03f);
-            clump.GetComponent<Renderer>().sharedMaterial = Lit(new Color(0.54f, 0.52f, 0.47f), 0, 0.05f);
-            Shot(clump.gameObject);
-            clumpDir = upInBody;
-            audioFx?.Play("introSlide");
-        }
-        Vector3 clumpDir;
-
-        void UpdateClump(float t, float dt, Transform root)
-        {
-            if (clumpT < 0 || !clump) return;
-            clumpT += dt;
-            const float slide = 0.35f;
-            if (clumpT < slide)
-            {
-                rr.ClearDust(clumpDir, 15 * Smoother(clumpT / slide));
-                // slides over the shell from the top toward the camera side
-                float a = Mathf.Lerp(20, 80, Smoother(clumpT / slide));
-                var dir = Quaternion.AngleAxis(a, Vector3.Cross(RollDir, Vector3.up)) * Vector3.up;
-                clump.localPosition = rivetPos + dir * (RivetR + 0.006f);
-                clump.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
-                clumpVel = Vector3.Cross(Vector3.Cross(RollDir, Vector3.up), dir).normalized * 0.4f;
-            }
-            else
-            {
-                clumpVel += Vector3.down * 9.8f * dt;
-                var p = clump.localPosition + clumpVel * dt;
-                if (p.y < 0.008f) { Dust(root, new Vector3(p.x, 0.01f, p.z), 8); clump.gameObject.SetActive(false); clumpT = -1; return; }
-                clump.localPosition = p;
-            }
         }
 
         void StartLandSpark(Transform root)

@@ -187,8 +187,8 @@ namespace Rivet.Game
                 } },
                 new Shot { name = "3b Lens insert", start = 8.6f, anchor = Anchor.Set, focalLength = 100, aperture = 2, focus = 0.7f, keys = new[]
                 {
-                    new CameraKey(8.6f, v(-0.98f, 2.0f, 0.3f), v(-1.35f, 2.05f, 0.9f), 28),
-                    new CameraKey(9.0f, v(-1.0f, 2.0f, 0.32f), v(-1.35f, 2.05f, 0.9f), 27, Ease.Linear),
+                    new CameraKey(8.6f, v(-0.85f, 1.38f, 0.3f), v(-1.2f, 1.42f, 0.9f), 28),
+                    new CameraKey(9.0f, v(-0.87f, 1.38f, 0.32f), v(-1.2f, 1.42f, 0.9f), 27, Ease.Linear),
                 } },
                 new Shot { name = "3c Beam failing", start = 9.0f, anchor = Anchor.Set, focalLength = 50, aperture = 2.8f, keys = new[]
                 {
@@ -216,7 +216,7 @@ namespace Rivet.Game
             tl.cues = new[]
             {
                 new Cue("vaultBed", 0.01f),
-                new Cue("lensTurn", 2.6f),            // the nearest lens housing turns 12 degrees toward him over 0.5 s
+                new Cue("lensTurn", 2.6f),            // the lens turns 12 degrees toward him over 0.5 s; from the boom it searches
                 new Cue("boomFlash", 4.6f),           // a warm flash through the far fog; the sound 0.2 s later, then the shake
                 new Cue("boomSound", 4.8f),
                 new Cue("shake1", 4.85f),
@@ -230,7 +230,6 @@ namespace Rivet.Game
                 new Cue("beamDeath", 10.15f),         // a 0.12 s surge to full, then 0.6 s of silence and dark
                 new Cue("rise", 10.6f),               // anticipation: he rises 2 cm over 0.15 s, the lids twitch
                 new Cue("drop", 10.75f),
-                new Cue("clumpSlide", 13.3f),
                 new Cue("sparkLand", 13.9f),
                 new Cue("rackFocus", 14.5f),
                 new Cue("reflection", 15.0f),
