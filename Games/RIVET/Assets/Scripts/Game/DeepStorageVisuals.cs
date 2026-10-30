@@ -22,12 +22,12 @@ namespace Rivet.Game
         Func<RivetSim> sim;
         LevelEffects fx;
         class Strip { public Light light; public Material mat, cone; public int state; public float seed; }
-        class Monitor { public Transform pupil, iris; public Material screen, pupilMat; public Vector3 centre; public float seed, blink; public Light glow; }
+        class Monitor { public Transform pupil, iris, pivot; public Material screen, pupilMat; public Vector3 centre, irisFlat; public float seed, blink, yaw; public Light glow; }
         readonly List<Monitor> monitors = new();
         // Level 1: the broken cable that fell from the ceiling in the intro, still hanging and sparking over the start
-        Transform[] cableSegs; Vector3 cableTop; float cableSparkT; Light cableLight;
+        Vector3 cableTop; float cableSparkT; Light cableLight;
         public const float CableX = 370, CableTipY = 352;   // game px: 1.6 u right of the cradle, as in the intro; Rivet (top at y 424) rolls under it
-        float cableBorn; bool showeredRivet; Material brokenCable;
+        bool showeredRivet; Material brokenCable;
         readonly List<Strip> strips = new();
         readonly List<(GameObject plate, RivetSim.Hatch hatch)> hatchViews = new();
         Material padMat; Light padLight; float padOnT = -1;
@@ -49,7 +49,7 @@ namespace Rivet.Game
             v.SparkerDoors();
             if (!def.vertical && !well) v.CeilingBand(def);   // the Watcher hangs from the dark above its well
             v.HazardEdges(def);
-            if (!well) v.Monitors(def);
+            if (!well) v.Monitors(def, swivelFirst: levelIndex == 0);
             v.StripLights(def);
             v.EmergencyLamps(def);
             v.Trenches(def);
@@ -355,15 +355,20 @@ namespace Rivet.Game
         // with the odd blink and rolling interference (Matt: fewer, larger, more menacing).
         const float ScreenW = 2.3f, ScreenH = 1.5f, IrisR = 0.62f, PupilR = 0.2f, Gaze = 0.36f;
 
-        void Monitors(LevelDef def)
+        // Level 1's first screen is on a swivel arm, out from the wall, and turns to follow him (intro review: the
+        // first thing he rolls past after the intro is watched)
+        void Monitors(LevelDef def, bool swivelFirst)
         {
             var frames = new Boxes();
             var screenTex = Scanlines();
             foreach (var p in def.monitors)
             {
-                var c = RivetSpace.ToWorld(p.x, p.y, WallZ - 0.14f);
-                frames.Box(c, new Vector3(ScreenW + 0.16f, ScreenH + 0.16f, 0.16f));
-                foreach (float sx in new[] { -0.7f, 0.7f }) frames.Box(c + new Vector3(sx, ScreenH / 2 + 0.25f, 0.06f), new Vector3(0.08f, 0.5f, 0.08f));   // hangers
+                bool swivel = swivelFirst && monitors.Count == 0;
+                var c = RivetSpace.ToWorld(p.x, p.y, WallZ - 0.14f - (swivel ? 0.3f : 0));
+                var own = swivel ? new Boxes() : frames;
+                own.Box(c, new Vector3(ScreenW + 0.16f, ScreenH + 0.16f, 0.16f));
+                foreach (float sx in new[] { -0.7f, 0.7f }) own.Box(c + new Vector3(sx, ScreenH / 2 + 0.25f, 0.06f), new Vector3(0.08f, 0.5f, 0.08f));   // hangers
+                if (swivel) { frames.Box(c + new Vector3(0, 0, 0.26f), new Vector3(0.16f, 0.16f, 0.36f)); frames.Box(c + new Vector3(0, 0, 0.42f), new Vector3(0.4f, 0.4f, 0.04f)); }   // the arm and its wall plate
                 var screen = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(screen.GetComponent<Collider>());
                 screen.name = "Watcher Monitor"; screen.transform.SetParent(transform, false);
                 screen.transform.localPosition = c + new Vector3(0, 0, -0.085f); screen.transform.localScale = new Vector3(ScreenW, ScreenH, 1);
@@ -371,7 +376,7 @@ namespace Rivet.Game
                 screen.GetComponent<Renderer>().sharedMaterial = sm;
                 var mon = new Monitor { screen = sm, centre = c + new Vector3(0, 0, -0.095f), seed = p.x * 0.013f, blink = 2.5f + (p.x % 7) * 0.3f };
                 // the eye: a dark socket, the magenta iris, a hot pupil
-                Part(PrimitiveType.Cylinder, "Eye Socket", mon.centre + new Vector3(0, 0, 0.004f), new Vector3(IrisR * 2.5f, 0.004f, IrisR * 2.5f), Lit("Monitor Socket", new Color(0.04f, 0.01f, 0.03f), 0, 0.1f, new Color(0.1f, 0.01f, 0.05f)), new Vector3(90, 0, 0));
+                var socket = Part(PrimitiveType.Cylinder, "Eye Socket", mon.centre + new Vector3(0, 0, 0.004f), new Vector3(IrisR * 2.5f, 0.004f, IrisR * 2.5f), Lit("Monitor Socket", new Color(0.04f, 0.01f, 0.03f), 0, 0.1f, new Color(0.1f, 0.01f, 0.05f)), new Vector3(90, 0, 0));
                 mon.iris = Part(PrimitiveType.Cylinder, "Iris", mon.centre, new Vector3(IrisR * 2, 0.004f, IrisR * 2), Lit("Monitor Iris", new Color(0.01f, 0.005f, 0.01f), 0, 0.6f, Color.black), new Vector3(90, 0, 0));
                 mon.pupilMat = Lit("Monitor Pupil", Color.black, 0, 0.1f, Magenta * 2.5f);   // a black iris with a hot magenta pupil, like the Watcher's own eye (Matt)
                 Part(PrimitiveType.Cylinder, "Iris Rim", mon.centre + new Vector3(0, 0, 0.002f), new Vector3(IrisR * 2.12f, 0.004f, IrisR * 2.12f), Lit("Monitor Iris Rim", Color.black, 0, 0.1f, Magenta * 1.6f), new Vector3(90, 0, 0)).SetParent(mon.iris, true);   // a hot rim that moves and blinks with the iris
@@ -379,6 +384,14 @@ namespace Rivet.Game
                 mon.glow = new GameObject("Monitor Glow").AddComponent<Light>();
                 mon.glow.transform.SetParent(transform, false); mon.glow.transform.localPosition = c + new Vector3(0, -0.3f, -1.2f);
                 mon.glow.type = LightType.Point; mon.glow.color = Magenta; mon.glow.range = 4f; mon.glow.intensity = 1.6f;
+                mon.irisFlat = mon.centre;
+                if (swivel)
+                {
+                    mon.pivot = new GameObject("Monitor Swivel").transform; mon.pivot.SetParent(transform, false); mon.pivot.localPosition = c;
+                    own.Build("Monitor Frame", transform, graphite).transform.SetParent(mon.pivot, true);
+                    screen.transform.SetParent(mon.pivot, true);
+                    socket.SetParent(mon.pivot, true);
+                }
                 monitors.Add(mon);
             }
             frames.Build("Monitor Frames", transform, graphite);
@@ -401,8 +414,18 @@ namespace Rivet.Game
                 var d = me - m.centre; d.z = 0;
                 // the gaze: the iris turns slowly and deliberately toward Rivet, the pupil a little further
                 var look = Vector3.ClampMagnitude(d * 0.06f, Gaze);
-                m.iris.localPosition = Vector3.Lerp(m.iris.localPosition, m.centre + look, 1 - Mathf.Exp(-Time.deltaTime * 2.5f));
-                m.pupil.localPosition = m.iris.localPosition + (m.iris.localPosition - m.centre) * 0.9f + new Vector3(0, 0, -0.005f);
+                m.irisFlat = Vector3.Lerp(m.irisFlat, m.centre + look, 1 - Mathf.Exp(-Time.deltaTime * 2.5f));
+                var pupilFlat = m.irisFlat + (m.irisFlat - m.centre) * 0.9f + new Vector3(0, 0, -0.005f);
+                if (m.pivot)
+                {
+                    // the swivel screen turns (up to 14 degrees) to face him, the eye on it with it
+                    m.yaw = Mathf.Lerp(m.yaw, -Mathf.Clamp(d.x * 6, -14, 14), 1 - Mathf.Exp(-Time.deltaTime * 1.8f));
+                    var r = Quaternion.Euler(0, m.yaw, 0); var c0 = m.pivot.localPosition;
+                    m.pivot.localRotation = r;
+                    m.iris.localPosition = c0 + r * (m.irisFlat - c0); m.iris.localRotation = r * Quaternion.Euler(90, 0, 0);
+                    m.pupil.localPosition = c0 + r * (pupilFlat - c0); m.pupil.localRotation = r * Quaternion.Euler(90, 0, 0);
+                }
+                else { m.iris.localPosition = m.irisFlat; m.pupil.localPosition = pupilFlat; }
                 // the pupil tightens and burns hotter as he comes close
                 float near = Mathf.Clamp01(1 - d.magnitude / 8f);
                 float pupil = PupilR * 2 * Mathf.Lerp(0.8f, 0.45f, near);
@@ -432,51 +455,31 @@ namespace Rivet.Game
         }
 
         // ---------------- Level 1's broken cable ----------------
+        // the same rope as the intro's cable (RopeCable: 24 points, a swept tube, peeled tip, copper strands), still
+        // swinging from the intro's flailing; a slow draught keeps it swaying once that dies down
         void HangingCable()
         {
             cableTop = RivetSpace.ToWorld(CableX, 36, -0.1f);
-            cableBorn = Time.time;
-            const int n = 14;
-            cableSegs = new Transform[n];
-            for (int i = 0; i < n; i++)
-            {
-                var seg = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(seg.GetComponent<Collider>());
-                seg.name = "Broken Cable"; seg.transform.SetParent(transform, false);
-                seg.GetComponent<Renderer>().sharedMaterial = brokenCable ??= Lit("Broken Cable", new Color(0.2f, 0.2f, 0.22f), 0.6f, 0.45f);   // grey-sheathed, as in the intro
-                cableSegs[i] = seg.transform;
-            }
-            var frayed = Lit("Frayed Wire", new Color(0.8f, 0.4f, 0.12f), 0.3f, 0.1f, new Color(1f, 0.45f, 0.1f) * 0.8f);
-            for (int k = 0; k < 4; k++)
-            {
-                var w = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(w.GetComponent<Collider>());
-                w.name = "Frayed Wire"; w.transform.SetParent(cableSegs[n - 1], false);
-                w.transform.localPosition = new Vector3(-0.3f + k * 0.2f, -1.4f, 0); w.transform.localScale = new Vector3(0.25f, 0.6f, 0.25f);
-                w.transform.localEulerAngles = new Vector3(0, 0, -30 + k * 20);
-                w.GetComponent<Renderer>().sharedMaterial = frayed;
-            }
+            brokenCable ??= Lit("Broken Cable", new Color(0.2f, 0.2f, 0.22f), 0.6f, 0.45f);   // grey-sheathed, as in the intro
+            brokenCable.SetFloat("_Cull", 0);
+            var copper = Lit("Frayed Wire", new Color(0.8f, 0.42f, 0.18f), 0.9f, 0.4f, new Color(1f, 0.45f, 0.1f) * 0.9f);
+            copper.SetFloat("_Cull", 0);
+            rope = RopeCable.Create(transform, cableTop, (CableTipY - 36) / 100f, brokenCable, copper);
+            rope.sim.force = i => new Vector3(0.9f * Mathf.Sin(Time.time * 1.3f) + 0.35f * Mathf.Sin(Time.time * 3.7f + i * 0.2f), 0, 0) * (i / (float)RopeSim.Count);
+            // a big swing left over from the fall, more at the tip
+            for (int i = 0; i < RopeSim.Count; i++) rope.sim.prev[i] = rope.sim.p[i] - new Vector3(2.2f * i / (RopeSim.Count - 1f), 0, 0) * RopeSim.Step;
             cableLight = new GameObject("Cable Spark Light").AddComponent<Light>();
             cableLight.transform.SetParent(transform, false);
             cableLight.type = LightType.Point; cableLight.color = new Color(1f, 0.7f, 0.4f); cableLight.range = 2.2f; cableLight.intensity = 0;
         }
+        RopeCable rope;
 
         // the cable sways (it was flailing when it fell) and spits sparks down onto the floor every so often
         void UpdateCable(float t)
         {
-            if (cableSegs == null) return;
-            // it's still settling from the intro's flailing: a big swing that decays to its idle sway over about 5 s
-            float age = t - cableBorn, settle = 1 + 5 * Mathf.Exp(-age / 1.8f);
-            float len = (CableTipY - 36) / 100f, sway = settle * (0.16f * Mathf.Sin(t * 1.3f) + 0.05f * Mathf.Sin(t * 3.7f));
-            var prev = cableTop;
-            for (int i = 0; i < cableSegs.Length; i++)
-            {
-                float u = (i + 1) / (float)cableSegs.Length;
-                var p = cableTop + new Vector3(sway * u * u, -len * u, 0);
-                var d = p - prev;
-                cableSegs[i].localPosition = (p + prev) / 2;
-                cableSegs[i].localRotation = Quaternion.FromToRotation(Vector3.up, d);
-                cableSegs[i].localScale = new Vector3(0.05f, d.magnitude / 2 + 0.01f, 0.05f);
-                prev = p;
-            }
+            if (!rope) return;
+            rope.sim.Advance(Time.deltaTime);
+            var prev = rope.sim.Tip;
             cableSparkT -= Time.deltaTime;
             bool burst = cableSparkT <= 0;
             // Rivet rolling under it gets showered

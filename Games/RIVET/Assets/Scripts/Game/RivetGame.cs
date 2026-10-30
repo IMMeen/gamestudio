@@ -157,6 +157,8 @@ namespace Rivet.Game
                 LoadLevel(0, 0);
                 // he starts in front of the dead cradle, where the intro left him, and rolls out under the cable
                 sim.x = IntroRollStartX; prevX = sim.x;
+                // still dusty from storage: it shakes off as he rolls through Level 1
+                if (rivetModel && rivetRoot) introDust = RivetDust.Apply(rivetRoot, rivetRoot.rotation, null, eye => coreMat = eye, st => antennaMat = st);
                 Play();
                 // the intro's last beat plays in Level 1 itself: under the letterbox he rolls right, under the sparking
                 // cable, and control passes to the player as he rolls (Docs/Reviews/Cutscenes_Cinematic_Review_v1.md)
@@ -167,13 +169,16 @@ namespace Rivet.Game
         // A cutscene's last beat played in the level: the letterbox stays up while he rolls right, then control passes over.
         void BeginScriptedRoll()
         {
-            introRollT = IntroRollLength;
+            introRollT = IntroRollLength + RollAnticipation;
             ui.HideAll();
-            cutscenes.HoldBarsThenSlideOut(IntroRollLength);
+            cutscenes.HoldBarsThenSlideOut(IntroRollLength + RollAnticipation);
         }
 
-        const float IntroRollStartX = 250, IntroRollLength = 2.9f;
+        // before he rolls, 0.2 s of anticipation: his core leans right and his body rocks back 5 degrees (intro review)
+        const float IntroRollStartX = 250, IntroRollLength = 2.9f, RollAnticipation = 0.2f;
         float introRollT;
+        List<Material> introDust;
+        float Anticipation => introRollT > IntroRollLength ? Mathf.Sin((1 - (introRollT - IntroRollLength) / RollAnticipation) * Mathf.PI) : 0;
 
         void PlayCutscene(Cutscenes.Scene which, System.Action then)
         {
@@ -381,6 +386,7 @@ namespace Rivet.Game
         {
             var def = store != null ? store.LevelFor(i) : Levels.Get(i);   // saved editor edits replace the original
             levelIndex = i; challengeIndex = -1; mode = Mode.Story;
+            introDust = null;
             levelLabel = $"LEVEL {i + 1}";
             BuildWorld(def, NewSimFor(def, wallet, i), $"Level {i + 1}: {def.name}");
         }
@@ -1004,6 +1010,15 @@ namespace Rivet.Game
                     mats[i] = antennaMat;
                 }
             mr.sharedMaterials = mats;
+            // since model sheet v3.2 the antenna is its own object (Rivet_Antenna, sprung in the cutscenes)
+            var ant = core.Find("Rivet_Antenna");
+            if (ant && ant.TryGetComponent<MeshRenderer>(out var amr))
+            {
+                var am = amr.sharedMaterials;
+                for (int i = 0; i < am.Length; i++)
+                    if (am[i] && am[i].name.StartsWith("Rivet_Status")) { antennaMat = new Material(am[i]); antennaMat.EnableKeyword("_EMISSION"); am[i] = antennaMat; }
+                amr.sharedMaterials = am;
+            }
             bodyBaseScale = 1f;
             return true;
         }
@@ -1039,7 +1054,7 @@ namespace Rivet.Game
             lidTilt = Mathf.Lerp(lidTilt, tilt, k);
             gazeYaw = Mathf.Lerp(gazeYaw, -16 * facing * Mathf.Clamp01(Mathf.Abs(sim.vx) / 250f), 1 - Mathf.Exp(-dt * 6));
             gazePitch = Mathf.Lerp(gazePitch, pitch, 1 - Mathf.Exp(-dt * 6));
-            rivetCore.localRotation = Quaternion.Euler(gazePitch, gazeYaw, 0) * coreBaseRot;
+            rivetCore.localRotation = Quaternion.Euler(gazePitch, gazeYaw, -8 * Anticipation) * coreBaseRot;
             if (lidTop) lidTop.localRotation = lidTopBase * Quaternion.Euler(lidTopOpen, 0, lidTilt);
             if (lidBottom) lidBottom.localRotation = lidBottomBase * Quaternion.Euler(-lidBottomOpen, 0, 0);
         }
@@ -1145,8 +1160,8 @@ namespace Rivet.Game
             if (introRollT > 0)
             {
                 // the intro's roll-out: scripted until it hands over
-                introRollT -= Time.deltaTime;
-                move = 1; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = downDown = jumpDown = false; jumpKey = upKey = magKey = false;
+                move = introRollT > IntroRollLength ? 0 : 1;
+                introRollT -= Time.deltaTime; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = downDown = jumpDown = false; jumpKey = upKey = magKey = false;
                 if (introRollT <= 0) { ui.ShowGame(); ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f); }
             }
             if (kb != null)
@@ -1483,7 +1498,12 @@ namespace Rivet.Game
             if (fx) fx.UpdateTeleport(sim.exiting > 0, tk, RivetSpace.ToWorld(x, y));
             float sq = sim.squash * 0.18f;
             rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);
-            rivetBody.localRotation = Quaternion.Euler(0, 0, -sim.angle * Mathf.Rad2Deg);
+            rivetBody.localRotation = Quaternion.Euler(0, 0, -sim.angle * Mathf.Rad2Deg + 5 * Anticipation);
+            if (introDust != null)
+            {
+                float dust = 1 - 0.75f * Mathf.Clamp01((sim.x - IntroRollStartX) / 3000f);
+                foreach (var m in introDust) if (m) m.SetFloat("_DustAmount", dust);
+            }
 
             // the eye lens: a dim ember when Rivet sits still, brightening as it rolls (power 0.3 still .. 1+ moving)
             float pw = sim.power;

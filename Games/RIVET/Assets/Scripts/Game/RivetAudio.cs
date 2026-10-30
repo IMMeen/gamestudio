@@ -225,6 +225,92 @@ namespace Rivet.Game
                 s.Tone(80, 1.8f, Wave.Sawtooth, 0.03f, 220); s.Tone(160, 1.8f, Wave.Triangle, 0.02f, 440);
                 s.Tone(660, 0.25f, Wave.Triangle, 0.05f, 0, 1.25f); s.Tone(990, 0.5f, Wave.Triangle, 0.05f, 0, 1.4f);
             });
+            // "The stasis beam" intro, production pass (intro review): a bespoke layered cue per beat, no reused gameplay sounds
+            Add("introVault", s =>
+            {
+                // the vault's drone, swelling at 0.13 Hz, with the beam's hum and a thin shimmer over it
+                s.Drone(48, 10.6f, 0.06f, 0.13f, 0, 1.2f, 0.4f);
+                s.Drone(96, 10.6f, 0.022f, 0.13f, 0, 1.2f, 0.4f, 0.5f);
+                s.Drone(120, 10.6f, 0.012f, 0.9f, 0, 0.8f, 0.3f, 0.15f, Wave.Triangle);
+                s.Drone(240, 10.6f, 0.005f, 0.5f, 0, 0.8f, 0.3f, 0.2f);
+                s.Drone(1760, 10.6f, 0.0025f, 0.13f, 0, 2f, 0.4f, 0.8f);
+            });
+            Add("introServo", s => { s.Sweep(320, 470, 0.5f, Wave.Square, 0.008f, 0, 0.05f, 0.08f); s.Band(0.5f, 0.05f, 1800, 2, 0, 0.05f, 0.1f); s.Noise(0.02f, 0.12f, 3200, 0.48f); });
+            Add("introBoom", s => { s.Noise(1.8f, 0.55f, 55); s.Tone(40, 1.8f, Wave.Sine, 0.1f, -8); s.Band(1.4f, 0.12f, 160, 1, 0.04f, 0.05f, 1.2f); });
+            Add("introRumble", s =>
+            {
+                // the rumble, the metal groaning, grit hissing down
+                s.Band(2.4f, 0.5f, 80, 0.8f, 0, 0.08f, 1.6f);
+                s.Sweep(72, 52, 1.9f, Wave.Sawtooth, 0.013f, 0.1f, 0.3f, 0.6f);
+                s.Sweep(141, 117, 1.6f, Wave.Triangle, 0.012f, 0.3f, 0.3f, 0.6f);
+                s.Band(2.2f, 0.06f, 6500, 1.5f, 0.15f, 0.35f, 1.0f);
+            });
+            Add("introHit2", s => { s.Band(1.8f, 0.36f, 90, 0.8f, 0, 0.03f, 1.5f); s.Tone(36, 1.6f, Wave.Sine, 0.06f, -6); s.Partial(233, 1.2f, 0.01f, 3); });
+            Add("introAlarm", s => { s.Sweep(600, 600, 0.55f, Wave.Square, 0.013f, 0, 0.06f, 0.2f); s.Sweep(1200, 1200, 0.55f, Wave.Sine, 0.008f, 0, 0.06f, 0.2f); });
+            Add("introTear", s =>
+            {
+                // the hatch bursting and the cable tearing loose
+                s.Noise(0.5f, 0.45f, 2200); s.Noise(0.3f, 0.3f, 700, 0.05f); s.Partial(540, 0.7f, 0.03f, 6, 0.01f); s.Partial(1310, 0.4f, 0.012f, 9, 0.01f);
+                var r = new System.Random(21);
+                for (int k = 0; k < 9; k++) s.Noise(0.015f + (float)r.NextDouble() * 0.03f, 0.22f, 4200 + (float)r.NextDouble() * 3000, 0.05f + (float)r.NextDouble() * 0.45f);
+            });
+            Add("introWhoosh", s => s.Band(0.42f, 0.32f, 900, 1.2f, 0, 0.18f, 0.22f, u => 300 + 1400 * Mathf.Sin(u * Mathf.PI)));
+            Add("introImpact", s =>
+            {
+                // a layered electrical crack: a snap, a falling zap, a thump, the housing ringing, then crackle
+                s.Noise(0.05f, 0.7f, 6500); s.Tone(2600, 0.16f, Wave.Sawtooth, 0.07f, -2300); s.Tone(150, 0.3f, Wave.Square, 0.05f, -100);
+                s.Band(0.45f, 0.4f, 1100, 1, 0.01f, 0.01f, 0.4f);
+                s.Partial(520, 1.0f, 0.035f, 5, 0.01f); s.Partial(1337, 0.6f, 0.018f, 8, 0.01f); s.Partial(2210, 0.4f, 0.008f, 12, 0.01f);
+                var r = new System.Random(3);
+                for (int k = 0; k < 12; k++) s.Noise(0.01f + (float)r.NextDouble() * 0.04f, 0.16f + (float)r.NextDouble() * 0.12f, 3800 + (float)r.NextDouble() * 4000, 0.08f + (float)r.NextDouble() * 1.0f);
+            });
+            Add("introFocus", s => { foreach (float d in new[] { 0f, 0.14f, 0.26f }) { s.Noise(0.01f, 0.12f, 4800, d); s.Tone(1900, 0.03f, Wave.Square, 0.008f, 0, d); } s.Sweep(700, 1100, 0.3f, Wave.Triangle, 0.005f, 0.02f, 0.03f, 0.05f); });
+            Add("introBuzz", s =>
+            {
+                // the beam failing: a short buzz rising in pitch
+                s.Sweep(90, 200, 1.15f, Wave.Sawtooth, 0.028f, 0, 0.15f, 0.02f); s.Sweep(180, 410, 1.15f, Wave.Square, 0.009f, 0, 0.2f, 0.02f);
+                var r = new System.Random(17);
+                for (int k = 0; k < 10; k++) s.Noise(0.02f, 0.12f, 5000 + (float)r.NextDouble() * 2500, 0.1f + (float)r.NextDouble() * 1.0f);
+            });
+            Add("introDeathPop", s => { s.Sweep(500, 1900, 0.12f, Wave.Sine, 0.05f, 0, 0.01f, 0.005f); s.Noise(0.06f, 0.55f, 2600, 0.11f); s.Tone(90, 0.22f, Wave.Square, 0.05f, -40, 0.11f); });
+            Add("introTick", s => { s.Noise(0.015f, 0.3f, 5600); s.Tone(3300, 0.02f, Wave.Sine, 0.02f); });
+            Add("introClang", s =>
+            {
+                // a heavy, hollow steel clang: a low thump under ringing inharmonic partials
+                s.Band(0.18f, 0.7f, 120, 0.9f, 0, 0.002f, 0.15f); s.Tone(70, 0.45f, Wave.Sine, 0.13f, -25); s.Noise(0.03f, 0.35f, 3200);
+                float[] f = { 180, 311, 467, 742, 1108, 1630 }, v = { 0.055f, 0.04f, 0.028f, 0.017f, 0.011f, 0.006f }, d = { 2.2f, 3f, 4f, 6f, 8f, 11f };
+                for (int k = 0; k < f.Length; k++) s.Partial(f[k], 2.0f, v[k], d[k]);
+            });
+            Add("introHop", s => { s.Noise(0.06f, 0.28f, 900); s.Partial(311, 0.35f, 0.02f, 12); s.Partial(742, 0.25f, 0.01f, 15); });
+            Add("introRoll", s =>
+            {
+                // 0.9 s of rolling grind slowing down, with the rattle of loose parts inside him
+                s.Band(0.95f, 0.26f, 260, 1.4f, 0, 0.02f, 0.25f, null, u => 0.6f + 0.4f * Mathf.Sin(2 * Mathf.PI * (9 * u - 3.5f * u * u)));
+                s.Band(0.9f, 0.05f, 2400, 2, 0, 0.02f, 0.3f);
+                var r = new System.Random(29);
+                for (int k = 0; k < 14; k++) { float at = (float)Math.Pow(r.NextDouble(), 1.5) * 0.9f; s.Noise(0.012f, 0.1f + (float)r.NextDouble() * 0.08f, 3000 + (float)r.NextDouble() * 1500, at); }
+            });
+            Add("introSettle", s => { s.Partial(820, 0.2f, 0.045f, 28); s.Partial(1440, 0.12f, 0.015f, 40); s.Noise(0.02f, 0.18f, 1500); });
+            Add("introFloor", s =>
+            {
+                // the alarm, far off and filtered, grit trickling, the room's low tone
+                for (int k = 0; k < 3; k++) s.Sweep(600, 600, 0.45f, Wave.Sine, 0.007f, 0.1f + k * 0.83f, 0.06f, 0.2f);
+                var r = new System.Random(12);
+                for (int k = 0; k < 14; k++) s.Noise(0.04f + (float)r.NextDouble() * 0.06f, 0.04f + (float)r.NextDouble() * 0.04f, 2500 + (float)r.NextDouble() * 3500, (float)r.NextDouble() * 2.1f);
+                s.Band(2.3f, 0.04f, 170, 0.8f, 0, 0.3f, 0.6f);
+            });
+            Add("introSlide", s => { s.Band(0.35f, 0.06f, 3600, 1.5f, 0, 0.05f, 0.15f); s.Noise(0.04f, 0.09f, 420, 0.36f); });
+            Add("introPowerUp", s => { s.Sweep(70, 165, 0.6f, Wave.Sawtooth, 0.018f, 0, 0.12f, 0.06f); s.Sweep(140, 330, 0.6f, Wave.Triangle, 0.012f, 0, 0.12f, 0.06f); });
+            Add("introAperture", s => { s.Noise(0.008f, 0.3f, 6200); s.Noise(0.012f, 0.18f, 3500, 0.03f); s.Tone(2600, 0.03f, Wave.Square, 0.006f); s.Sweep(900, 1400, 0.3f, Wave.Triangle, 0.005f, 0.01f, 0.03f, 0.05f); });
+            Add("introNote", s => { s.Partial(392, 2.6f, 0.032f, 1.1f, 0, 0.06f); s.Partial(587.3f, 2.6f, 0.016f, 1.3f, 0.02f, 0.08f); s.Partial(784, 2.2f, 0.007f, 1.8f, 0.03f, 0.08f); });
+            Add("introChirp", s => { s.Tone(1100, 0.07f, Wave.Triangle, 0.03f, 200); s.Tone(1650, 0.09f, Wave.Triangle, 0.03f, 250, 0.08f); });
+            Add("introVaultAmbience", s =>
+            {
+                // Level 1's vault: a low room drone and air, faded in under the end of the intro (a J-cut)
+                s.Drone(55, 4.5f, 0.04f, 0.1f, 0, 0.8f, 1.5f, 0.3f);
+                s.Band(4.5f, 0.05f, 300, 0.7f, 0, 0.8f, 1.5f);
+                s.Tone(2400, 0.05f, Wave.Sine, 0.01f, 300, 1.6f);
+            });
             Add("roof0", s => { s.Noise(1.6f, 0.12f, 300); s.Tone(55, 1.6f, Wave.Sine, 0.03f, -10); });
             Add("roof1", s => { s.Tone(110, 2.2f, Wave.Sine, 0.04f); s.Tone(220, 2.2f, Wave.Triangle, 0.02f, 4); s.Tone(880, 1.4f, Wave.Sine, 0.015f, 40, 0.3f); });
             Add("roof2", s =>
@@ -304,6 +390,77 @@ namespace Rivet.Game
                 {
                     float w = ((float)rng.NextDouble() * 2 - 1) * (1 - i / (float)n);
                     buf[start + i] += bp.Process(w) * vol;
+                }
+            }
+
+            // A tone gliding from f0 to f1 (exponentially) at a held level, with a short attack and release.
+            public void Sweep(float f0, float f1, float dur, Wave type, float vol, float delay = 0, float attack = 0.02f, float release = 0.05f)
+            {
+                int start = (int)(delay * Rate), n = (int)(dur * Rate);
+                Ensure(start + n); used = Mathf.Max(used, start + n);
+                double phase = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate, f = f0 * Mathf.Pow(f1 / f0, t / dur);
+                    float g = vol * Mathf.Clamp01(t / Mathf.Max(attack, 1e-4f)) * Mathf.Clamp01((dur - t) / Mathf.Max(release, 1e-4f));
+                    phase += f / Rate; phase -= Math.Floor(phase);
+                    buf[start + i] += Wave01(type, (float)phase) * g;
+                }
+            }
+
+            // A sine ringing down at 'decay' per second (exp(-decay t)): the partials of struck metal and soft notes.
+            public void Partial(float freq, float dur, float vol, float decay, float delay = 0, float attack = 0.002f)
+            {
+                int start = (int)(delay * Rate), n = (int)(dur * Rate);
+                Ensure(start + n); used = Mathf.Max(used, start + n);
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    float g = vol * Mathf.Exp(-decay * t) * Mathf.Clamp01(t / attack) * Mathf.Clamp01((dur - t) / 0.05f);
+                    buf[start + i] += Mathf.Sin(2 * Mathf.PI * freq * t) * g;
+                }
+            }
+
+            // A held drone whose level swells at swellHz (by 'depth'), faded in and out.
+            public void Drone(float freq, float dur, float vol, float swellHz, float delay = 0, float fadeIn = 0.6f, float fadeOut = 0.8f, float depth = 0.4f, Wave type = Wave.Sine)
+            {
+                int start = (int)(delay * Rate), n = (int)(dur * Rate);
+                Ensure(start + n); used = Mathf.Max(used, start + n);
+                double phase = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    float swell = 1 - depth * (0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * swellHz * t));
+                    float g = vol * swell * Mathf.Clamp01(t / fadeIn) * Mathf.Clamp01((dur - t) / fadeOut);
+                    phase += freq / Rate; phase -= Math.Floor(phase);
+                    buf[start + i] += Wave01(type, (float)phase) * g;
+                }
+            }
+
+            // Band-passed noise with an attack and release; the centre can glide (centre(u), u 0..1 through it) and the
+            // level can be modulated (amp(u)).
+            public void Band(float dur, float vol, float freq, float q, float delay = 0, float attack = 0.02f, float release = 0.1f, Func<float, float> centre = null, Func<float, float> amp = null)
+            {
+                int start = (int)(delay * Rate), n = (int)(dur * Rate);
+                Ensure(start + n); used = Mathf.Max(used, start + n);
+                var bp = Biquad.BandPass(freq, q);
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate, u = t / dur;
+                    if (centre != null && (i & 31) == 0) bp.SetBandPass(centre(u), q);
+                    float g = vol * Mathf.Clamp01(t / Mathf.Max(attack, 1e-4f)) * Mathf.Clamp01((dur - t) / Mathf.Max(release, 1e-4f)) * (amp != null ? amp(u) : 1);
+                    buf[start + i] += bp.Process((float)rng.NextDouble() * 2 - 1) * g;
+                }
+            }
+
+            static float Wave01(Wave type, float p)
+            {
+                switch (type)
+                {
+                    case Wave.Square: return p < 0.5f ? 1 : -1;
+                    case Wave.Triangle: return 1 - 4 * Mathf.Abs(p - 0.5f);
+                    case Wave.Sawtooth: return 2 * p - 1;
+                    default: return Mathf.Sin(2 * Mathf.PI * p);
                 }
             }
 
