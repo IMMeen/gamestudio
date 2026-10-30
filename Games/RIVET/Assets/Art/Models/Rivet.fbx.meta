@@ -7,6 +7,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Rivet_Aperture
+    second: {fileID: 2100000, guid: 81dc714af1488b048812c044a50d1356, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Rivet_BandBlack
     second: {fileID: 2100000, guid: 4ec9f610766100649bc989c71250359a, type: 2}
   - first:

@@ -13,6 +13,7 @@ namespace Rivet.EditorTools
     {
         const string ModelsDir = "Assets/Art/Models";
         const string CityModelsDir = "Assets/Resources/RivetCity";   // Act Two kit, loaded at runtime with Resources.Load
+        const string IntroModelsDir = "Assets/Resources/RivetIntro"; // the intro's vault kit (Tools/Blender/build_intro_set.py)
         const string MaterialsDir = "Assets/Art/Materials";
 
         struct Look
@@ -41,6 +42,20 @@ namespace Rivet.EditorTools
             ["Rivet_Copper"] = new(new Color(0.78f, 0.42f, 0.22f), 1f, 0.65f),
             ["Rivet_Status"] = new(new Color(0.3f, 0.72f, 1f), 0f, 0.7f, new Color(0.3f, 0.72f, 1f) * 3f),
             ["Rivet_Port"] = new(new Color(0.44f, 0.89f, 1f), 0f, 0.7f, new Color(0.44f, 0.89f, 1f) * 2f),
+            ["Rivet_Aperture"] = new(new Color(0.16f, 0.17f, 0.19f), 0.85f, 0.55f),   // the lens's six aperture blades (model sheet v3.2)
+            // the intro's stasis vault kit (Tools/Blender/build_intro_set.py -> Assets/Resources/RivetIntro/IntroSet.fbx)
+            ["Intro_Graphite"] = new(new Color(0.1f, 0.105f, 0.12f), 0.55f, 0.35f),
+            ["Intro_Ceramic"] = new(new Color(0.62f, 0.63f, 0.64f), 0.1f, 0.35f),
+            ["Intro_Panel"] = new(new Color(0.15f, 0.16f, 0.18f), 0.45f, 0.28f),
+            ["Intro_PanelRecess"] = new(new Color(0.07f, 0.075f, 0.085f), 0.4f, 0.2f),
+            ["Intro_Bolt"] = new(new Color(0.32f, 0.33f, 0.35f), 0.9f, 0.55f),
+            ["Intro_RingMetal"] = new(new Color(0.45f, 0.47f, 0.5f), 0.85f, 0.55f),
+            ["Intro_RingGlow"] = new(new Color(0.1f, 0.12f, 0.14f), 0f, 0.5f, new Color(0.72f, 0.9f, 1f) * 2f),
+            ["Intro_HazardYellow"] = new(new Color(0.75f, 0.55f, 0.08f), 0f, 0.2f),
+            ["Intro_HazardBlack"] = new(new Color(0.03f, 0.03f, 0.03f), 0f, 0.2f),
+            ["Intro_LensGlass"] = new(Color.black, 0f, 0.9f, new Color(1f, 0.16f, 0.62f) * 3f),
+            ["Intro_Rubber"] = new(new Color(0.05f, 0.05f, 0.055f), 0.1f, 0.3f),
+            ["Intro_Copper"] = new(new Color(0.6f, 0.33f, 0.18f), 0.9f, 0.5f),
             // prop kit (Tools/Blender/build_props.py)
             ["Crate_Wood"] = new(new Color(0.42f, 0.29f, 0.17f), 0f, 0.15f),
             ["Crate_WoodDark"] = new(new Color(0.26f, 0.17f, 0.1f), 0f, 0.1f),
@@ -85,7 +100,7 @@ namespace Rivet.EditorTools
         {
             Directory.CreateDirectory(MaterialsDir);
             int remapped = 0;
-            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir }))
+            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir, IntroModelsDir }))
             {
                 var path = AssetDatabase.GUIDToAssetPath(guid);
                 var importer = (ModelImporter)AssetImporter.GetAtPath(path);

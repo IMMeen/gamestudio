@@ -32,6 +32,9 @@ RF = 0.1832               # face plate surface: flush with the shell, just proud
 HOLE = 15.0               # lens opening, degrees from the front pole
 RL = 0.1826               # eyelid shutters ride on this sphere, just behind the plate
 RI = 0.1821               # iris backplate (just outside the shell, its band and seams, so they never show through)
+RA = 0.18245              # aperture blades: between the hex core (RI + 0.0002) and the eyelids (RL)
+APERTURE_TILT = 19.0      # degrees each blade is swung out from the lens axis when open
+APERTURE_SPIN = 30.0      # degrees the blades turn about the lens axis as they open
 
 root = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.getcwd()
 blend_path = os.path.join(root, "Art", "Blender", "Rivet.blend")
@@ -198,7 +201,10 @@ class Builder:
             f.smooth = False
         return walls
 
-    def done(self, parent=None):
+    def done(self, parent=None, origin=None):
+        if origin is not None:
+            for v in self.bm.verts:
+                v.co -= Vector(origin)
         me = bpy.data.meshes.new(self.name)
         self.bm.normal_update()
         self.bm.to_mesh(me)
@@ -207,6 +213,8 @@ class Builder:
             me.materials.append(m)
         ob = bpy.data.objects.new(self.name, me)
         scene.collection.objects.link(ob)
+        if origin is not None:
+            ob.location = Vector(origin)
         if parent:
             ob.parent = parent
         return ob
@@ -289,7 +297,7 @@ b.ball(n * (R + 0.002), 0.0075, PORT, scale=(1, 1, 1))
 body = b.done()
 
 # ================= core: face plate, lens, iris, antenna (stays upright) =================
-c = Builder("Rivet_Core", [SHELL, BEZEL, CORE, SEAM, STATUS, PLATE, YEL, BLK])
+c = Builder("Rivet_Core", [SHELL, BEZEL, CORE, SEAM, PLATE, YEL, BLK])
 
 
 def plate_edge(psi):
@@ -386,13 +394,56 @@ c.grid_patch(RI + 0.0002, 0.05, hex_edge, CORE, n_psi=72, n_t=4)
 # antenna: a mount on the crown and a rod bent in the crate fall, with the red status light
 c.cyl((0, 0, R - 0.006), (0, 0, R + 0.012), 0.014, PLATE, segs=12)
 c.ball((0, 0, R + 0.013), 0.008, BEZEL)
+core = c.done()
+
+# the rod and its light are their own object, pivoting on the mount ball, so the cutscenes can spring it
 k1, k2 = Vector((0, 0, R + 0.013)), Vector((-0.012, 0.004, R + 0.055))
 k3 = Vector((-0.032, 0.0, R + 0.105))
-c.cyl(k1, k2, 0.0035, BEZEL, segs=8)
-c.ball(k2, 0.0045, BEZEL)
-c.cyl(k2, k3, 0.0032, BEZEL, segs=8)
-c.ball(k3 + (k3 - k2).normalized() * 0.008, 0.011, STATUS, u=16, v=10)
-core = c.done()
+ant = Builder("Rivet_Antenna", [BEZEL, STATUS])
+ant.cyl(k1, k2, 0.0035, BEZEL, segs=8)
+ant.ball(k2, 0.0045, BEZEL)
+ant.cyl(k2, k3, 0.0032, BEZEL, segs=8)
+ant.ball(k3 + (k3 - k2).normalized() * 0.008, 0.011, STATUS, u=16, v=10)
+antenna = ant.done(parent=core, origin=k1)
+
+# ================= aperture blades (model sheet v3.2) =================
+# Six blades with spiral edges that meet in a pinwheel over the lens when closed. Each is a patch of the RA sphere
+# (so turning it about any axis through the droid's centre keeps it on the sphere) between thin dark gaps.
+APERTURE = material("Rivet_Aperture", "2B2D31", 0.85, 0.45)
+LENS_AXIS = Vector((0, -1, 0))
+TH_MAX, TWIST, GAP = 18.5, 34.0, 0.7    # closed reach (degrees from the lens axis), spiral twist of the edges, gap
+
+
+def blade(k):
+    bb = Builder(f"Rivet_Aperture{k}", [APERTURE])
+    NT, NP = 10, 8
+    vs = []
+    for i in range(NT + 1):
+        th = 0.35 + (TH_MAX - 0.35) * i / NT
+        sw = TWIST * th / TH_MAX
+        for j in range(NP + 1):
+            ps = 60 * k + GAP / 2 + sw + (60 - GAP) * j / NP
+            tr, pr = math.radians(th), math.radians(ps)
+            vs.append(bb.bm.verts.new(Vector((math.sin(tr) * math.cos(pr), -math.cos(tr), math.sin(tr) * math.sin(pr))) * RA))
+    faces = []
+    for i in range(NT):
+        for j in range(NP):
+            f = bb.bm.faces.new((vs[i * (NP + 1) + j], vs[i * (NP + 1) + j + 1], vs[(i + 1) * (NP + 1) + j + 1], vs[(i + 1) * (NP + 1) + j]))
+            f.normal_update()
+            if f.normal.dot(f.calc_center_median()) < 0:
+                f.normal_flip()
+            faces.append(f)
+    bb.tag(faces, APERTURE)
+    # open it: swing it out from the lens axis along its centre line, then turn it about the axis
+    mid = math.radians(60 * k + 30 + TWIST * 0.6)
+    radial = Vector((math.cos(mid), 0, math.sin(mid)))
+    tilt = Matrix.Rotation(math.radians(APERTURE_TILT), 4, LENS_AXIS.cross(radial))
+    spin = Matrix.Rotation(math.radians(APERTURE_SPIN), 4, LENS_AXIS)
+    bmesh.ops.transform(bb.bm, matrix=spin @ tilt, verts=bb.bm.verts)
+    return bb.done(parent=core)
+
+
+blades = [blade(k) for k in range(6)]
 
 
 # ================= eyelid shutters =================
@@ -428,7 +479,7 @@ def lid(name, e_edge, e_far, half_az, curve):
 lid_top = lid("Rivet_LidTop", 9.0, 30.0, 24.0, -3.0)      # kept inside the plate even fully open (+10 deg)
 lid_bot = lid("Rivet_LidBottom", -11.0, -30.0, 24.0, 3.0)
 
-objects = (body, core, lid_top, lid_bot)
+objects = (body, core, lid_top, lid_bot, antenna, *blades)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
 # The FBX exporter maps Blender -Y to Unity +Z, but the game camera looks down +Z from -Z.
@@ -436,6 +487,7 @@ bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 flip = Matrix.Rotation(math.pi, 4, "Z")
 for ob in objects:
     ob.data.transform(flip)
+    ob.location = flip @ ob.location   # off-centre pivots (the antenna) turn with the meshes
 
 bpy.ops.object.select_all(action="DESELECT")
 for ob in objects:
