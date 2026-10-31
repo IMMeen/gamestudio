@@ -110,6 +110,7 @@ namespace Rivet.Game
             ui = RivetUI.Create(transform, Levels.Count, i => Levels.Get(i).name);
             records = new ChallengeRecords();
             cui = ChallengeScreens.Create(transform);
+            tutorial = PowerTutorial.Create(ui);
             cui.Audio = audioFx;
             cui.Pick += StartChallenge;
             cui.Back += GoTitle;
@@ -199,6 +200,22 @@ namespace Rivet.Game
             ui.ShowGame();
             ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f);
             descentPlayed = false;
+            QueueLevelTutorials();
+        }
+
+        // Power tutorial pop-ups (PowerTutorial): only in the story. How to roll as play first begins in Level 1, and the
+        // Static Burst as Act Three begins (he has it from Level 17 on; no bay grants it). Each power from a bay is
+        // queued when the bay finishes charging him (SkillUnlocked).
+        PowerTutorial tutorial;
+        bool TutorialsOn => mode == Mode.Story && !IsChallenge;
+        const float TutorialAtStart = 0.7f, TutorialAfterUnlock = 1.1f;   // after the fade-in / the power-online flash
+
+        void QueueLevelTutorials()
+        {
+            tutorial.ClearQueue();
+            if (!TutorialsOn) return;
+            if (levelIndex == 0) tutorial.Queue("move", TutorialAtStart);
+            if (sim.canBurst && levelIndex >= Levels.CityStart) tutorial.Queue("burst", TutorialAtStart);
         }
 
         // The Watcher's descent (Matt; cutscene production review): when Rivet reaches the first blast shield the game cuts
@@ -1211,6 +1228,16 @@ namespace Rivet.Game
                 return;
             }
 
+            // a power tutorial card holds the game still until it's closed; it waits for scripted rolls to finish
+            if (introRollT <= 0 && tutorial.Tick(Time.deltaTime, PowerTutorial.DismissPressed()))
+            {
+                acc = 0;
+                audioFx.SetHum(false, 0, false);
+                UpdateHealthHud();
+                UpdateCamera(Time.deltaTime);
+                UpdateVisuals();
+                return;
+            }
             // quick level pick while playing (1-9, 0 = Level 10; later levels from the title grid)
             if (UpdateDescent(jumpDown || (kb != null && kb.escapeKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame))) return;
             if (introRollT > 0)
@@ -1335,6 +1362,7 @@ namespace Rivet.Game
                             _ => (sim.skillName.ToUpper() + " ONLINE", ""),
                         };
                         ui.Banner(title, how, 4.5f);
+                        if (TutorialsOn) tutorial.Queue(sim.skillName, TutorialAfterUnlock);
                         break;
                     case SimEvent.InfuseStart: ui.Banner("CHARGING", "", 2.3f); break;
                     case SimEvent.BayDrain:

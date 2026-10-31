@@ -611,7 +611,7 @@ namespace Rivet.Game
         }
 
         // A dark brushed-steel panel with a hazard-stripe header bar (menus, level select, CLEARED).
-        static RectTransform SteelPanel(string name, Transform parent)
+        internal static RectTransform SteelPanel(string name, Transform parent)
         {
             var img = Img(name, parent, new Color(0.13f, 0.135f, 0.145f, 0.94f));
             img.sprite = PlateSprite();
