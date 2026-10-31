@@ -38,6 +38,7 @@ namespace Rivet.Game
         WatcherRig rig;
         RivetSim.Watcher w;
         Transform beam, floorGlow; Material beamMat, glowMat; Light eyeLight, beamLight;
+        Transform leftDoor, rightDoor; Light doorWarn; float leftSeen, rightSeen, warnT;
         readonly List<Transform> joints = new();
         readonly List<Transform[]> severed = new();     // the dead ends left lying where they snapped
         readonly RivetSim.TentacleState[] seen = new RivetSim.TentacleState[RivetSim.WATCHER_HP];
@@ -252,6 +253,20 @@ namespace Rivet.Game
             }
             for (int i = 0; i < RivetSim.WATCHER_HP; i++) v.pose[i] = v.RestPose(i, 0);
             v.WellDressing();
+            // the blast doors LevelBuilder built at full height, and an amber warning lamp for the right door's rise
+            var s = sim();
+            var built = parent.Find(s.level.name);
+            if (built && s.leftGate != null)
+            {
+                v.leftDoor = built.Find(LevelBuilder.BlastDoorName(s.leftGate.slot));
+                v.rightDoor = built.Find(LevelBuilder.BlastDoorName(s.rightGate.slot));
+                v.leftSeen = s.leftGate.top; v.rightSeen = s.rightGate.top;
+                v.doorWarn = new GameObject("Door Warning").AddComponent<Light>();
+                v.doorWarn.transform.SetParent(go.transform, false);
+                v.doorWarn.transform.localPosition = RivetSpace.ToWorld(s.rightGate.slot.center.x, s.rightGate.Floor - 30, -1.0f);
+                v.doorWarn.type = LightType.Point; v.doorWarn.color = new Color(1f, 0.55f, 0.1f); v.doorWarn.range = 3.5f; v.doorWarn.intensity = 0;
+            }
+            v.UpdateDoors(0);
             return v;
         }
 
@@ -456,12 +471,44 @@ namespace Rivet.Game
             return p;
         }
 
+        // The doors follow the sim: slid up from (or down into) their floor slots. Dust and sparks where one stops at
+        // the ceiling or the floor, and the right door's lamp flashes amber before it comes back up.
+        void UpdateDoors(float dt)
+        {
+            var s = sim?.Invoke();
+            if (s == null || s.leftGate == null) return;
+            void Door(Transform door, RivetSim.Gate g, ref float seen)
+            {
+                if (!door) return;
+                door.localPosition = new Vector3(0, -(g.top - RivetSim.GATE_CEILING) / 100f, 0);
+                bool stopped = Mathf.Abs(g.top - seen) < 0.01f;
+                if (!stopped && fx && Mathf.Abs(g.top - g.Target) < 0.01f)
+                {
+                    // it has just arrived: a jolt of sparks and grit at the slot (or under the ceiling)
+                    var at = RivetSpace.ToWorld(g.slot.center.x, g.top <= RivetSim.GATE_CEILING + 1 ? RivetSim.GATE_CEILING + 20 : g.Floor - 4, -0.45f);
+                    fx.Sparks(at, 14, new Color(1f, 0.75f, 0.45f));
+                    fx.Spray(RivetSpace.ToWorld(g.slot.center.x, g.Floor - 4, -0.45f), 10, new Color(0.4f, 0.4f, 0.42f), 0.4f, 1.6f, 0.8f);
+                }
+                seen = g.top;
+            }
+            Door(leftDoor, s.leftGate, ref leftSeen);
+            Door(rightDoor, s.rightGate, ref rightSeen);
+            if (doorWarn)
+            {
+                warnT = s.rightGate.Warning ? warnT + dt : 0;
+                doorWarn.intensity = s.rightGate.Warning && Mathf.Repeat(warnT, 0.16f) < 0.08f ? 7 : 0;
+                if (s.rightGate.Warning && fx && UnityEngine.Random.value < 0.15f)
+                    fx.Sparks(RivetSpace.ToWorld(s.rightGate.slot.x + UnityEngine.Random.value * s.rightGate.slot.width, s.rightGate.Floor - 2, -0.45f), 1, new Color(1f, 0.6f, 0.2f));
+            }
+        }
+
         void Update()
         {
             var s = sim?.Invoke();
             if (s == null || s.watcher == null) return;
             w = s.watcher;
             float dt = Time.deltaTime, t = Time.time;
+            UpdateDoors(dt);
 
             if (Descending) { UpdateDescent(descentT); return; }
             if (hidden) { UpdateDescent(0); return; }   // up in the dark until Rivet reaches the shields and it comes down

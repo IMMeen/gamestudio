@@ -585,9 +585,12 @@ namespace Rivet.Tests
                     if (tn.state == RivetSim.TentacleState.Rear && (rearing == null || Mathf.Abs(tn.aim - sim.x) < Mathf.Abs(rearing.aim - sim.x))) rearing = tn;
                 }
                 float feet = sim.y + RivetSim.R;
-                // cover: tucked behind the nearer blast shield, on the side away from the eye
-                float homeL = sim.level.crates[0].x - 26, homeR = sim.level.crates[1].xMax + 26;
-                float home = Mathf.Abs(sim.x - homeL) < Mathf.Abs(sim.x - homeR) ? homeL : homeR;
+                // cover: tucked behind the nearer blast door, on the side away from the eye (the right one only once it
+                // has settled low, the left one only until it has slammed up behind him)
+                var gl = sim.leftGate; var gr = sim.rightGate;
+                float homeL = gl.slot.x - 26, homeR = gr.slot.xMax + 26;
+                bool okL = !gl.raised && gr.mode != RivetSim.GateMode.Low, okR = gr.mode == RivetSim.GateMode.Low;
+                float home = okL && (!okR || Mathf.Abs(sim.x - homeL) < Mathf.Abs(sim.x - homeR)) ? homeL : homeR;
                 if (w.blast != RivetSim.BlastState.None && pinned == null)
                 {
                     // take cover from the Eye Blast
@@ -662,9 +665,23 @@ namespace Rivet.Tests
                         bool entering = next > tn.x0 - RivetSim.R && next < tn.x1 + RivetSim.R && !(sim.x > tn.x0 - RivetSim.R && sim.x < tn.x1 + RivetSim.R);
                         if (entering && !(tn == pinned && (Mathf.Abs(sim.vx) > 150 || feet < w.def.y - 60))) move = sim.vx * move > 30 ? -move : 0;
                     }
+                // the cycling right door: never roll into its slot unless it's down and not about to come up, and get out
+                // when it flashes
+                if (gr.mode == RivetSim.GateMode.Cycle)
+                {
+                    bool safe = gr.cycle == 2 && !gr.Warning;
+                    float c0 = gr.slot.x - RivetSim.R - 4, c1 = gr.slot.xMax + RivetSim.R + 4;
+                    bool inSlot = sim.x > c0 && sim.x < c1;
+                    if (inSlot && !safe) move = sim.x < gr.slot.center.x ? -1 : 1;
+                    else if (!inSlot && !safe && move != 0)
+                    {
+                        float next = sim.x + move * (RivetSim.R + 8 + Mathf.Abs(sim.vx) * 0.12f);
+                        if (next > c0 && next < c1) move = sim.vx * move > 30 ? -move : 0;
+                    }
+                }
                 // a blast shield in the way: hop it
                 if (move != 0 && sim.grounded && !dodging)
-                    foreach (var c in sim.level.crates)
+                    foreach (var c in sim.shields)
                     {
                         float d = (move > 0 ? c.x - sim.x : sim.x - c.xMax);
                         bool beyond = float.IsNaN(goal) || (move > 0 ? goal > c.x : goal < c.xMax);
@@ -771,6 +788,126 @@ namespace Rivet.Tests
             Place(s3, 1000, 460); w3.rest = 99; w3.blast = RivetSim.BlastState.Sweep; w3.blastDir = 1; w3.blastX = shield.x - 200; w3.blastLegs = 1;
             for (int k = 0; k < 1 / Dt; k++) { s3.Step(Dt, new SimInput()); if (w3.blastBlocked) { blocked = true; Assert.LessOrEqual(w3.blastEnd.y, shield.yMax + 0.5f); Assert.That(w3.blastEnd.x, Is.InRange(shield.x - 0.5f, shield.xMax + 0.5f)); } }
             Assert.IsTrue(blocked, "the ray stops on the shield");
+        }
+
+        [Test]
+        public void Level5_TheRightDoor_IsShutFloorToCeiling_WhenTheFightStarts()
+        {
+            var sim = Levels.NewSim(4);
+            var gl = sim.leftGate; var gr = sim.rightGate;
+            Assert.IsNotNull(gl); Assert.IsNotNull(gr);
+            Assert.Less(gl.slot.x, gr.slot.x);
+            Assert.AreEqual(RivetSim.GATE_CEILING, gr.top, 0.01f, "the right door reaches the top of the well");
+            Assert.AreEqual(gl.slot.y, gl.top, 0.01f, "the left door stands at a shield's height");
+            Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
+            sim.watcher.rest = 99;
+            // rolling and jumping at it: it can't be got past
+            Place(sim, gr.slot.x - 200, 460);
+            for (int k = 0; k < 4 / Dt; k++)
+            {
+                if (k % 40 == 0) sim.PressJump();
+                sim.Step(Dt, new SimInput { move = 1, jumpHeld = true });
+                Assert.Less(sim.x, gr.slot.x, "the right side is shut off");
+            }
+            Assert.AreEqual(RivetSim.GateMode.Ceiling, gr.mode);
+        }
+
+        // Breaks tentacles straight away (as if slammed twice), the lowest-numbered first.
+        static void BreakTentacles(RivetSim sim, int n)
+        {
+            for (int i = 0; i < n; i++) { sim.watcher.tentacles[i].state = RivetSim.TentacleState.Broken; sim.watcher.hp--; }
+        }
+
+        [Test]
+        public void Level5_AfterTheFirstTentacle_TheRightDoorCyclesDownIntoTheFloorAndBackUp()
+        {
+            var sim = Levels.NewSim(4);
+            var gr = sim.rightGate;
+            Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
+            BreakTentacles(sim, 1); sim.watcher.rest = 999;
+            int downs = 0, ups = 0; bool wasDown = false, wasUp = true; string trace = "";
+            for (int k = 0; k < 14 / Dt; k++)
+            {
+                sim.watcher.rest = 999;
+                sim.Step(Dt, new SimInput());
+                bool down = !gr.Solid, up = gr.top <= RivetSim.GATE_CEILING + 0.01f;
+                if (down && !wasDown) downs++;
+                if (up && !wasUp) ups++;
+                wasDown = down; wasUp = up;
+                if (k % 30 == 0) trace += $" {gr.cycle}:{gr.top:0}:{gr.t:0.0}:{gr.mode}";
+            }
+            Assert.AreEqual(RivetSim.GateMode.Cycle, gr.mode);
+            Assert.GreaterOrEqual(downs, 3, "down into its slot, again and again" + trace);
+            Assert.GreaterOrEqual(ups, 2, "and back up to the ceiling");
+            // when it's down Rivet rolls straight across its slot
+            var s2 = Levels.NewSim(4); var g2 = s2.rightGate;
+            Place(s2, s2.level.watcher.doorX + 40, 460); s2.Step(Dt, new SimInput());
+            BreakTentacles(s2, 1);
+            for (int k = 0; k < 1 / Dt && g2.cycle != 2; k++) { s2.watcher.rest = 999; s2.Step(Dt, new SimInput()); }
+            Assert.AreEqual(2, g2.cycle, "held down");
+            Place(s2, g2.slot.x - 60, 460);
+            for (int k = 0; k < 0.8f / Dt; k++) { s2.watcher.rest = 999; s2.Step(Dt, new SimInput { move = 1 }); }
+            Assert.Greater(s2.x, g2.slot.xMax, "across while it was down");
+        }
+
+        [Test]
+        public void Level5_TheCyclingDoor_ComingUpUnderRivet_CostsAHexagon_AndShovesHimOut()
+        {
+            var sim = Levels.NewSim(4);
+            var gr = sim.rightGate;
+            Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
+            BreakTentacles(sim, 1);
+            bool warned = false;
+            for (int k = 0; k < 6 / Dt && !(gr.cycle == 2 && gr.t > RivetSim.GATE_DOWN - 0.05f); k++) { sim.watcher.rest = 999; sim.Step(Dt, new SimInput()); warned |= gr.Warning; }
+            Assert.IsTrue(warned, "it flashes before it comes up");
+            Place(sim, gr.slot.center.x + 8, 460); sim.hurtT = 0;
+            int hurts = sim.hurts;
+            for (int k = 0; k < 0.4f / Dt; k++) { sim.watcher.rest = 999; sim.Step(Dt, new SimInput()); }
+            Assert.AreEqual(hurts + 1, sim.hurts, "caught by it");
+            Assert.Greater(sim.x, gr.slot.xMax, "shoved out to the nearer side (right of its middle: right)");
+            Assert.IsTrue(gr.Solid);
+        }
+
+        [Test]
+        public void Level5_AfterTheThirdTentacle_TheLeftDoorSlamsUp_AndTheRightDoorSettlesLow()
+        {
+            var sim = Levels.NewSim(4);
+            var gl = sim.leftGate; var gr = sim.rightGate;
+            Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
+            BreakTentacles(sim, 3);
+            // still left of the left door: it waits for him
+            for (int k = 0; k < 1 / Dt; k++) { sim.watcher.rest = 999; sim.Step(Dt, new SimInput()); }
+            Assert.AreEqual(gl.slot.y, gl.top, 0.01f, "it never shuts him out on the left");
+            Assert.AreEqual(gr.slot.y, gr.top, 0.01f, "the right door settles at a shield's height");
+            Place(sim, gl.slot.xMax + 120, 460);
+            float t = 0;
+            for (int k = 0; k < 1 / Dt && gl.top > RivetSim.GATE_CEILING + 0.01f; k++) { sim.watcher.rest = 999; sim.Step(Dt, new SimInput()); t += Dt; }
+            Assert.AreEqual(RivetSim.GATE_CEILING, gl.top, 0.01f, "slammed up to the ceiling");
+            Assert.Less(t, 0.45f, "rapidly");
+            for (int k = 0; k < 6 / Dt; k++) { sim.watcher.rest = 999; sim.Step(Dt, new SimInput()); Assert.AreEqual(gr.slot.y, gr.top, 0.01f, "and the right door stays put"); }
+            // the right door is a shield again: jumped onto and over, toward the teleporter
+            Assert.AreEqual(RivetSim.GateMode.Low, gr.mode);
+            Assert.Contains(gr.Rect, sim.shields);
+            // a fall back to the corridor's checkpoint lowers the left door again so he can get back in
+            sim.Restart();
+            Assert.AreEqual(gl.slot.y, gl.top, 0.01f);
+            Assert.IsFalse(gl.raised);
+        }
+
+        [Test]
+        public void Level5_TheEyeBlast_IsAimedBeforeItsFirstFrame()
+        {
+            // the pink flicker by the left shield (Matt, v0.9.0): the sweep's first step drew the ray to wherever the
+            // last blast had ended
+            var sim = Levels.NewSim(4);
+            var w = sim.watcher;
+            Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
+            Place(sim, 1700, 460);
+            w.rest = 99; w.blast = RivetSim.BlastState.Charge; w.blastT = 0; w.blastDir = 1; w.blastX = w.def.x0; w.blastLegs = 1;
+            w.blastEnd = new Vector2(2500, 460);   // left over from a blast that ended on the far side
+            for (int k = 0; k < 2 / Dt && w.blast == RivetSim.BlastState.Charge; k++) sim.Step(Dt, new SimInput());
+            Assert.AreEqual(RivetSim.BlastState.Sweep, w.blast);
+            Assert.AreEqual(w.blastX, w.blastEnd.x, w.blastBlocked ? 80 : 0.5f, "the ray ends where it strikes, from its first frame");
         }
 
         [Test]

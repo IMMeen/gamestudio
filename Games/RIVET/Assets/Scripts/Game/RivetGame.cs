@@ -1504,6 +1504,8 @@ namespace Rivet.Game
                 case SimEvent.WatcherDestroyed: audioFx.Play("watcherOverload"); break;
                 case SimEvent.WatcherCrash: audioFx.Play("watcherCrash"); audioFx.Rumble(1f, 0.4f, 900); break;
                 case SimEvent.TeleporterOn: audioFx.Play("teleporterOn"); break;
+                case SimEvent.GateSink: audioFx.Play("introServo", 0.7f); break;   // placeholders until the audio pass
+                case SimEvent.GateRise: audioFx.Play("introServo", 0.8f); audioFx.Rumble(0.4f, 0.3f, 300); break;
             }
         }
 

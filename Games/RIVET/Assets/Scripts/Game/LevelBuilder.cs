@@ -26,10 +26,21 @@ namespace Rivet.Game
             {
                 n = 0;
                 foreach (var c in def.crates)
+                {
+                    // the Watcher's blast doors are built at their full height, floor to ceiling; WatcherVisuals slides
+                    // them up and down out of their floor slots (the floor in front hides what's below it)
+                    if (RivetSim.IsGateSlot(def, c))
+                    {
+                        Extrude(BlastDoorName(c), new[] { new Vector2(c.x, c.yMax), new Vector2(c.x, RivetSim.GATE_CEILING), new Vector2(c.xMax, RivetSim.GATE_CEILING), new Vector2(c.xMax, c.yMax) }, crate, root.transform, 0.8f);
+                        continue;
+                    }
                     Extrude($"Crate {n++}", new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) }, crate, root.transform, 0.8f);
+                }
             }
             return root;
         }
+
+        public static string BlastDoorName(Rect slot) => $"Blast Door {slot.x:0}";
 
         public static GameObject Extrude(string name, Vector2[] pxPoly, Material mat, Transform parent, float depthScale = 1f, Material paint = null)
         {

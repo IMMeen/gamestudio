@@ -204,7 +204,7 @@ namespace Rivet.Sim
             crates = new List<Rect> { new(1240, 340, 60, 120), new(2220, 340, 60, 120) },   // blast shields
             zappers = new List<ZapperDef>
             {
-                new(1520, 300, 460, 2.6f, 0.45f, 0) { late = true }, new(2000, 300, 460, 2.6f, 0.45f, 0.5f) { late = true },
+                new(1520, 300, 460, 2.6f, 0.45f, 0) { late = true }, new(1780, 300, 460, 2.6f, 0.45f, 0.5f) { late = true },   // 1780 (was 2000) since v0.9.2: the last phase is fought against the right door, where pinned tentacles lie from 2010
             },
             watcher = new WatcherDef { x0 = 940, x1 = 2560, y = 460, cx = 1760, doorX = 1100 },   // it wakes (and comes down) as Rivet reaches the first shield
             signs = new List<Sign>

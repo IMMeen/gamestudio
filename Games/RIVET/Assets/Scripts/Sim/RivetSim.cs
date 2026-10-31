@@ -10,7 +10,7 @@ namespace Rivet.Sim
         ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash,
         Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop, ScamperAlert,
         SentrySense, RollerCharge, RollerFire, SparkerLaunch, SparkerLock, SparkerDive, SparkerBurst, SentryDestroyed, HatchBreak,
-        WatcherWakes, LashRear, LashStrike, EyeBlastCharge, EyeBlastFire, TentacleHit, TentacleSnap, WatcherDestroyed, WatcherCrash, TeleporterOn }
+        WatcherWakes, LashRear, LashStrike, EyeBlastCharge, EyeBlastFire, TentacleHit, TentacleSnap, WatcherDestroyed, WatcherCrash, TeleporterOn, GateSink, GateRise }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -135,7 +135,7 @@ namespace Rivet.Sim
             foreach (var r in level.ramps) polys.Add(r.Points);
             foreach (var v in level.vehicles) polys.Add(v.Points);
             foreach (var c in level.crates)
-                polys.Add(new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) });
+                if (!IsGateSlot(level, c)) polys.Add(new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) });
             foreach (var pts in polys)
                 for (int k = 0; k < pts.Length; k++)
                 {
@@ -554,6 +554,7 @@ namespace Rivet.Sim
                     if (CircleSeg(s.ax, s.ay, s.bx, s.by, out float cnx, out float cny, out float pen)) ApplyContact(cnx, cny, pen, null);
                 }
                 CollideHatches();
+                CollideGates();
                 foreach (var cw in catwalks)
                 {
                     if (cw.state != CatwalkState.Ok && cw.state != CatwalkState.Shaking) continue;

@@ -18,7 +18,8 @@ namespace Rivet.Tests
                 var a = Levels.Get(i);
                 var b = LevelDoc.FromJson(LevelDoc.FromLevel(a).ToJson()).ToLevel();
                 var sa = new RivetSim(a, 0); var sb = new RivetSim(b, 0);
-                Assert.AreEqual(sa.segs.Count, sb.segs.Count, $"Level {i + 1} collision geometry");
+                // the Watcher's blast doors move, so they aren't static segments (the document has no Watcher: they come back as crates)
+                Assert.AreEqual(sa.segs.Count + (sa.leftGate != null ? 8 : 0), sb.segs.Count, $"Level {i + 1} collision geometry");
                 Assert.AreEqual(a.cells.Count, b.cells.Count); Assert.AreEqual(a.chains.Count, b.chains.Count);
                 Assert.AreEqual(a.lifts.Count, b.lifts.Count); Assert.AreEqual(a.catwalks.Count, b.catwalks.Count);
                 Assert.AreEqual(a.exit, b.exit); Assert.AreEqual(a.requires, b.requires);
