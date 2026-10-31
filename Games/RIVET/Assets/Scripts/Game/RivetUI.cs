@@ -29,8 +29,8 @@ namespace Rivet.Game
         public event Action StartGame, Next, Title, Rooftop, MuteClicked, ChallengeMode, EditMode, CustomLevels, Sandbox, ResumeCheckpoint, RestartLevel;
         UnityEngine.UI.Button customButton, editButton;
         TextMeshProUGUI soundLabel; GameObject soundButton;
-        // No text on screen during play (Matt, v0.8.7): no level name, orb count, banners, notes or hints; the shafts'
-        // height meter and the health hexagons stay. Menus keep their text.
+        // No text on screen during play (Matt, v0.8.7): no level name, banners, notes or hints; the shafts' height meter,
+        // the health hexagons and (since v0.9.1) the orb count under them stay. Menus keep their text.
         public static readonly bool NoText = true;
 
         internal static TMP_FontAsset DisplayFont, BodyFont;
@@ -257,7 +257,7 @@ namespace Rivet.Game
 
         List<UnityEngine.UI.Button> titleLevels; UnityEngine.UI.Button titleControls, rooftopButton, challengeButton, sandboxButton;
 
-        public void ShowWallet(bool show) => walletGroup.gameObject.SetActive(show && !NoText);
+        public void ShowWallet(bool show) => walletGroup.gameObject.SetActive(show);   // challenges hold no orbs
 
         public void SetRooftopAvailable(bool available)
         {
@@ -379,7 +379,7 @@ namespace Rivet.Game
 
             walletGroup = new GameObject("Wallet", typeof(RectTransform)).GetComponent<RectTransform>();
             walletGroup.SetParent(h, false);
-            Corner(walletGroup, new Vector2(0, 1), new Vector2(16, -69), new Vector2(160, 24));
+            Corner(walletGroup, new Vector2(0, 1), WalletUnderHealth, new Vector2(160, 24));
             // the wallet sits on a small steel plate (art review item 14)
             var plate = Img("Plate", walletGroup, new Color(0.11f, 0.115f, 0.125f, 0.82f));
             plate.sprite = PlateSprite(); plate.type = UnityEngine.UI.Image.Type.Simple;
@@ -427,8 +427,13 @@ namespace Rivet.Game
 
             // Rivet's health hexagons, top left above everything else, and the bosses' red ones (HealthHud)
             Health = HealthHud.Create(h);
-            if (NoText) foreach (var g in new Component[] { levelName, walletGroup, walletNote, bannerBig, bannerSmall, jumpOffline }) g.gameObject.SetActive(false);
+            if (NoText) foreach (var g in new Component[] { levelName, walletNote, bannerBig, bannerSmall, jumpOffline }) g.gameObject.SetActive(false);
         }
+
+        // The orb wallet sits under the health hexagons, its orb icon in line with them (Matt, v0.9.1).
+        public static readonly Vector2 WalletUnderHealth = new(16, -48);
+        public RectTransform Wallet => walletGroup;
+        public string WalletText => wallet.text;
 
         // ---------------- public API ----------------
         public void ShowTitle()
