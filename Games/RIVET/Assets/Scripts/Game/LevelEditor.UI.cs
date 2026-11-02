@@ -32,9 +32,7 @@ namespace Rivet.Game
             var canvasGo = new GameObject("Editor UI", typeof(RectTransform));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 15;
-            var scaler = canvasGo.AddComponent<UnityEngine.UI.CanvasScaler>();
-            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720); scaler.matchWidthOrHeight = 0.5f;
+            RivetUI.ConfigureScaler(canvasGo.AddComponent<UnityEngine.UI.CanvasScaler>(), new Vector2(1280, 720));   // Expand: fits any aspect (v0.9.4)
             canvasGo.AddComponent<UnityEngine.UI.GraphicRaycaster>();
             var root = (RectTransform)canvasGo.transform;
 

@@ -12,7 +12,7 @@ namespace Rivet.Game
     public class RivetAudio : MonoBehaviour
     {
         const int Rate = 44100;
-        const string MuteKey = "rivet-muted";
+        internal const string MuteKey = "rivet-muted";
 
         public enum Wave { Square, Triangle, Sawtooth, Sine }
 
@@ -58,7 +58,7 @@ namespace Rivet.Game
         }
 
         public void ToggleMute() { SetMuted(!Muted); PlayerPrefs.SetInt(MuteKey, Muted ? 1 : 0); PlayerPrefs.Save(); }
-        void SetMuted(bool m) { Muted = m; AudioListener.volume = m ? 0 : 1; }
+        void SetMuted(bool m) { Muted = GameSettings.Muted = m; GameSettings.ApplyVolume(); }   // under the Options master volume
 
         void Update()
         {

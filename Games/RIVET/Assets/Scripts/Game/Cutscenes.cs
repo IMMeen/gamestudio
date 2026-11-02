@@ -731,9 +731,7 @@ namespace Rivet.Game
             chrome = new GameObject("Cutscene UI", typeof(RectTransform));
             chrome.transform.SetParent(transform, false);
             var canvas = chrome.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 20;
-            var scaler = chrome.AddComponent<UnityEngine.UI.CanvasScaler>();
-            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(960, 540); scaler.matchWidthOrHeight = 0.5f;
+            RivetUI.ConfigureScaler(chrome.AddComponent<UnityEngine.UI.CanvasScaler>(), new Vector2(960, 540));   // Expand: fits any aspect (v0.9.4)
             chrome.AddComponent<UnityEngine.UI.GraphicRaycaster>();
             var root = (RectTransform)chrome.transform;
 

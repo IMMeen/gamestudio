@@ -3,6 +3,8 @@
     "rootNamespace": "Rivet.Tests",
     "references": [
         "Rivet",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

@@ -17,9 +17,9 @@ namespace Rivet.Game
         // reference resolution matches the prototype's 960 x 540 logical canvas
         const float RefW = 960, RefH = 540;
 
-        static readonly Color Amber = new(1f, 0.74f, 0.38f);
-        static readonly Color Cream = new(0.92f, 0.87f, 0.76f);
-        static readonly Color Dim = new(0.62f, 0.58f, 0.52f);
+        internal static readonly Color Amber = new(1f, 0.74f, 0.38f);
+        internal static readonly Color Cream = new(0.92f, 0.87f, 0.76f);
+        internal static readonly Color Dim = new(0.62f, 0.58f, 0.52f);
         static readonly Color PanelBg = new(0.05f, 0.05f, 0.055f, 0.88f);
         static readonly Color ButtonBg = new(0.13f, 0.13f, 0.14f, 0.95f);
         static readonly Color ButtonHot = new(0.5f, 0.33f, 0.1f, 1f);
@@ -59,7 +59,7 @@ namespace Rivet.Game
         InputSystemUIInputModule module;
         bool padAwake, reenableModule;
 
-        public bool MenuOpen => titlePanel.activeSelf || clearedPanel.activeSelf || endPanel.activeSelf || (gameOverPanel.activeSelf && gameOverT >= GameOverDelay);
+        public bool MenuOpen => titlePanel.activeSelf || options.Active || clearedPanel.activeSelf || endPanel.activeSelf || (gameOverPanel.activeSelf && gameOverT >= GameOverDelay);
         public HealthHud Health { get; private set; }
 
         public static RivetUI Create(Transform parent, int levelCount, Func<int, string> levelName)
@@ -79,10 +79,7 @@ namespace Rivet.Game
             var canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 10;
-            var scaler = gameObject.AddComponent<UnityEngine.UI.CanvasScaler>();
-            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(RefW, RefH);
-            scaler.matchWidthOrHeight = 0.5f;
+            ConfigureScaler(gameObject.AddComponent<UnityEngine.UI.CanvasScaler>(), new Vector2(RefW, RefH));
             gameObject.AddComponent<UnityEngine.UI.GraphicRaycaster>();
             root = (RectTransform)transform;
 
@@ -91,6 +88,8 @@ namespace Rivet.Game
             BuildCleared();
             BuildEnd();
             BuildGameOver();
+            options = OptionsMenu.Create(root);
+            options.Closed += () => { titlePanel.SetActive(true); Select(optionsButton); };
 
             // Sound button, top right (M toggles too)
             var sound = MakeButton(root, "Sound: on (M)", 11, 22, () => MuteClicked?.Invoke());
@@ -103,6 +102,16 @@ namespace Rivet.Game
             fadeImage = Img("Fade", root, Color.black);
             Stretch(fadeImage.rectTransform);
             fadeImage.raycastTarget = false;
+        }
+
+        // Every canvas scales with the screen in Expand mode (v0.9.4): the whole reference canvas always fits and the
+        // extra space goes to the longer side. With match 0.5 a 21:9 screen (3840 x 1600) left the 960 x 540 canvas only
+        // 465 tall, so the 520-tall title panel was cut off top and bottom (and a 5:4 screen cut the width the same way).
+        internal static void ConfigureScaler(UnityEngine.UI.CanvasScaler scaler, Vector2 reference)
+        {
+            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = reference;
+            scaler.screenMatchMode = UnityEngine.UI.CanvasScaler.ScreenMatchMode.Expand;
         }
 
         void EnsureEventSystem()
@@ -126,6 +135,7 @@ namespace Rivet.Game
 
             var panel = SteelPanel("Panel", tp);
             Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(560, 520));
+            TitleBox = panel;
             var v = Vertical(panel, 6, new RectOffset(28, 28, 18, 18));
 
             Label(v, "RIVET", 72, Amber, FontStyles.Bold, 76).characterSpacing = 18;
@@ -171,6 +181,7 @@ namespace Rivet.Game
             eh.spacing = 6; eh.childControlWidth = true; eh.childControlHeight = true; eh.childForceExpandWidth = true;
             customButton = MakeButton(extras, "Custom levels", 14, 26, () => CustomLevels?.Invoke());
             editButton = MakeButton(extras, "Edit", 14, 26, () => EditMode?.Invoke());
+            optionsButton = MakeButton(extras, "Options", 14, 26, ShowOptions);
             quitButton = MakeButton(extras, "Quit", 14, 26, QuitGame);
             customButton.gameObject.SetActive(false); editButton.gameObject.SetActive(false);
             WireTitleNavigation(levelButtons, toggle);
@@ -220,9 +231,9 @@ namespace Rivet.Game
             var belowModes = roof ? (UnityEngine.UI.Selectable)rooftopButton : levels[0];
             challengeButton.navigation = Nav(startButton, belowModes);
             rooftopButton.navigation = Nav(challengeButton, levels[0]);
-            // the bottom row: Custom levels and Edit (once unlocked), then Quit; down from any of them wraps to Start
+            // the bottom row: Custom levels and Edit (once unlocked), then Options and Quit; down from any of them wraps to Start
             var row = new List<UnityEngine.UI.Selectable>();
-            foreach (var b in new[] { customButton, editButton, quitButton }) if (b && b.gameObject.activeSelf) row.Add(b);
+            foreach (var b in new[] { customButton, editButton, optionsButton, quitButton }) if (b && b.gameObject.activeSelf) row.Add(b);
             controls.navigation = Nav(At(rows - 1, 0), row[0]);
             for (int i = 0; i < row.Count; i++)
                 row[i].navigation = new UnityEngine.UI.Navigation
@@ -230,6 +241,19 @@ namespace Rivet.Game
                     mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = controls, selectOnDown = startButton,
                     selectOnLeft = i > 0 ? row[i - 1] : null, selectOnRight = i < row.Count - 1 ? row[i + 1] : null,
                 };
+        }
+
+        OptionsMenu options;
+        UnityEngine.UI.Button optionsButton;
+        public OptionsMenu Options => options;
+        public UnityEngine.UI.Button OptionsButton => optionsButton;
+        public UnityEngine.UI.Button QuitButton => quitButton;
+        public RectTransform TitleBox { get; private set; }
+
+        public void ShowOptions()
+        {
+            titlePanel.SetActive(false);
+            options.Open();
         }
 
         static void QuitGame()
@@ -438,6 +462,7 @@ namespace Rivet.Game
         // ---------------- public API ----------------
         public void ShowTitle()
         {
+            options.gameObject.SetActive(false);
             titlePanel.SetActive(true); clearedPanel.SetActive(false); endPanel.SetActive(false); gameOverPanel.SetActive(false);
             hud.SetActive(false);
             Select(startButton);
@@ -445,6 +470,7 @@ namespace Rivet.Game
 
         public void HideAll()
         {
+            options.gameObject.SetActive(false);
             titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false); gameOverPanel.SetActive(false);
             hud.SetActive(false);
             EventSystem.current?.SetSelectedGameObject(null);
@@ -452,6 +478,7 @@ namespace Rivet.Game
 
         public void ShowGame()
         {
+            options.gameObject.SetActive(false);
             titlePanel.SetActive(false); clearedPanel.SetActive(false); endPanel.SetActive(false); gameOverPanel.SetActive(false);
             hud.SetActive(true);
             Health.ResetFeedback();
@@ -697,7 +724,8 @@ namespace Rivet.Game
 
         void SelectFirstVisible()
         {
-            if (titlePanel.activeSelf) Select(startButton);
+            if (options.Active) options.SelectFirst();
+            else if (titlePanel.activeSelf) Select(startButton);
             else if (clearedPanel.activeSelf) Select(nextButton);
             else if (endPanel.activeSelf) Select(endButton);
             else if (gameOverPanel.activeSelf && gameOverT >= GameOverDelay) Select(resumeButton);
@@ -725,7 +753,7 @@ namespace Rivet.Game
             rt.anchorMin = rt.anchorMax = rt.pivot = at; rt.anchoredPosition = offset; rt.sizeDelta = size;
         }
 
-        static RectTransform Vertical(RectTransform parent, float spacing, RectOffset padding)
+        internal static RectTransform Vertical(RectTransform parent, float spacing, RectOffset padding)
         {
             var go = new GameObject("Content", typeof(RectTransform));
             var rt = (RectTransform)go.transform; rt.SetParent(parent, false); Stretch(rt);
@@ -767,16 +795,21 @@ namespace Rivet.Game
             var bg = Img("Button", parent, Color.white);
             bg.raycastTarget = true;
             var b = bg.gameObject.AddComponent<UnityEngine.UI.Button>();
-            var colors = b.colors;
-            colors.normalColor = ButtonBg; colors.highlightedColor = ButtonHot; colors.selectedColor = ButtonHot;
-            colors.pressedColor = new Color(0.75f, 0.5f, 0.18f); colors.disabledColor = new Color(0.1f, 0.1f, 0.1f, 0.6f);
-            colors.fadeDuration = 0.06f;
-            b.colors = colors;
+            b.colors = ButtonColors();
             if (onClick != null) b.onClick.AddListener(() => onClick());
             Layout(bg.gameObject, height);
             var label = Label(bg.transform, text, size, Cream, FontStyles.Normal, height);
             Stretch(label.rectTransform);
             return b;
+        }
+
+        internal static UnityEngine.UI.ColorBlock ButtonColors()
+        {
+            var colors = UnityEngine.UI.ColorBlock.defaultColorBlock;
+            colors.normalColor = ButtonBg; colors.highlightedColor = ButtonHot; colors.selectedColor = ButtonHot;
+            colors.pressedColor = new Color(0.75f, 0.5f, 0.18f); colors.disabledColor = new Color(0.1f, 0.1f, 0.1f, 0.6f);
+            colors.fadeDuration = 0.06f;
+            return colors;
         }
 
         static Sprite hexSprite;
