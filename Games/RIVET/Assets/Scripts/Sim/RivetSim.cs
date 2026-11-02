@@ -156,9 +156,30 @@ namespace Rivet.Sim
         public void SpawnAt(Checkpoint c)
         {
             x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false; spawnGrace = SCAMPER_GRACE;
+            // a checkpoint left below a floor that was raised or moved (Matt's saved Level 6 edit put the start floor 28 px
+            // above its checkpoint, v0.9.7): he'd start inside it and drop through, every respawn. Lift him onto it instead.
+            for (int k = 0; k < 150 && InSolid(x, y + R - 1); k++) y -= 2;
             coyote = 0; jumpBuf = 0; onElev = null; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
             chain = null; magnetT = 0; magHeld = false; releaseReq = false; regrab = 0; magReq = 0;
             ResetPowers();
+        }
+
+        // Whether a point lies inside the level's solid ground (its polygons, ramps and crates).
+        public bool InSolid(float px, float py)
+        {
+            foreach (var pts in level.polys) if (InPoly(pts, px, py)) return true;
+            foreach (var r in level.ramps) if (InPoly(r.Points, px, py)) return true;
+            foreach (var c in level.crates) if (!IsGateSlot(level, c) && c.Contains(new Vector2(px, py))) return true;
+            return false;
+        }
+
+        static bool InPoly(Vector2[] pts, float px, float py)
+        {
+            bool inside = false;
+            for (int i = 0, j = pts.Length - 1; i < pts.Length; j = i++)
+                if ((pts[i].y > py) != (pts[j].y > py) && px < (pts[j].x - pts[i].x) * (py - pts[i].y) / (pts[j].y - pts[i].y) + pts[i].x)
+                    inside = !inside;
+            return inside;
         }
 
         // Called on the frame a jump button goes down (the prototype sets this from the keydown event).

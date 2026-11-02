@@ -171,16 +171,20 @@ namespace Rivet.Game
         // A cutscene's last beat played in the level: the letterbox stays up while he rolls right, then control passes over.
         void BeginScriptedRoll()
         {
-            introRollT = IntroRollLength + RollAnticipation;
+            introRollT = TeleRollLength + RollAnticipation;
             ui.HideAll();
-            cutscenes.HoldBarsThenSlideOut(IntroRollLength + RollAnticipation);
+            cutscenes.HoldBarsThenSlideOut(TeleRollLength + RollAnticipation);
         }
 
         // before he rolls, 0.2 s of anticipation: his core leans right and his body rocks back 5 degrees (intro review)
-        const float IntroLandX = 250, IntroRollLength = 2.9f, RollAnticipation = 0.2f;   // the teleporter's hand-off still rolls out
+        // The teleporter's hand-off into Level 6 rolls him right for TeleRollLength, then he coasts to a stop by the
+        // RAMP, THEN JUMP sign (about x 670). It was 2.9 s (tuned for the old Level 1 roll-out), which carried him up the
+        // Loading Floor's first ramp and into the trench before the player had control (v0.9.7 fix; ArrivalTests).
+        const float IntroLandX = 250;
+        public const float TeleRollLength = 1.4f, RollAnticipation = 0.2f;
         const float DropInHeight = 140, DropInSpeed = 340, DropInRoll = 0.9f;   // Level 17 after the rooftop (px, px/s, s)
         float introRollT;
-        float Anticipation => introRollT > IntroRollLength ? Mathf.Sin((1 - (introRollT - IntroRollLength) / RollAnticipation) * Mathf.PI) : 0;
+        float Anticipation => introRollT > TeleRollLength ? Mathf.Sin((1 - (introRollT - TeleRollLength) / RollAnticipation) * Mathf.PI) : 0;
 
         void PlayCutscene(Cutscenes.Scene which, System.Action then)
         {
@@ -1244,7 +1248,7 @@ namespace Rivet.Game
             if (introRollT > 0)
             {
                 // the intro's roll-out: scripted until it hands over
-                move = introRollT > IntroRollLength ? 0 : 1;
+                move = introRollT > TeleRollLength ? 0 : 1;
                 introRollT -= Time.deltaTime; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = jumpDown = false; jumpKey = upKey = magKey = false;
                 if (introRollT <= 0) { ui.ShowGame(); ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f); }
             }
