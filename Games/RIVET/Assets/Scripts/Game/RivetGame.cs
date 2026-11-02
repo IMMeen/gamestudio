@@ -203,20 +203,14 @@ namespace Rivet.Game
             QueueLevelTutorials();
         }
 
-        // Power tutorial pop-ups (PowerTutorial): only in the story. How to roll as play first begins in Level 1, and the
-        // Static Burst as Act Three begins (he has it from Level 17 on; no bay grants it). Each power from a bay is
-        // queued when the bay finishes charging him (SkillUnlocked).
+        // Power tutorial pop-ups (PowerTutorial): only in the story. How to roll as play first begins in Level 1, and
+        // at every level start each power he owns whose card hasn't shown (the Static Burst as Act Three begins: no bay
+        // grants it; a bay's card he reached the exit before seeing). Each power from a bay is queued when the bay
+        // finishes charging him (SkillUnlocked).
         PowerTutorial tutorial;
         bool TutorialsOn => mode == Mode.Story && !IsChallenge;
-        const float TutorialAtStart = 0.7f, TutorialAfterUnlock = 1.1f;   // after the fade-in / the power-online flash
 
-        void QueueLevelTutorials()
-        {
-            tutorial.ClearQueue();
-            if (!TutorialsOn) return;
-            if (levelIndex == 0) tutorial.Queue("move", TutorialAtStart);
-            if (sim.canBurst && levelIndex >= Levels.CityStart) tutorial.Queue("burst", TutorialAtStart);
-        }
+        void QueueLevelTutorials() => tutorial.QueueLevel(TutorialsOn, levelIndex, sim);
 
         // The Watcher's descent (Matt; cutscene production review): when Rivet reaches the first blast shield the game cuts
         // to an in-engine scene of it coming down out of the dark, then cuts back to play. The sim waits; Jump or Esc skips.
@@ -1217,6 +1211,13 @@ namespace Rivet.Game
             if (state == State.Editor) { UpdateVisuals(); return; } // the editor owns the camera and input
             // Shift + I + O on the title reveals the hidden Edit button (spec section 13)
             if (state == State.Title && kb != null && kb.shiftKey.isPressed && kb.iKey.isPressed && kb.oKey.isPressed) ui.SetEditUnlocked(true);
+            // Shift + R + T on the title: every power tutorial card shows again (for testing; New Game keeps the seen list)
+            if (state == State.Title && kb != null && kb.shiftKey.isPressed && kb.rKey.isPressed && kb.tKey.wasPressedThisFrame)
+            {
+                tutorial.ResetSeen();
+                audioFx.Play("check");
+                Debug.Log("Power tutorial cards reset: each shows again.");
+            }
             if (signsRoot) signsRoot.SetActive(state != State.Title && !RivetUI.NoText);
             if (state != State.Playing)
             {
@@ -1229,7 +1230,7 @@ namespace Rivet.Game
             }
 
             // a power tutorial card holds the game still until it's closed; it waits for scripted rolls to finish
-            if (introRollT <= 0 && tutorial.Tick(Time.deltaTime, PowerTutorial.DismissPressed()))
+            if (introRollT <= 0 && tutorial.Tick(Time.deltaTime, PowerTutorial.DismissPressed(), sim.exiting > 0 || sim.infuse > 0))
             {
                 acc = 0;
                 audioFx.SetHum(false, 0, false);
@@ -1362,7 +1363,7 @@ namespace Rivet.Game
                             _ => (sim.skillName.ToUpper() + " ONLINE", ""),
                         };
                         ui.Banner(title, how, 4.5f);
-                        if (TutorialsOn) tutorial.Queue(sim.skillName, TutorialAfterUnlock);
+                        if (TutorialsOn) tutorial.Queue(sim.skillName, PowerTutorial.AfterUnlock);
                         break;
                     case SimEvent.InfuseStart: ui.Banner("CHARGING", "", 2.3f); break;
                     case SimEvent.BayDrain:

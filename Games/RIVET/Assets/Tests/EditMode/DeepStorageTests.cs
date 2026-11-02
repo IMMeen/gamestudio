@@ -460,16 +460,20 @@ namespace Rivet.Tests
 
         // ---------------- the levels, bot-checked ----------------
         [Test]
-        public void Level1_NineOrbsWithoutAJump_AndRollingRightAffordsTheJumpBay()
+        public void Level1_EightOrbsWithoutAJump_AndRollingRightCollectsThemAll()
         {
+            // 13 orbs (v0.9.6: the one over the first ramp, which only a jump could reach, is gone): eight on the run to
+            // the bay, then the one over the exit ledge and the four stacked at the start, which need the jump
             var def = Levels.Get(0);
+            Assert.AreEqual(13, def.cells.Count);
             int low = 0; foreach (var c in def.cells) if (c.y > 355 && c.x > 0) low++;
-            Assert.GreaterOrEqual(low, 8, "spec: at least 8 reachable without a jump");
+            Assert.AreEqual(8, low, "spec: at least 8 reachable without a jump");
             var sim = Levels.NewSim(0);
             for (int k = 0; k < 40 / Dt && sim.infuse <= 0 && sim.deaths == 0; k++) sim.Step(Dt, new SimInput { move = 1 });
             Assert.AreEqual(0, sim.deaths);
             Assert.Greater(sim.infuse, 0f);
-            Assert.GreaterOrEqual(sim.wallet + sim.bayDrained, 8);
+            Assert.AreEqual(8, sim.wallet + sim.bayDrained, "every orb before the bay, without a jump");
+            foreach (var o in sim.orbs) if (!o.got) Assert.IsTrue(o.pos.x < 0 || o.pos.y < 355, $"missed {o.pos} rolling right");
         }
 
         [Test]

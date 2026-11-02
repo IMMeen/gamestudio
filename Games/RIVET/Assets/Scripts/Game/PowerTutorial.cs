@@ -13,10 +13,22 @@ namespace Rivet.Game
     // is paused while one is open (RivetGame doesn't step the sim); A, Space, Enter or Esc closes it once it has been up
     // for InputLock, so a held or mashed jump can't close it unseen. Each one shows once, ever (PlayerPrefs). These
     // are the one place text shows during play besides the orb count (RivetUI.NoText).
+    // A power's card is never lost (v0.9.6, Matt: the Jump card didn't show when he hopped straight onto the exit
+    // above the bay): it doesn't open during the exit teleport, and every level start queues the card of each power
+    // Rivet owns that hasn't been shown, so one he reached the exit (or quit) before seeing opens in the next level.
     public class PowerTutorial : MonoBehaviour
     {
         public const string PrefsKey = "rivet-tutorials-v1";
         public const float InputLock = 0.6f;
+        public const float AtStart = 0.7f, AfterUnlock = 1.1f;   // after the fade-in / the power-online flash
+
+        // the power cards in the order the story grants them, and whether a sim's Rivet has each power
+        public static readonly string[] PowerCards = { "jump", "double", "slam", "magnet", "glide", "burst" };
+        public static bool Owns(Sim.RivetSim s, string id) => id switch
+        {
+            "jump" => s.canJump, "double" => s.canDouble, "slam" => s.canSlam, "magnet" => s.canMagnet,
+            "glide" => s.canGlide, "burst" => s.canBurst, _ => false,
+        };
 
         public enum Glyph { Pad, Trigger, Stick, DPad, Key, Then, Or }
         public readonly struct Step
@@ -103,8 +115,12 @@ namespace Rivet.Game
 
         public bool Seen(string id) => log.Seen(id);
 
-        // Forget every card (they all show again).
-        public static void ResetSeen() { PlayerPrefs.DeleteKey(PrefsKey); PlayerPrefs.Save(); }
+        // Forget every card (they all show again): Shift + R + T on the title, for testing.
+        public void ResetSeen()
+        {
+            log = new Log();
+            if (persist) { PlayerPrefs.DeleteKey(PrefsKey); PlayerPrefs.Save(); }
+        }
 
         // Asks for a card to open after wait seconds of play; ignored if it was seen, is queued, or doesn't exist.
         public void Queue(string id, float wait)
@@ -114,10 +130,22 @@ namespace Rivet.Game
         }
 
         public void ClearQueue() => queue.Clear();
+        public bool Queued(string id) => queue.Exists(q => q.id == id);
+
+        // As a level's play begins: the queue starts over with Roll in Level 1 and the card of every power Rivet owns
+        // that hasn't been shown yet (nothing outside the story: on false).
+        public void QueueLevel(bool on, int levelIndex, Sim.RivetSim sim)
+        {
+            queue.Clear();
+            if (!on) return;
+            if (levelIndex == 0) Queue("move", AtStart);
+            foreach (var id in PowerCards) if (Owns(sim, id)) Queue(id, AtStart);
+        }
 
         // Each frame of play (paused or not). Counts queued cards down and opens the next one due; returns true while a
         // card is on screen, which is when RivetGame holds the sim still. dismiss: a close button went down this frame.
-        public bool Tick(float dt, bool dismiss)
+        // hold: nothing may open now (the exit teleport or a bay charging him); a card that falls due waits for it.
+        public bool Tick(float dt, bool dismiss, bool hold = false)
         {
             if (Open)
             {
@@ -130,6 +158,7 @@ namespace Rivet.Game
                 return Open;
             }
             for (int i = 0; i < queue.Count; i++) queue[i] = (queue[i].id, queue[i].wait - dt);
+            if (hold) return false;
             int due = queue.FindIndex(q => q.wait <= 0);
             if (due < 0) return false;
             var id = queue[due].id; queue.RemoveAt(due);

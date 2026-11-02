@@ -117,5 +117,92 @@ namespace Rivet.Tests
             tut.Close();
             Assert.IsFalse(card.gameObject.activeSelf);
         }
+
+        // ---------------- a power's card is never lost (v0.9.6) ----------------
+        // Matt bought Jump in Level 1 and no card showed. The exit is right above the bay; the quickest way onto it found
+        // (a search of roll-left / turn / jump timings, 920 routes) takes 1.31 s after JUMP ONLINE, so the card (due at
+        // 1.1 s) opens on the way. This drives the sim and the card together the way RivetGame does, along that route.
+        [Test]
+        public void Level1_TheQuickestExitAfterUnlock_StillShowsTheJumpCard()
+        {
+            const float dt = RivetSim.STEP;
+            var sim = new RivetSim(Levels.Get(0), 6);
+            sim.x = 5700; sim.y = 460 - RivetSim.R - 1;
+            bool turned = false, jumped = false, unlocked = false;
+            for (int k = 0; k < 30 / dt && sim.exiting <= 0; k++)
+            {
+                if (tut.Tick(dt, tut.CanDismiss, sim.exiting > 0 || sim.infuse > 0)) continue;   // the card holds the sim
+                var inp = new SimInput { move = 1 };
+                if (unlocked)
+                {   // out of the bay, back left under the ledge, turn and jump up onto it
+                    if (!turned && sim.x < 5670) turned = true;
+                    if (turned && !jumped && sim.grounded && sim.vx > -80) { sim.PressJump(); jumped = true; }
+                    inp = new SimInput { move = !turned ? -1 : sim.x < 5700 ? 1 : 0, jumpHeld = true };
+                }
+                else if (sim.infuse > 0) inp.move = 0;
+                sim.events.Clear();
+                sim.Step(dt, inp);
+                if (sim.events.Contains(SimEvent.SkillUnlocked)) { unlocked = true; tut.Queue("jump", PowerTutorial.AfterUnlock); }
+            }
+            Assert.IsTrue(unlocked, "the bay charged him");
+            Assert.Greater(sim.exiting, 0f, "he teleports out");
+            Assert.IsTrue(tut.Seen("jump"), "the card showed before the exit");
+        }
+
+        [Test]
+        public void PowerCard_WaitsOutTheExitTeleport_AndOpensAtTheNextLevelStart()
+        {
+            tut.Queue("jump", PowerTutorial.AfterUnlock);
+            Assert.IsFalse(tut.Tick(0.5f, false));
+            for (int k = 0; k < 40; k++) Assert.IsFalse(tut.Tick(0.05f, false, hold: true), "never during the exit teleport");
+            Assert.IsFalse(tut.Seen("jump"), "not marked seen until it opens");
+            tut.QueueLevel(true, 1, Levels.NewSim(1));   // Level 2 begins
+            Assert.IsTrue(tut.Queued("jump"));
+            Assert.IsFalse(tut.Tick(PowerTutorial.AtStart - 0.1f, false), "after the fade-in");
+            Assert.IsTrue(tut.Tick(0.2f, false));
+            Assert.AreEqual("jump", tut.Showing);
+            Assert.IsTrue(tut.Seen("jump"));
+        }
+
+        [Test]
+        public void HeldCard_OpensAsSoonAsTheHoldEnds()
+        {
+            tut.Queue("slam", PowerTutorial.AfterUnlock);
+            Assert.IsFalse(tut.Tick(2f, false, hold: true));
+            Assert.IsTrue(tut.Tick(0.016f, false), "already due");
+            Assert.AreEqual("slam", tut.Showing);
+        }
+
+        [Test]
+        public void LevelStart_QueuesEveryOwnedPowerNotYetShown_AndNothingOutsideTheStory()
+        {
+            tut.QueueLevel(true, 0, Levels.NewSim(0));
+            Assert.IsTrue(tut.Queued("move"));
+            Assert.IsFalse(tut.Queued("jump"), "Level 1 starts without the jump");
+
+            tut.Show("double"); tut.Close();
+            tut.QueueLevel(true, 4, Levels.NewSim(4));   // Level 5: jump, double and slam from the bays before it
+            Assert.IsFalse(tut.Queued("move"), "roll only in Level 1");
+            Assert.IsTrue(tut.Queued("jump") && tut.Queued("slam"), "cards he never saw come back");
+            Assert.IsFalse(tut.Queued("double"), "seen: not again");
+
+            var city = Levels.NewSim(Levels.CityStart);
+            Assert.IsTrue(city.canBurst);
+            tut.QueueLevel(true, Levels.CityStart, city);
+            Assert.IsTrue(tut.Queued("burst"), "Act Three brings the Static Burst's card");
+
+            tut.QueueLevel(false, 4, Levels.NewSim(4));
+            Assert.IsFalse(tut.Tick(5f, false), "challenges, custom levels and the sandbox show none, and drop any waiting");
+        }
+
+        [Test]
+        public void ResetSeen_BringsEveryCardBack()
+        {
+            tut.Show("jump"); tut.Close();
+            tut.ResetSeen();
+            Assert.IsFalse(tut.Seen("jump"));
+            tut.Queue("jump", 0);
+            Assert.IsTrue(tut.Tick(0.1f, false));
+        }
     }
 }

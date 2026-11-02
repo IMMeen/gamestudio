@@ -18,7 +18,8 @@ namespace Rivet.Sim
 
         // Level 1: Rivet wakes on the chamber floor beside the dead stasis cradle with no jump. Tremor-tilted floor plates
         // are ramps that launch him over the cable trenches (the old Loading Floor's measured layout); the Jump bay sits
-        // under the exit ledge. Nine orbs are reachable without a jump (the bay costs 6). No enemies.
+        // under the exit ledge. Eight orbs are reachable without a jump (the bay costs 6); the one over the exit ledge and the
+        // four stacked at the start ask for the jump (backtracking). No enemies.
         static LevelDef StasisVault() => new LevelDef
         {
             name = "The Stasis Vault",
@@ -46,7 +47,7 @@ namespace Rivet.Sim
             },
             cells = new List<Vector2>
             {
-                new(520,420), new(865,385), new(1815,370), new(2700,420), new(3270,360), new(4150,420), new(4712,360),
+                new(520,420), new(1815,370), new(2700,420), new(3270,360), new(4150,420), new(4712,360),
                 new(5250,420), new(5500,420), new(5670,320), new(-40,380), new(-40,320), new(-40,350), new(-40,290),
             },
             checkpoints = new List<Vector2> { new(60, 460), new(2300, 460), new(3770, 460), new(4940, 460) },
