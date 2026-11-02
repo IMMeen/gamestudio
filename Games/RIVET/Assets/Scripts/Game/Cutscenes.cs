@@ -119,17 +119,25 @@ namespace Rivet.Game
             done?.Invoke();
         }
 
+        // Letterbox (v0.9.5, Matt): the bars frame the picture at about 2.33:1, 64 of 540 on a 16:9 screen as before,
+        // and get thinner on wider screens, down to none at 2.33:1 and wider (3840 x 1600 is 2.4:1). Canvas units.
+        public const float LetterboxAspect = 960f / (540 - 2 * 64);
+        public static float LetterboxBar(float canvasW, float canvasH) => Mathf.Max(0, (canvasH - canvasW / LetterboxAspect) / 2);
+
         // ---------------- per frame ----------------
         void Update()
         {
+            var area = ((RectTransform)chrome.transform).rect;
+            float bar = LetterboxBar(area.width, area.height);
             if (barsOutT > 0)
             {
                 barsOutT -= Time.deltaTime;
                 float k = Mathf.Clamp01(barsOutT / 0.8f);
-                topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, 64 * k * k);
-                if (barsOutT <= 0) { chrome.SetActive(false); topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, 64); skipButton.SetActive(!RivetUI.NoText); }
+                topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, bar * k * k);
+                if (barsOutT <= 0) { chrome.SetActive(false); topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, bar); skipButton.SetActive(!RivetUI.NoText); }
                 return;
             }
+            topBar.sizeDelta = bottomBar.sizeDelta = new Vector2(0, bar);
             if (!Playing) return;
             float dt = Time.deltaTime;
             shotTime += dt;
@@ -736,7 +744,7 @@ namespace Rivet.Game
             var root = (RectTransform)chrome.transform;
 
             chromeFade = RivetUI.Img("Fade", root, Color.black); RivetUI.Stretch(chromeFade.rectTransform);
-            // letterbox: 64 px top and bottom (of 540), about 2.35:1
+            // letterbox: 64 px top and bottom (of 540) on 16:9, about 2.33:1; thinner on wider screens (LetterboxBar)
             var top = topBar = RivetUI.Img("Top Bar", root, Color.black).rectTransform;
             top.anchorMin = new Vector2(0, 1); top.anchorMax = new Vector2(1, 1); top.pivot = new Vector2(0.5f, 1); top.sizeDelta = new Vector2(0, 64); top.anchoredPosition = Vector2.zero;
             var bottom = bottomBar = RivetUI.Img("Bottom Bar", root, Color.black).rectTransform;

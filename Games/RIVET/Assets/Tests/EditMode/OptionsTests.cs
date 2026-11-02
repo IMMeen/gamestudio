@@ -127,8 +127,59 @@ namespace Rivet.Tests
             ui.ShowOptions();
             ((OptionsMenu.ChoiceRow)ui.Options.RowList[1]).Set(1);
             ui.Options.Apply();
-            Assert.IsFalse(GameSettings.Current.Fullscreen);
-            Assert.IsFalse(GameSettings.Load().Fullscreen, "Apply saves");
+            Assert.IsTrue(ui.Options.Confirming, "a display change asks first");
+            Assert.IsFalse(GameSettings.Current.Fullscreen, "tried straight away");
+            Assert.IsTrue(GameSettings.Load().Fullscreen, "but not saved yet");
+            ui.Options.Keep();
+            Assert.IsFalse(ui.Options.Confirming);
+            Assert.IsFalse(GameSettings.Load().Fullscreen, "Keep saves");
+        }
+
+        [Test]
+        public void Confirm_RevertAndTimeout_PutTheOldDisplayBack()
+        {
+            GameSettings.Commit(new GameSettings { Width = 1920, Height = 1080, Fullscreen = true, MasterVolume = 0.6f });
+            ui.ShowOptions();
+            ((OptionsMenu.ChoiceRow)ui.Options.RowList[1]).Set(1);
+            ui.Options.Apply();
+            ui.Options.Revert();
+            Assert.IsFalse(ui.Options.Confirming);
+            Assert.IsTrue(GameSettings.Current.Fullscreen, "Revert: the old mode is live again");
+            Assert.IsTrue(GameSettings.Load().Fullscreen);
+            Assert.IsTrue(ui.Options.Pending.Fullscreen, "the menu shows it too");
+            Assert.AreEqual(0.6f, GameSettings.Load().MasterVolume, 1e-5f, "the volume isn't touched");
+
+            ((OptionsMenu.ChoiceRow)ui.Options.RowList[1]).Set(1);
+            ui.Options.Apply();
+            ui.Options.TickConfirm(OptionsMenu.ConfirmSeconds - 0.5f);
+            Assert.IsTrue(ui.Options.Confirming, "still waiting just before the countdown ends");
+            ui.Options.TickConfirm(1);
+            Assert.IsFalse(ui.Options.Confirming, "no answer in time");
+            Assert.IsTrue(GameSettings.Current.Fullscreen, "reverted");
+            Assert.IsTrue(GameSettings.Load().Fullscreen);
+        }
+
+        [Test]
+        public void Confirm_NotAsked_WhenOnlyTheVolumeChanged()
+        {
+            GameSettings.Commit(new GameSettings { Width = 1920, Height = 1080, Fullscreen = true, MasterVolume = 1 });
+            ui.ShowOptions();
+            ((OptionsMenu.SliderRow)ui.Options.RowList[2]).Set(0.5f);
+            ui.Options.Apply();
+            Assert.IsFalse(ui.Options.Confirming);
+            Assert.AreEqual(0.5f, GameSettings.Load().MasterVolume, 1e-5f);
+        }
+
+        [Test]
+        public void Letterbox_KeepsSixteenByNine_ThinsOnWideScreens()
+        {
+            // canvas sizes under Expand with the 960 x 540 reference
+            Assert.AreEqual(64f, Cutscenes.LetterboxBar(960, 540), 0.01f, "16:9 as before");
+            float ultra = Cutscenes.LetterboxBar(960 * (3840f / 1600f) / (960f / 540f), 540);   // 3840 x 1600 -> 1296 x 540
+            Assert.AreEqual(0f, ultra, 0.01f, "2.4:1 is already wider than the letterbox");
+            float uw = Cutscenes.LetterboxBar(540 * (2560f / 1080f), 540);                     // 2560 x 1080
+            Assert.Less(uw, 64f); Assert.GreaterOrEqual(uw, 0f);
+            Assert.Greater(Cutscenes.LetterboxBar(960, 768), 64f, "5:4 gets thicker bars, same picture shape");
         }
 
         // Every runtime canvas uses Expand, and the biggest menu panels fit the reference canvas, so they fit any screen.

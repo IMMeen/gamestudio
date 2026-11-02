@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Rivet.Game
 {
     // Player options (v0.9.4): display resolution, fullscreen or windowed, master volume. One copy is live
-    // (GameSettings.Current); the Options menu edits a copy and commits it with Apply. Saved in PlayerPrefs under
+    // (GameSettings.Current); the Options menu edits a copy, previews it with Apply and commits it on Keep (v0.9.5). Saved in PlayerPrefs under
     // "rivet.options.*" and applied before the first scene loads. A new option = a field here, a key in Load/Save,
     // and a row in OptionsMenu.Rows.
     public class GameSettings
@@ -50,11 +50,19 @@ namespace Rivet.Game
         // Makes s the live settings, saves them and applies them.
         public static void Commit(GameSettings s)
         {
-            Current = s.Copy();
+            Preview(s);
             Current.Save();
+        }
+
+        // Makes s the live settings and applies them without saving (the Options menu's "Keep these settings?" wait).
+        public static void Preview(GameSettings s)
+        {
+            Current = s.Copy();
             Current.ApplyDisplay();
             ApplyVolume();
         }
+
+        public bool SameDisplay(GameSettings o) => Width == o.Width && Height == o.Height && Fullscreen == o.Fullscreen;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void ApplySavedAtStartup()

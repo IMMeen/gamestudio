@@ -10,7 +10,8 @@ namespace Rivet.Game
     // The Options menu (v0.9.4), opened from the title. Built from a list of rows (Rows()): a ChoiceRow steps through
     // a list of values (left / right, or click either half), a SliderRow is a bar. To add an option, add a field to
     // GameSettings and a row here. Display changes wait for Apply; the volume is heard and kept as it moves.
-    // Back, Esc or (B) leaves without applying.
+    // Back, Esc or (B) leaves without applying. A display change asks "Keep these display settings?" (v0.9.5, Matt):
+    // Keep saves it; Revert, Esc / (B) or ten seconds without an answer put the old one back.
     public class OptionsMenu : MonoBehaviour
     {
         public abstract class Row { public string Label; }
@@ -24,6 +25,14 @@ namespace Rivet.Game
         public UnityEngine.UI.Button ApplyButton { get; private set; }
         public UnityEngine.UI.Button BackButton { get; private set; }
         public RectTransform Box { get; private set; }
+        public const float ConfirmSeconds = 10;
+        public bool Confirming => confirm && confirm.activeSelf;
+        public UnityEngine.UI.Button KeepButton { get; private set; }
+        public UnityEngine.UI.Button RevertButton { get; private set; }
+        GameObject confirm;
+        TextMeshProUGUI countdown;
+        GameSettings before;
+        float confirmT;
 
         List<(int w, int h)> resolutions = new();
         readonly List<string> resolutionLabels = new();
@@ -74,6 +83,7 @@ namespace Rivet.Game
 
             var buttons = new GameObject("Buttons", typeof(RectTransform)).GetComponent<RectTransform>();
             buttons.SetParent(v, false); RivetUI.Layout(buttons.gameObject, 30);
+            buttons.GetComponent<UnityEngine.UI.LayoutElement>().flexibleHeight = 0; // keep the row button-high
             var hl = buttons.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
             hl.spacing = 8; hl.childControlWidth = true; hl.childControlHeight = true; hl.childForceExpandWidth = true;
             ApplyButton = RivetUI.MakeButton(buttons, "Apply", 15, 30, Apply);
@@ -90,6 +100,31 @@ namespace Rivet.Game
                 { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = last, selectOnDown = controls[0], selectOnRight = BackButton };
             BackButton.navigation = new UnityEngine.UI.Navigation
                 { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = last, selectOnDown = controls[0], selectOnLeft = ApplyButton };
+            BuildConfirm(rt);
+        }
+
+        // the "Keep these display settings?" box over the Options menu, in the game-over box's style
+        void BuildConfirm(RectTransform rt)
+        {
+            confirm = new GameObject("Confirm", typeof(RectTransform));
+            var cr = (RectTransform)confirm.transform; cr.SetParent(rt, false); RivetUI.Stretch(cr);
+            var dim = RivetUI.Img("Dim", cr, new Color(0, 0, 0, 0.6f)); RivetUI.Stretch(dim.rectTransform);
+            dim.raycastTarget = true;   // the Options menu behind can't be clicked
+            var box = RivetUI.SteelPanel("Panel", cr);
+            RivetUI.Anchor(box, new Vector2(0.5f, 0.5f), new Vector2(480, 170));
+            var v = RivetUI.Vertical(box, 8, new RectOffset(24, 24, 20, 16));
+            RivetUI.Label(v, "KEEP THESE DISPLAY SETTINGS?", 20, RivetUI.Amber, FontStyles.Bold, 30).characterSpacing = 2;
+            countdown = RivetUI.Label(v, "", 14, RivetUI.Dim, FontStyles.Normal, 30);
+            var buttons = new GameObject("Buttons", typeof(RectTransform)).GetComponent<RectTransform>();
+            buttons.SetParent(v, false); RivetUI.Layout(buttons.gameObject, 32);
+            buttons.GetComponent<UnityEngine.UI.LayoutElement>().flexibleHeight = 0;
+            var hl = buttons.gameObject.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+            hl.spacing = 8; hl.childControlWidth = true; hl.childControlHeight = true; hl.childForceExpandWidth = true;
+            KeepButton = RivetUI.MakeButton(buttons, "Keep", 16, 32, Keep);
+            RevertButton = RivetUI.MakeButton(buttons, "Revert", 16, 32, Revert);
+            KeepButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnRight = RevertButton };
+            RevertButton.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnLeft = KeepButton };
+            confirm.SetActive(false);
         }
 
         void BuildRow(Transform parent, Row row)
@@ -176,22 +211,69 @@ namespace Rivet.Game
             resolutionLabels.Clear();
             foreach (var (w, h) in resolutions) resolutionLabels.Add($"{w} × {h}");
             gameObject.SetActive(true);
+            confirm.SetActive(false);
             RefreshAll();
             SelectFirst();
         }
 
-        public void SelectFirst()
+        public void SelectFirst() => Select(Confirming ? KeepButton : controls[0]);
+
+        static void Select(UnityEngine.UI.Selectable s)
         {
             EventSystem.current?.SetSelectedGameObject(null);
-            EventSystem.current?.SetSelectedGameObject(controls[0].gameObject);
+            EventSystem.current?.SetSelectedGameObject(s.gameObject);
         }
 
+        // A display change is tried at once but only saved on Keep; anything else is saved straight away.
         public void Apply()
         {
+            before = GameSettings.Current.Copy();
+            // never chosen: the size the game is running at, so Revert has a size to go back to
+            if (before.Width <= 0 || before.Height <= 0) (before.Width, before.Height) = (Screen.width, Screen.height);
+            if (Pending.SameDisplay(before))
+            {
+                GameSettings.Commit(Pending);
+                Pending = GameSettings.Current.Copy();
+                RefreshAll();
+                return;
+            }
+            GameSettings.Preview(Pending);
+            confirmT = ConfirmSeconds;
+            confirm.SetActive(true);
+            UpdateCountdown();
+            Select(KeepButton);
+        }
+
+        public void Keep()
+        {
+            if (!Confirming) return;
+            confirm.SetActive(false);
             GameSettings.Commit(Pending);
             Pending = GameSettings.Current.Copy();
             RefreshAll();
+            Select(ApplyButton);
         }
+
+        public void Revert()
+        {
+            if (!Confirming) return;
+            confirm.SetActive(false);
+            before.MasterVolume = GameSettings.Current.MasterVolume;
+            GameSettings.Commit(before);   // the previous display, and the save as it was
+            Pending = GameSettings.Current.Copy();
+            RefreshAll();
+            Select(ApplyButton);
+        }
+
+        // ticks the countdown; reverts when it runs out (also called by tests)
+        public void TickConfirm(float dt)
+        {
+            if (!Confirming) return;
+            confirmT -= dt;
+            if (confirmT <= 0) Revert(); else UpdateCountdown();
+        }
+
+        void UpdateCountdown() => countdown.text = $"Going back to the old settings in {Mathf.CeilToInt(confirmT)} s";
 
         // Unapplied display changes are dropped; the volume was already live, so it is kept.
         public void Back()
@@ -209,6 +291,11 @@ namespace Rivet.Game
                 if (d is Keyboard k) back |= k.escapeKey.wasPressedThisFrame;
             var pad = Gamepad.current;
             if (pad != null) back |= pad.buttonEast.wasPressedThisFrame || pad.startButton.wasPressedThisFrame;
+            if (Confirming)
+            {
+                if (back) Revert(); else TickConfirm(Time.unscaledDeltaTime);   // real seconds, whatever the game's time scale
+                return;
+            }
             if (back) Back();
         }
     }
