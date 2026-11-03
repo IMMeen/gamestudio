@@ -55,9 +55,9 @@ namespace Rivet.Game
             // the fixtures are the light and the frame falls to true black between them (low ambient, volumetric
             // cones, floor pools, big emergency halos)
             v.lightPlan = true;
-            v.beacons = levelIndex == 2;   // Level 3's red sweeping beacons: a prototype until Matt approves (lighting plan v1)
-            v.hatchShaft = levelIndex == 3; // Level 4's shaft of light from the top hatch: a prototype too
-            v.magentaKey = levelIndex == 4; // the Well: the Watcher's magenta the only key in the fight (prototype)
+            v.beacons = levelIndex == 2;   // Level 3's red sweeping beacons (Matt approved 2026-11-03)
+            v.hatchShaft = levelIndex == 3; // Level 4's shaft of light from the top hatch (approved too)
+            v.magentaKey = levelIndex == 4; // the Well: the Watcher's magenta the only key in the fight (approved, with its cold fill)
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
@@ -634,7 +634,7 @@ namespace Rivet.Game
             return m;
         }
 
-        // Level 4 (prototype): the climb reads toward the light. A tall shaft from the exit room above, through the
+        // Level 4: the climb reads toward the light. A tall shaft from the exit room above, through the
         // hatch only a Slam breaks, down the whole shaft: a lit-air volume and a hard spot from above the hatch.
         void HatchShaft(LevelDef def)
         {
@@ -654,7 +654,7 @@ namespace Rivet.Game
             shaftSpot.shadows = LightShadows.Soft; shaftSpot.shadowStrength = 0.8f;   // the gantries' shadows down the shaft (one of the level's shadow lights)
         }
 
-        // Level 3 (prototype): a rotating red beacon at each emergency lamp, its spot sweeping the wall and the floor
+        // Level 3: a rotating red beacon at each emergency lamp, its spot sweeping the wall and the floor
         // and its halo flaring each time it faces the wall
         void AddBeacon(Vector2 p, Material halo, int k)
         {

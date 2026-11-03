@@ -40,9 +40,10 @@ namespace Rivet.Game
         float burstAge = 99, restrikeT, facing = 1;
 
         class ZapperView { public ZapperDef def; public LineRenderer arc; public Light light, floorLight; public Material wallGlow; public bool was; }
-        // Deep Storage lighting plan, Level 2 prototype (set by RivetGame; not yet approved by Matt): each live field
-        // flashes white-blue light onto the floor and the wall behind it, so its rhythm reads from the light alone
-        public static bool FieldFlashes;
+        // Deep Storage lighting plan (set by RivetGame; Matt approved 2026-11-03): each live field flashes white-blue light
+        // onto the floor and the wall behind it, so its rhythm reads from the light alone; SoftFlashes (the Well) keeps
+        // them dimmer and briefer
+        public static bool FieldFlashes, SoftFlashes;
         readonly List<ZapperView> zappers = new();
         readonly List<Light> turretFlash = new();
         readonly List<Transform> boltPool = new();
@@ -368,7 +369,8 @@ namespace Rivet.Game
                 if (z.floorLight)
                 {
                     // the flash: a jittering glare with the odd hard burst, gone the moment the field drops
-                    float flash = live ? 0.6f + 0.4f * Mathf.PerlinNoise(Time.time * 25, z.def.x) + (Random.value < 0.08f ? 1.4f : 0) : 0;
+                    float flash = live ? 0.6f + 0.4f * Mathf.PerlinNoise(Time.time * 25, z.def.x) + (Random.value < (SoftFlashes ? 0.03f : 0.08f) ? 1.4f : 0) : 0;
+                    if (SoftFlashes) flash *= 0.5f;
                     z.light.intensity = 3.6f * flash;
                     z.floorLight.intensity = 4.2f * flash;
                     z.wallGlow.SetColor("_BaseColor", new Color(0.55f, 0.8f, 1f, 0.16f * flash));

@@ -1165,7 +1165,10 @@ namespace Rivet.Game
 
         PowerVisuals BuildPowerVisuals()
         {
-            PowerVisuals.FieldFlashes = mode == Mode.Story && levelIndex == 1;   // lighting plan prototype: Level 2 only until Matt approves
+            // lighting plan (Matt approved 2026-11-03): fields flash onto the floor and wall in Levels 2, 3 and the Well, where
+            // the late fields flash softer and briefer so they don't fight the Watcher's magenta
+            PowerVisuals.FieldFlashes = mode == Mode.Story && levelIndex is 1 or 2 or 4;
+            PowerVisuals.SoftFlashes = mode == Mode.Story && levelIndex == 4;
             return PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx);
         }
 
