@@ -79,6 +79,71 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Pylon_Emitter
     second: {fileID: 2100000, guid: df5e53fba97b8be4a9b9b0d7c3519e3b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Bolt
+    second: {fileID: 2100000, guid: 451858c0db7c72f46aee8f96224e1475, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_BrokenEdge
+    second: {fileID: 2100000, guid: 0f2526457f5d0214b93909dacd5ef7cf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Column
+    second: {fileID: 2100000, guid: cf42bf684aa6abb40bbae4249b39aaae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Conduit
+    second: {fileID: 2100000, guid: 27df44d29e2a3fd4c9584557234e037f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Dust
+    second: {fileID: 2100000, guid: 5e245134ea3f3e84b960d86c1e46b558, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_EmergencyLens
+    second: {fileID: 2100000, guid: 13627d4bf1c9cb04a9adba80bcc54250, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Fin
+    second: {fileID: 2100000, guid: d0934ada61b156d4db24ff2e918b1ab6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_HazardBlack
+    second: {fileID: 2100000, guid: ce14100957a234b4c87d302e4357311d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_HazardYellow
+    second: {fileID: 2100000, guid: 2bbd52e7fd9c63c4c84bc8296dad7787, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_LED
+    second: {fileID: 2100000, guid: fca3ff63f7f42c444a5e9b6c13e054f9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Panel
+    second: {fileID: 2100000, guid: 6712a647bbc668644bfcf11bb462dc7b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_PanelPlate
+    second: {fileID: 2100000, guid: 4025214a74d36c1409900a2e5a1f4da0, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vault_Socket
+    second: {fileID: 2100000, guid: 386c2697706fafa45a55827bbd07c131, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

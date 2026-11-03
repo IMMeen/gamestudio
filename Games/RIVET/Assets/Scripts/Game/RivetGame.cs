@@ -507,7 +507,7 @@ namespace Rivet.Game
                     || sim.canGlide || sim.canBurst || def.cubby?.grants == "glide"
                 ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
             SetupCameraAndLights();
-            vaultFx = vault ? DeepStorageVisuals.Build(def, levelRoot.transform, () => sim, fx, mode == Mode.Story ? levelIndex : -1) : null;
+            vaultFx = vault ? DeepStorageVisuals.Build(def, levelRoot.transform, () => sim, fx, mode == Mode.Story ? levelIndex : -1, kit) : null;
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
             // Corrupted Robots (sandbox section 9); after SurfaceMatte, since they keep per-robot sensor materials
             loaderFx = def.loaders.Count > 0 ? LoaderVisuals.Build(levelRoot.transform, () => sim, fx) : null;

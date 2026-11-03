@@ -34,7 +34,7 @@ namespace Rivet.Game
 
         static Material plain, dusty, graphite, ceramic, rib, cable, hazardYellow, hazardBlack, darkFixture;
 
-        public static DeepStorageVisuals Build(LevelDef def, Transform parent, Func<RivetSim> sim, LevelEffects fx, int levelIndex)
+        public static DeepStorageVisuals Build(LevelDef def, Transform parent, Func<RivetSim> sim, LevelEffects fx, int levelIndex, PropKit kit = null)
         {
             var go = new GameObject("Deep Storage");
             go.transform.SetParent(parent, false);
@@ -45,13 +45,17 @@ namespace Rivet.Game
             bool well = def.watcher != null;
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
-            v.BackWall(def, levelIndex);
+            // the Blender vault kit (hex panels, columns): Level 1 only while it waits on Matt's approval of the look
+            v.kit = levelIndex == 0 && kit != null && kit.Has("VaultPanel_A") ? kit : null;
+            if (v.kit != null) { v.KitWall(def, levelIndex); v.Columns(def); }
+            else v.BackWall(def, levelIndex);
             v.SparkerDoors();
             if (!def.vertical && !well) v.CeilingBand(def);   // the Watcher hangs from the dark above its well
             v.HazardEdges(def);
             if (!well) v.Monitors(def, swivelFirst: levelIndex == 0);
             v.StripLights(def);
             v.EmergencyLamps(def);
+            if (v.kit != null) v.Scorch(def);
             v.Trenches(def);
             if (levelIndex == 0) { v.Cradle(def); v.HangingCable(); }
             v.Hatches();
@@ -105,6 +109,144 @@ namespace Rivet.Game
                 }
             a.Build("Vault Panels", transform, plain);
             b.Build("Vault Panels (dusty)", transform, dusty);
+        }
+
+        // ---------------- the back wall from the vault kit (Tools/Blender/build_props.py) ----------------
+        // The same cells as BackWall, built from the machined panels: mostly A and B, about 1 in 12 cracked, 1 in 30
+        // open on the machinery behind, and the cells the tremors shook loose left as bare sockets, their panels lying
+        // at the wall's foot. Every piece is merged into one mesh per material (the kit is the same few meshes).
+        PropKit kit;
+        readonly Dictionary<Material, List<CombineInstance>> merged = new();
+        static Material vaultPanelDusty;
+
+        void Place(string part, Vector3 pos, Quaternion rot, Vector3 scale, Func<Material, Material> swap = null)
+        {
+            var src = kit.Get(part); if (!src) return;
+            var at = Matrix4x4.TRS(pos, rot, scale);
+            foreach (var mf in src.GetComponentsInChildren<MeshFilter>())
+            {
+                var r = mf.GetComponent<MeshRenderer>(); var mesh = mf.sharedMesh; if (!r || !mesh) continue;
+                var t = mf.transform;
+                var m = at * (t == src.transform ? Matrix4x4.identity : Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale));
+                var mats = r.sharedMaterials;
+                for (int k = 0; k < mesh.subMeshCount && k < mats.Length; k++)
+                {
+                    var mat = swap != null ? swap(mats[k]) : mats[k];
+                    if (!merged.TryGetValue(mat, out var list)) merged[mat] = list = new List<CombineInstance>();
+                    list.Add(new CombineInstance { mesh = mesh, subMeshIndex = k, transform = m });
+                }
+            }
+        }
+
+        void BuildMerged(string name)
+        {
+            foreach (var (mat, list) in merged)
+            {
+                var mesh = new UnityEngine.Mesh { name = name + " " + mat.name, indexFormat = IndexFormat.UInt32 };
+                mesh.CombineMeshes(list.ToArray(), true, true);
+                var go = new GameObject(name + " (" + mat.name + ")");
+                go.transform.SetParent(transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            }
+            merged.Clear();
+        }
+
+        void KitWall(LevelDef def, int seed)
+        {
+            float x0 = -400, x1 = def.xMax + 400, top = WallTop(def), bottom = 1000;
+            var baseWall = new Boxes();
+            baseWall.Box(new Vector3((x0 + x1) / 200f, -(top + bottom) / 200f, WallZ + 0.05f), new Vector3((x1 - x0) / 100f, (bottom - top) / 100f, 0.1f));
+            baseWall.Build("Vault Wall", transform, graphite);
+            if (!vaultPanelDusty)   // play mode keeps statics between runs; check before reuse
+                foreach (var m in kit.Get("VaultPanel_A").GetComponentInChildren<MeshRenderer>().sharedMaterials)
+                    if (m && m.name == "Vault_Panel") { vaultPanelDusty = new Material(m) { name = "Vault_Panel (dusty)" }; vaultPanelDusty.color = Color.Lerp(m.color, new Color(0.33f, 0.32f, 0.3f), 0.3f); }
+            Material Dusty(Material m) => m && m.name == "Vault_Panel" && vaultPanelDusty ? vaultPanelDusty : m;
+
+            var rng = new System.Random(1000 + seed);
+            float floorY = -460 / 100f;
+            int cols = Mathf.CeilToInt((x1 - x0) / 100f / HexW), rows = Mathf.CeilToInt((bottom - top) / 100f / (HexR * 1.5f));
+            for (int row = 0; row < rows; row++)
+                for (int col = 0; col < cols; col++)
+                {
+                    var c = CellCentre(def, row, col);
+                    double roll = rng.NextDouble(), look = rng.NextDouble();
+                    float inset = 0.945f + (float)rng.NextDouble() * 0.02f, depth = 0.88f + (float)rng.NextDouble() * 0.22f, spin = (float)rng.NextDouble() * 2 - 1;
+                    if (doors.Exists(d => d.row == row && d.col == col)) continue;   // the Sparker doors are built on their own
+                    var rot = Quaternion.Euler(0, 0, spin);
+                    var scale = new Vector3(HexR * inset, HexR * inset, depth);
+                    Func<Material, Material> swap = look < 0.3 ? Dusty : null;
+                    if (roll < 0.035)
+                    {
+                        // shaken out by the tremors: a bare socket, the panel lying at the foot of the wall below it
+                        Place("VaultSocket", c, rot, new Vector3(HexR * inset, HexR * inset, 1));
+                        float fx0 = c.x * 100 + (float)(rng.NextDouble() * 60 - 30);
+                        bool overPit = def.pits.Exists(p => fx0 > p.x - 120 && fx0 < p.y + 120);
+                        if (!def.vertical && !overPit && c.y > floorY && c.y < floorY + 6)
+                            Place("VaultPanel_Fallen", new Vector3(fx0 / 100f, floorY - 0.15f, WallZ - 0.2f), Quaternion.Euler(-20, 0, (float)(rng.NextDouble() * 8 - 4)), new Vector3(HexR * 0.72f, HexR * 0.72f, 1));   // small, wedged and undusted: wall debris, never a step
+                        continue;
+                    }
+                    string part = roll < 0.035 + 1 / 30.0 ? "VaultPanel_Open"
+                        : roll < 0.035 + 1 / 30.0 + 1 / 12.0 ? (look < 0.5 ? "VaultPanel_Cracked" : "VaultPanel_Cracked2")
+                        : look < 0.6 ? "VaultPanel_A" : "VaultPanel_B";
+                    Place(part, c, rot, scale, swap);
+                }
+            BuildMerged("Vault Panels");
+        }
+
+        // load-bearing columns every 6-8 m in front of the panels, one at each emergency lamp (which hangs in its caged
+        // housing), clear of the monitors, the pits and Level 1's cradle and cable
+        const float ColumnBackZ = WallZ - 0.15f;
+        readonly HashSet<int> lampOnColumn = new();
+
+        void Columns(LevelDef def)
+        {
+            if (def.vertical) return;
+            float floorY = -460 / 100f, end = def.cubby != null ? def.cubby.x0 - 260 : def.xMax;
+            var keepOut = new List<Vector2> { new(60, 450), new(end, def.xMax + 400) };   // the cradle and hanging cable; the bay and exit
+            foreach (var m in def.monitors) keepOut.Add(new Vector2(m.x - ScreenW * 50 - 50, m.x + ScreenW * 50 + 50));
+            foreach (var p in def.pits) keepOut.Add(new Vector2(p.x - 60, p.y + 60));
+            bool Free(float x) => !keepOut.Exists(k => x > k.x && x < k.y);
+            var xs = new List<(float x, bool lamp)>();
+            for (int i = 0; i < def.emergency.Count; i++)
+                if (Free(def.emergency[i].x)) { xs.Add((def.emergency[i].x, true)); lampOnColumn.Add(i); }
+            // fill each gap so no two columns are more than ~7.5 m apart, nudging fillers out of the keep-out spans
+            var anchors = new List<float> { 450, end };
+            foreach (var (x, _) in xs) anchors.Add(x);
+            anchors.Sort();
+            for (int i = 0; i + 1 < anchors.Count; i++)
+            {
+                float a = anchors[i], b = anchors[i + 1];
+                int n = Mathf.FloorToInt((b - a) / 750f);
+                for (int k = 1; k <= n; k++)
+                {
+                    float x = Mathf.Lerp(a, b, k / (n + 1f));
+                    for (int step = 0; step < 12 && !Free(x); step++) x += (step % 2 == 0 ? 1 : -1) * (step + 1) * 40;
+                    if (Free(x) && x - a > 300 && b - x > 300) xs.Add((x, false));
+                }
+            }
+            foreach (var (x, lamp) in xs)
+                Place(lamp ? "VaultColumnLamp" : "VaultColumn", new Vector3(x / 100f, floorY, ColumnBackZ), Quaternion.identity, Vector3.one);
+            BuildMerged("Vault Columns");
+        }
+
+        // soot above the emergency lamps: a soft dark smudge on the panels behind each lamp, and up the column over it
+        void Scorch(LevelDef def)
+        {
+            for (int i = 0; i < def.emergency.Count; i++)
+            {
+                var p = def.emergency[i];
+                Smudge(RivetSpace.ToWorld(p.x, p.y - 60, WallZ - 0.135f), new Vector2(1.5f, 2.2f), 0.75f);
+                if (lampOnColumn.Contains(i)) Smudge(RivetSpace.ToWorld(p.x, p.y - 45, ColumnBackZ - 0.375f), new Vector2(0.42f, 0.9f), 0.6f);
+            }
+        }
+
+        void Smudge(Vector3 at, Vector2 size, float alpha)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(go.GetComponent<Collider>());
+            go.name = "Scorch"; go.transform.SetParent(transform, false); go.transform.localPosition = at; go.transform.localScale = new Vector3(size.x, size.y, 1);
+            var m = LevelEffects.AlphaBlend(); m.SetTexture("_BaseMap", SoftDot()); m.SetColor("_BaseColor", new Color(0.01f, 0.008f, 0.006f, alpha));
+            go.GetComponent<Renderer>().sharedMaterial = m;
         }
 
         // ---------------- the Sparkers' hexagon doors ----------------
@@ -210,8 +352,19 @@ namespace Rivet.Game
             var housings = new Boxes();
             var glow = Lit("Emergency Lamp", Color.black, 0, 0.1f, Emergency * 1.6f);   // deep red, not clipped to cream
             var lens = new Boxes();
-            foreach (var p in def.emergency)
+            for (int i = 0; i < def.emergency.Count; i++)
             {
+                var p = def.emergency[i];
+                if (lampOnColumn.Contains(i))
+                {
+                    // the lamp is in the column's caged housing (lens 2.6 m up, about half a metre out from the column's back)
+                    var cl = new GameObject("Emergency Glow").AddComponent<Light>();
+                    cl.transform.SetParent(transform, false);
+                    cl.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 20, -1.0f);
+                    cl.type = LightType.Point; cl.color = Emergency; cl.range = 5.5f; cl.intensity = 6f;
+                    Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), 0.9f, new Color(1f, 0.22f, 0.06f, 0.35f));
+                    continue;
+                }
                 housings.Box(RivetSpace.ToWorld(p.x, p.y, WallZ - 0.08f), new Vector3(0.16f, 0.22f, 0.12f));
                 lens.Box(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.15f), new Vector3(0.1f, 0.14f, 0.04f));
                 var l = new GameObject("Emergency Glow").AddComponent<Light>();
