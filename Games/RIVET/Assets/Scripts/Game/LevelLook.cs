@@ -26,7 +26,7 @@ namespace Rivet.Game
             // Act One, Deep Storage: darker and colder than the warehouse; the strip lights and emergency lamps are the
             // light (DeepStorageVisuals), with no skylights and no warm lamps
             // (brighter since v0.8.1, Matt: the dark is kept for The Watcher's Well)
-            0 => new LevelLook { temperature = -14, saturation = -14, exposure = 0.6f, lampScale = 0, stasisGlow = true, lift = -0.015f },  // Stasis Vault: the dead cradle's last blue (lighting plan prototype: true blacks)
+            0 => new LevelLook { temperature = -14, saturation = -14, exposure = 0.6f, lampScale = 0, stasisGlow = true, lift = -0.005f },  // Stasis Vault: the dead cradle's last blue (lighting plan prototype: true blacks)
             1 => new LevelLook { temperature = -18, saturation = -16, exposure = 0.6f, lampScale = 0 },           // Security Corridor
             2 => new LevelLook { temperature = -10, saturation = -12, exposure = 0.6f, lampScale = 0 },           // Sentry Halls
             3 => new LevelLook { temperature = -16, saturation = -14, exposure = 0.65f, lampScale = 0 },          // Drone Shaft

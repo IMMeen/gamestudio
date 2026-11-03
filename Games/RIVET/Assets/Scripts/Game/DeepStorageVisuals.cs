@@ -47,7 +47,7 @@ namespace Rivet.Game
             // the lighting plan (art pass Phase 1 item 3), Level 1 first: the fixtures are the light and the frame is
             // allowed to fall to true black between them (low ambient, volumetric cones, big emergency halos)
             v.lightPlan = levelIndex == 0;
-            LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.03f, 0.033f, 0.04f) : new Color(0.1f, 0.11f, 0.13f));
+            LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
             v.kit = kit != null && kit.Has("VaultPanel_A") ? kit : null;
