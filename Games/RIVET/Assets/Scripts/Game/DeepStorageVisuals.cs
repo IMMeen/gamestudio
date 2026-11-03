@@ -22,7 +22,10 @@ namespace Rivet.Game
         Func<RivetSim> sim;
         LevelEffects fx;
         class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed; public bool volume; }
-        bool lightPlan;
+        bool lightPlan, beacons;
+        class Beacon { public Light spot; public Material halo; public float phase; }
+        readonly List<Beacon> beaconViews = new();
+        const float BeaconRevPerSec = 0.4f, StripUnderBeacons = 0.6f;
         class Monitor { public Transform pupil, iris, pivot; public Material screen, pupilMat; public Vector3 centre, irisFlat; public float seed, blink, yaw; public Light glow; }
         readonly List<Monitor> monitors = new();
         // Level 1: the broken cable that fell from the ceiling in the intro, still hanging and sparking over the start
@@ -48,6 +51,7 @@ namespace Rivet.Game
             // the fixtures are the light and the frame falls to true black between them (low ambient, volumetric
             // cones, floor pools, big emergency halos)
             v.lightPlan = true;
+            v.beacons = levelIndex == 2;   // Level 3's red sweeping beacons: a prototype until Matt approves (lighting plan v1)
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
@@ -413,7 +417,8 @@ namespace Rivet.Game
                     cl.transform.SetParent(transform, false);
                     cl.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 20, -1.0f);
                     cl.type = LightType.Point; cl.color = Emergency; cl.range = 5.5f; cl.intensity = 6f;
-                    Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
+                    var hm = Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
+                    if (beacons) AddBeacon(p, hm, i);
                     if (lightPlan) { cl.range = 7.5f; cl.intensity = 7f; }
                     continue;
                 }
@@ -423,7 +428,8 @@ namespace Rivet.Game
                 l.transform.SetParent(transform, false);
                 l.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 20, -1.0f);
                 l.type = LightType.Point; l.color = Emergency; l.range = 5.5f; l.intensity = 6f;
-                Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
+                var wh = Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
+                if (beacons) AddBeacon(p, wh, i);
             }
             housings.Build("Emergency Lamp Housings", transform, graphite);
             lens.Build("Emergency Lamps", transform, glow);
@@ -443,10 +449,19 @@ namespace Rivet.Game
                     k = n > 0.55f ? 1 : n > 0.45f ? (Mathf.PerlinNoise(t * 40, st.seed) > 0.5f ? 0.6f : 0.05f) : 0.04f;
                 }
                 else k = 0.94f + 0.06f * Mathf.PerlinNoise(t * 9 + st.seed, 0);
+                if (beacons) k *= StripUnderBeacons;
                 st.light.intensity = (st.volume ? 32 : 14) * k;
                 st.mat.SetColor("_EmissionColor", StripWhite * 2.2f * k);
                 if (st.volume) { st.cone.SetFloat("_Intensity", ConeIntensity * k); if (st.pool) st.pool.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.22f * k)); }
                 else st.cone.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.07f * k));
+            }
+            foreach (var b in beaconViews)
+            {
+                // round about the vertical: across the wall and the floor, then away toward the camera (where it hits nothing)
+                float a = (t * BeaconRevPerSec + b.phase) * Mathf.PI * 2;
+                b.spot.transform.localRotation = Quaternion.LookRotation(new Vector3(Mathf.Sin(a) * 1.6f, -0.3f, 0.6f + 0.4f * Mathf.Cos(a)));   // always leaning into the wall, so the beam sweeps across it
+                float facing = Mathf.Clamp01(Mathf.Cos(a));
+                b.halo.SetColor("_BaseColor", new Color(1f, 0.22f, 0.06f, 0.18f + 0.4f * facing * facing));
             }
             if (s == null) return;
             UpdateMonitors(s, t);
@@ -576,12 +591,23 @@ namespace Rivet.Game
             return dustNoise;
         }
 
-        void Halo(Vector3 at, float size, Color c)
+        Material Halo(Vector3 at, float size, Color c)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(go.GetComponent<Collider>());
             go.name = "Halo"; go.transform.SetParent(transform, false); go.transform.localPosition = at; go.transform.localScale = Vector3.one * size;
             var m = LevelEffects.Additive(); m.SetTexture("_BaseMap", SoftDot()); m.SetColor("_BaseColor", c);
             go.GetComponent<Renderer>().sharedMaterial = m;
+            return m;
+        }
+
+        // Level 3 (prototype): a rotating red beacon at each emergency lamp, its spot sweeping the wall and the floor
+        // and its halo flaring each time it faces the wall
+        void AddBeacon(Vector2 p, Material halo, int k)
+        {
+            var l = new GameObject("Beacon").AddComponent<Light>();
+            l.transform.SetParent(transform, false); l.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 10, -1.0f);
+            l.type = LightType.Spot; l.color = Emergency; l.range = 10f; l.intensity = 70f; l.spotAngle = 46; l.innerSpotAngle = 16;
+            beaconViews.Add(new Beacon { spot = l, halo = halo, phase = k * 1.7f });
         }
 
         static Texture2D softDot;
