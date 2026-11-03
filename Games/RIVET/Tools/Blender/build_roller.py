@@ -1,6 +1,7 @@
 """Builds the Roller, Deep Storage's wheeled turret sentry, as a proper model to Docs/DeepStorage_Sentries_Concept_v0.1.png
 (Matt, 2026-11-03: the ceramic-white primitives read as parts stuck together; give it weight and menace). Render only
-until Matt approves the sheet: it writes the .blend and the sheet renders and exports nothing into Assets.
+until Matt approved the sheet (v0.4, 2026-11-03, without the sigil): it writes the .blend, the sheet renders and
+Assets/Resources/RivetSentries/Roller.fbx (SentryVisuals builds every Roller from it).
 
 Run headless:
   blender --background --factory-startup --python Tools/Blender/build_roller.py -- <project_root> <render_dir>
@@ -13,7 +14,7 @@ Units are metres = Unity units; it drives along X with its emitters toward +X, t
                   hazard chevrons and the DS-07 stencil on the skirt, the bolted collar ring the dome sits in
   RL_WheelF/B     fat tyres with chunky tread and bolted hubs (pivot: the hub; they spin about Y)
   RL_Dome         ceramic shell in bevelled plates with seams, bolt heads, an access hatch, rear vent grilles, the SEC
-                  stencil and the eye-in-hexagon sigil as raised geometry, dust on its top, the visor brow over the
+                  stencil as raised geometry (no sigil: Matt), dust on its top, the visor brow over the
                   lens housing, the antenna and its red status LED (pivot: the collar's centre; it caves when slammed)
   RL_Lens         the deep-set magenta lens (its own object: the game drives its glow and dims it when dead)
   RL_Emitters     twin barrels with heat-sink fins and muzzle shrouds, soot round the muzzles (pivot: the collar)
@@ -180,8 +181,9 @@ def bolt(b, at, normal, r=0.008, h=0.006):
     b.cyl(at - normal * h * 0.6, at + normal * h, r, BOLT, segs=6, smooth=False)
 
 
-def stroke(b, pts, y, w, m, depth=0.004):
-    """Raised strokes (x, z) on a face at y (toward -Y; a number, or a function of (x, z) for a curved face), w wide."""
+def stroke(b, pts, y, w, m, depth=0.004, side=-1):
+    """Raised strokes (x, z) on a face at y (a number, or a function of (x, z) for a curved face), w wide, standing out
+    toward -Y (side -1, the near flank) or +Y (side 1, the far flank)."""
     for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
         yy = y((x0 + x1) / 2, (z0 + z1) / 2) if callable(y) else y
         d = Vector((x1 - x0, z1 - z0))
@@ -190,7 +192,7 @@ def stroke(b, pts, y, w, m, depth=0.004):
         n = Vector((-d.y, d.x)).normalized() * w / 2
         e = d.normalized() * w / 2
         b.prism([(x0 - e.x + n.x, z0 - e.y + n.y), (x1 + e.x + n.x, z1 + e.y + n.y), (x1 + e.x - n.x, z1 + e.y - n.y), (x0 - e.x - n.x, z0 - e.y - n.y)],
-                yy - depth, yy + 0.012, m)
+                yy + side * depth, yy - side * 0.012, m)
 
 
 objects = {}
@@ -244,6 +246,9 @@ DS07 = [  # D, S, -, 0, 7 as strokes in a 0.03 x 0.04 cell
 for k, glyph in enumerate(DS07):
     x = X0 + k * 0.028
     stroke(b, [(x + 0.018 * u, Z0 + H * v) for u, v in glyph], yo - 0.002, 0.0045, STENCIL, depth=0.003)
+    # and on the far flank, reading correctly from that side (the game turns the Roller round to face left)
+    xf = X0 + 4 * 0.028 + 0.018 - k * 0.028
+    stroke(b, [(xf - 0.018 * u, Z0 + H * v) for u, v in glyph], -yo + 0.002, 0.0045, STENCIL, depth=0.003, side=1)
 # the collar ring the dome sits in, bolted
 b.cyl((0, 0, 0.235), (0, 0, CZ), 0.215, GRAPHITE, segs=40)
 b.torus((0, 0, CZ), (0, 0, 1), 0.205, 0.014, STEEL, segs=40, ring=8)
@@ -322,19 +327,14 @@ for k in range(4):
     h = (z - CZ) / DH
     r = DR * math.sqrt(1 - h * h)
     b.box((-r + 0.008, 0, z), (0.02, 0.16, 0.012), SEAM, rot=Matrix.Rotation(math.radians(-30), 4, "Y"))
-# the sigil (eye in a hexagon) and SEC on the near flank, raised 3 mm
-sx_, sz_ = -0.06, CZ + 0.1
-yh = on_dome(sx_, sz_, 0.002)
-hexo = [(sx_ + 0.04 * math.cos(math.radians(30 + 60 * k)), sz_ + 0.04 * math.sin(math.radians(30 + 60 * k))) for k in range(7)]
+# the SEC stencil on the near flank, raised 3 mm (the eye-in-hexagon sigil was removed: Matt, 2026-11-03)
 dome_y = lambda x, z: on_dome(x, z, 0.0015)
-stroke(b, hexo, dome_y, 0.008, STENCIL)
-eye = [(sx_ + 0.022 * math.cos(math.radians(a)), sz_ + 0.011 * math.sin(math.radians(a))) for a in range(0, 361, 30)]
-stroke(b, eye, lambda x, z: on_dome(x, z, 0.0025), 0.005, STENCIL)
-b.cyl((sx_, yh + 0.004, sz_), (sx_, yh - 0.005, sz_), 0.006, STENCIL, segs=10)
 SEC = [[(1, 1), (0, 1), (0, 0.5), (1, 0.5), (1, 0), (0, 0)], [(1, 1), (0, 1), (0, 0), (1, 0)], [(0, 0.5), (0.7, 0.5)], [(1, 1), (0, 1), (0, 0), (1, 0)]]
 for k, glyph in enumerate(SEC):
     x = -0.155 + [0, 0.032, 0.032, 0.064][k]
     stroke(b, [(x + 0.022 * u, CZ + 0.035 + 0.03 * v) for u, v in glyph], dome_y, 0.005, STENCIL)
+    xf = -0.155 + 0.064 + 0.022 - [0, 0.032, 0.032, 0.064][k]   # the far flank's SEC, mirrored to read from that side
+    stroke(b, [(xf - 0.022 * u, CZ + 0.035 + 0.03 * v) for u, v in glyph], lambda x, z: -on_dome(x, z, 0.0015), 0.005, STENCIL, side=1)
 # the lens housing with a heavy visor brow, so the lens sits deep and glares out from under it
 LX, LZ = 0.175, CZ + 0.12
 b.cyl((LX - 0.05, 0, LZ), (LX + 0.055, 0, LZ), 0.055, SLATE, segs=24)                 # the housing barrel
@@ -380,6 +380,31 @@ objects["RL_Emitters"] = b.done(pivot=(0, 0, CZ))
 objects["RL_EmitterGlow"] = glow.done(pivot=(0, 0, CZ))
 
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+
+# ---------------- export for the game ----------------
+# As in the other kits, turn meshes 180 degrees about Z so fronts land on Unity -Z; pivoted parts move with them.
+fbx_path = os.path.join(root, "Assets", "Resources", "RivetSentries", "Roller.fbx")
+os.makedirs(os.path.dirname(fbx_path), exist_ok=True)
+flip = Matrix.Rotation(math.pi, 4, "Z")
+export = list(objects.values())
+
+
+def flip_all():
+    for o in export:
+        o.data.transform(flip)
+        o.location = flip @ o.location
+
+
+flip_all()
+bpy.ops.object.select_all(action="DESELECT")
+for o in export:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = export[0]
+bpy.ops.export_scene.fbx(filepath=fbx_path, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
+                         apply_scale_options="FBX_SCALE_UNITS", bake_space_transform=True, axis_forward="-Z", axis_up="Y",
+                         mesh_smooth_type="FACE", add_leaf_bones=False, bake_anim=False)
+flip_all()   # back, for the sheet renders
+print("ROLLER exported", fbx_path)
 for n, o in objects.items():
     print(f"ROLLER {n}: verts={len(o.data.vertices)}")
 print("ROLLER wrote", blend_path)

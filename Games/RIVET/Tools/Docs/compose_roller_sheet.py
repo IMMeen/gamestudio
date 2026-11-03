@@ -27,12 +27,12 @@ W = 2400
 sheet = Image.new("RGB", (W, 2100), BG)
 d = ImageDraw.Draw(sheet)
 d.text((40, 30), "THE ROLLER", font=font(64, True), fill=AMBER)
-d.text((40, 110), "Model sheet v0.4 · rebuilt as a Blender model (Tools/Blender/build_roller.py) · Matt's notes: weight and menace · for approval", font=font(28), fill=DIM)
+d.text((40, 110), "Model sheet v0.5 · the Blender model (Tools/Blender/build_roller.py) · approved by Matt 2026-11-03, the sigil removed", font=font(28), fill=DIM)
 intro = ("Same footprint as in play (55 px tall, 75 px long, the beam 30 px up, single-jumpable). Weight: a lower, wider stance, "
          "an armoured ceramic skirt with a raised plate, bolts, chevrons and the DS-07 stencil over chunky treaded wheels with bolted "
          "hubs, suspension arms and shocks, a sooty graphite undercarriage, and the dome bolted into a collar ring. Panel breakup: "
-         "plate seams, a bolt ring, an access hatch, rear vents, the SEC stencil and a crisp raised eye-in-hexagon sigil, dust on the "
-         "crown. Menace: twin barrels with heat-sink fins, slotted muzzle shrouds and scorched lips that glow through the 0.6 s "
+         "plate seams, a bolt ring, an access hatch, rear vents, the SEC stencil (on both flanks), dust on the crown "
+         "(the eye-in-hexagon sigil removed: Matt). Menace: twin barrels with heat-sink fins, slotted muzzle shrouds and scorched lips that glow through the 0.6 s "
          "charge, the lens deep-set under a graphite visor brow, a red status LED on the antenna. The lens light is small and ahead of "
          "the lens, so less pink spills on the shell.")
 for k, line in enumerate(textwrap.wrap(intro, 190)):
@@ -47,10 +47,10 @@ d.text((40, y), "AT GAMEPLAY DISTANCE (3x crops, roughly matched scale)", font=f
 g = Image.open(game).convert("RGB").crop((690, 470, 950, 610)).resize((780, 420), Image.LANCZOS)
 n = Image.open(os.path.join(src, "rl_gameplay.png")).convert("RGB").crop((430, 470, 690, 610)).resize((780, 420), Image.LANCZOS)
 sheet.paste(g, (40, y + 50)); d.text((40, y + 480), "Now: the Level 3 test shell (primitives)", font=font(22, True), fill=INK)
-sheet.paste(n, (860, y + 50)); d.text((860, y + 480), "v0.4 model (Blender render, studio light)", font=font(22, True), fill=INK)
+sheet.paste(n, (860, y + 50)); d.text((860, y + 480), "v0.5 model (Blender render, studio light)", font=font(22, True), fill=INK)
 notes = ("Separate parts for the game: RL_Body, RL_WheelF / RL_WheelB (spin), RL_Dome (caves when slammed), RL_Lens, RL_Emitters, "
-         "RL_EmitterGlow (the charge). SEC and DS-07 are on their own material (RL_Stencil), like the Watcher's W-0. Render only: "
-         "nothing is in the game until approved.")
+         "RL_EmitterGlow (the charge). SEC and DS-07 are on their own material (RL_Stencil), on both flanks: the game turns the Roller "
+         "round to face left rather than mirroring it, so they always read the right way. In the game since build notes 2026-11-03.")
 for k, line in enumerate(textwrap.wrap(notes, 190)):
     d.text((40, y + 530 + k * 32), line, font=font(22), fill=DIM)
 sheet = sheet.crop((0, 0, W, y + 620))

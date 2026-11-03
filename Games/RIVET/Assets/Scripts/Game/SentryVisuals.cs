@@ -21,7 +21,8 @@ namespace Rivet.Game
 
         class RollerView
         {
-            public RivetSim.Roller r; public Transform root, dome, wheelF, wheelB; public Material lens; public Light lensLight;
+            public RivetSim.Roller r; public Transform root, dome, wheelF, wheelB; public Material lens, glow; public Light lensLight;
+            public Vector3 domeHome; public bool model;
             public Light beamLight; public bool wrecked; public float spin;
         }
         public class SparkerView
@@ -33,14 +34,13 @@ namespace Rivet.Game
         readonly Dictionary<RivetSim.Sparker, SparkerView> sparkers = new();
         readonly List<BurstFx> bursts = new();
 
-        // ceramicShell: the Roller's dome back in the concept's ceramic white (Docs/DeepStorage_Sentries_Concept_v0.1.png;
-        // direction approved by Matt 2026-11-03), on one level only until he approves the in-game capture
-        public static SentryVisuals Build(Transform parent, Func<RivetSim> sim, LevelEffects fx, bool ceramicShell = false)
+        public static SentryVisuals Build(Transform parent, Func<RivetSim> sim, LevelEffects fx)
         {
             var go = new GameObject("Sentries");
             go.transform.SetParent(parent, false);
             var v = go.AddComponent<SentryVisuals>();
-            v.sim = sim; v.fx = fx; v.ceramicShell = ceramicShell;
+            v.sim = sim; v.fx = fx;
+            v.rollerModel = Resources.Load<GameObject>(RollerPath);
             MakeMaterials();
             var s = sim();
             foreach (var r in s.rollers) v.rollers.Add(v.BuildRoller(r));
@@ -62,16 +62,13 @@ namespace Rivet.Game
             return m;
         }
 
-        bool ceramicShell;
-        static Material domeCeramic, sigil;
+        // The Roller model (Tools/Blender/build_roller.py; Matt approved sheet v0.4 without the sigil, 2026-11-03)
+        public const string RollerPath = "RivetSentries/Roller";
+        GameObject rollerModel;
+        const float CollarY = 0.255f;   // the dome's pivot: the collar's top (build_roller.py CZ)
 
         static void MakeMaterials()
         {
-            if (!domeCeramic)
-            {
-                domeCeramic = Lit("Roller Dome (ceramic)", new Color(0.73f, 0.74f, 0.76f), 0.05f, 0.3f);   // the concept's #B9BEC3, dusted
-                sigil = Lit("Facility Sigil", new Color(0.11f, 0.115f, 0.13f), 0.2f, 0.2f);
-            }
             if (ceramic) return;
             ceramic = Lit("Sentry Ceramic", new Color(0.72f, 0.73f, 0.75f), 0.05f, 0.1f);
             blackDome = Lit("Roller Dome", new Color(0.035f, 0.035f, 0.04f), 0.85f, 0.6f);   // black metal: more menacing (Matt); glossy so it catches the lights
@@ -102,6 +99,7 @@ namespace Rivet.Game
         // 0.55 u tall and 0.75 u long; built facing +x, mirrored to face its direction. Its origin is on the floor.
         RollerView BuildRoller(RivetSim.Roller r)
         {
+            if (rollerModel) return BuildRollerModel(r);
             var v = new RollerView { r = r };
             v.root = new GameObject("Roller").transform;
             v.root.SetParent(transform, false);
@@ -116,14 +114,7 @@ namespace Rivet.Game
             Part(PrimitiveType.Cube, "Deck", body, new Vector3(0, 0.3f, 0), new Vector3(0.58f, 0.08f, 0.44f), slate);
             // the dome, its lens and the twin emitters
             v.dome = new GameObject("Dome").transform; v.dome.SetParent(body, false); v.dome.localPosition = new Vector3(-0.02f, 0.33f, 0);
-            Part(PrimitiveType.Sphere, "Shell", v.dome, new Vector3(0, 0.02f, 0), new Vector3(0.5f, 0.42f, 0.44f), ceramicShell ? domeCeramic : blackDome);
-            if (ceramicShell)
-            {
-                // the facility's eye-in-a-hexagon on the dome's flank, and a graphite seam round its base
-                Part(PrimitiveType.Cylinder, "Sigil", v.dome, new Vector3(-0.1f, 0.1f, -0.19f), new Vector3(0.11f, 0.004f, 0.11f), sigil, new Vector3(70, 0, 0));
-                Part(PrimitiveType.Cylinder, "Sigil Eye", v.dome, new Vector3(-0.1f, 0.1f, -0.195f), new Vector3(0.05f, 0.004f, 0.03f), domeCeramic, new Vector3(70, 0, 0));
-                Part(PrimitiveType.Cylinder, "Dome Seam", v.dome, new Vector3(0, -0.12f, 0), new Vector3(0.47f, 0.012f, 0.42f), slate);
-            }
+            Part(PrimitiveType.Sphere, "Shell", v.dome, new Vector3(0, 0.02f, 0), new Vector3(0.5f, 0.42f, 0.44f), blackDome);
             v.lens = Lit("Roller Lens", Color.black, 0, 0.1f, Magenta * 2f);
             Part(PrimitiveType.Cylinder, "Lens Housing", v.dome, new Vector3(0.18f, 0.08f, -0.13f), new Vector3(0.13f, 0.03f, 0.13f), slate, new Vector3(90, 0, 0));
             Part(PrimitiveType.Sphere, "Lens", v.dome, new Vector3(0.18f, 0.08f, -0.16f), new Vector3(0.085f, 0.085f, 0.05f), v.lens);
@@ -145,6 +136,46 @@ namespace Rivet.Game
             v.beamLight = new GameObject("Muzzle Light").AddComponent<Light>();
             v.beamLight.transform.SetParent(transform, false);
             v.beamLight.type = LightType.Point; v.beamLight.color = Magenta; v.beamLight.range = 3.5f; v.beamLight.intensity = 0;
+            v.domeHome = v.dome.localPosition;
+            return v;
+        }
+
+        // The modelled Roller: body, wheels (spinning about their hubs), and the dome with its lens and emitters on the
+        // collar's pivot, so a Slam caves them together. The lens light is small and just ahead of the lens, so little
+        // pink spills on the white shell.
+        RollerView BuildRollerModel(RivetSim.Roller r)
+        {
+            var v = new RollerView { r = r, model = true };
+            v.root = new GameObject("Roller").transform;
+            v.root.SetParent(transform, false);
+            Transform Add(string n, Transform parent)
+            {
+                var src = rollerModel.transform.Find(n); if (!src) return null;
+                var go = Instantiate(src.gameObject, parent, false); go.name = n;
+                return go.transform;
+            }
+            Add("RL_Body", v.root);
+            v.wheelF = Add("RL_WheelF", v.root); v.wheelB = Add("RL_WheelB", v.root);
+            v.dome = Add("RL_Dome", v.root);
+            v.domeHome = v.dome.localPosition;
+            foreach (var n in new[] { "RL_Lens", "RL_Emitters", "RL_EmitterGlow" })
+            {
+                var part = Add(n, v.dome);
+                part.localPosition = Vector3.zero;   // same pivot as the dome
+                var rd = part.GetComponent<Renderer>();
+                if (n == "RL_Lens") foreach (var m in rd.materials) { if (m.name.StartsWith("RL_Lens") && !m.name.StartsWith("RL_LensBack")) v.lens = m; }
+                if (n == "RL_EmitterGlow") v.glow = rd.material;
+            }
+            v.lens ??= Lit("Roller Lens", Color.black, 0, 0.1f, Magenta * 2f);
+            v.lensLight = new GameObject("Lens Light").AddComponent<Light>();
+            v.lensLight.transform.SetParent(v.dome, false); v.lensLight.transform.localPosition = new Vector3(0.33f, 0.12f, -0.25f);
+            v.lensLight.type = LightType.Point; v.lensLight.color = Magenta; v.lensLight.range = 0.9f; v.lensLight.intensity = 0.3f;
+            var rim = new GameObject("Rim Light").AddComponent<Light>();   // a cold rim from above and behind, for the silhouette
+            rim.transform.SetParent(v.root, false); rim.transform.localPosition = new Vector3(-0.3f, 1.0f, 0.9f);
+            rim.type = LightType.Point; rim.color = new Color(0.7f, 0.82f, 1f); rim.range = 1.6f; rim.intensity = 0.9f;
+            v.beamLight = new GameObject("Muzzle Light").AddComponent<Light>();
+            v.beamLight.transform.SetParent(transform, false);
+            v.beamLight.type = LightType.Point; v.beamLight.color = Magenta; v.beamLight.range = 3.5f; v.beamLight.intensity = 0;
             return v;
         }
 
@@ -152,27 +183,30 @@ namespace Rivet.Game
         {
             var r = v.r;
             v.root.localPosition = RivetSpace.ToWorld(r.x, r.y, -0.05f);
-            v.root.localScale = new Vector3(r.dir, 1, 1);
+            // the model turns round to face left, so its stencils read the right way from either side; the primitives mirror
+            if (v.model) v.root.localRotation = Quaternion.Euler(0, r.dir < 0 ? 180 : 0, 0);
+            else v.root.localScale = new Vector3(r.dir, 1, 1);
             bool dead = r.state == RivetSim.RollerState.Destroyed;
             if (dead && !v.wrecked)
             {
                 // slammed or shorted out: the dome caves, the lens dies, sparks and smoke
                 v.wrecked = true;
-                v.dome.localRotation = Quaternion.Euler(0, 0, -16); v.dome.localScale = new Vector3(1.05f, 0.62f, 1); v.dome.localPosition += new Vector3(0, -0.07f, 0);
+                v.dome.localRotation = Quaternion.Euler(0, 0, -16); v.dome.localScale = new Vector3(1.05f, 0.62f, 1); v.dome.localPosition = v.domeHome + new Vector3(0, -0.07f, 0);
                 v.lens.SetColor("_EmissionColor", Color.black); v.lensLight.enabled = false;
+                if (v.glow) v.glow.SetColor("_EmissionColor", Color.black);
                 if (fx) { var at = RivetSpace.ToWorld(r.x, r.y - 30, -0.4f); fx.Sparks(at, 30, new Color(1f, 0.7f, 0.4f)); fx.Spray(at, 16, new Color(0.35f, 0.35f, 0.38f), 0.5f, 2.2f, 1.0f); }
             }
             else if (!dead && v.wrecked)
             {
                 // put back (resume after game over)
-                v.wrecked = false; v.dome.localRotation = Quaternion.identity; v.dome.localScale = Vector3.one; v.dome.localPosition = new Vector3(-0.02f, 0.33f, 0);
+                v.wrecked = false; v.dome.localRotation = Quaternion.identity; v.dome.localScale = Vector3.one; v.dome.localPosition = v.domeHome;
                 v.lensLight.enabled = true;
             }
             if (dead) { v.beamLight.intensity = 0; return; }
 
             bool moving = r.state is RivetSim.RollerState.Patrol or RivetSim.RollerState.Pursue;
             v.spin += (moving ? (r.state == RivetSim.RollerState.Pursue ? RivetSim.ROLLER_CHASE : RivetSim.ROLLER_PATROL) : 0) * dt / 16f * Mathf.Rad2Deg;
-            v.wheelF.localRotation = Quaternion.Euler(90, 0, 0) * Quaternion.Euler(0, -v.spin, 0);
+            v.wheelF.localRotation = v.model ? Quaternion.Euler(0, 0, -v.spin) : Quaternion.Euler(90, 0, 0) * Quaternion.Euler(0, -v.spin, 0);
             v.wheelB.localRotation = v.wheelF.localRotation;
             float shake = r.state == RivetSim.RollerState.Turn ? Mathf.Sin(Time.time * 60) * 0.006f : 0;
             v.root.localPosition += new Vector3(shake, 0, 0);
@@ -186,14 +220,16 @@ namespace Rivet.Game
                 _ => 3.2f,
             };
             v.lens.SetColor("_EmissionColor", Magenta * glow);
-            v.lensLight.intensity = 0.25f * glow;
+            v.lensLight.intensity = (v.model ? 0.12f : 0.25f) * glow;
 
             // the charge: the emitters glow up at the muzzle (the bolt itself is drawn in UpdateBolts)
             bool charging = r.state == RivetSim.RollerState.Charge, firing = r.state == RivetSim.RollerState.Fire;
             float k = charging ? r.t / RivetSim.ROLLER_CHARGE : firing ? 1 : 0;
             v.beamLight.transform.localPosition = RivetSpace.ToWorld(r.Muzzle, r.BeamY, -1.0f);
-            v.beamLight.range = 1.8f;
-            v.beamLight.intensity = firing ? 7 : 2.5f * k * k;
+            v.beamLight.range = v.model ? 1.3f : 1.8f;
+            v.beamLight.intensity = firing ? 7 : (v.model ? 1.1f : 2.5f) * k * k;   // softer on the white shell through the charge; the full flash on firing
+            // the muzzle cores glow up through the 0.6 s charge and flare as it fires
+            if (v.glow) v.glow.SetColor("_EmissionColor", Magenta * (firing ? 9f : 0.4f + 7f * k * k));
         }
 
         // ---------------- Roller bolts ----------------

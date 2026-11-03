@@ -14,7 +14,8 @@ namespace Rivet.EditorTools
         const string ModelsDir = "Assets/Art/Models";
         const string CityModelsDir = "Assets/Resources/RivetCity";   // Act Two kit, loaded at runtime with Resources.Load
         const string IntroModelsDir = "Assets/Resources/RivetIntro"; // the intro's vault kit (Tools/Blender/build_intro_set.py)
-        const string WatcherModelsDir = "Assets/Resources/RivetWatcher"; // The Watcher's hull (Tools/Blender/build_watcher.py)
+        const string WatcherModelsDir = "Assets/Resources/RivetWatcher"; // The Watcher (Tools/Blender/build_watcher_ceramic.py)
+        const string SentryModelsDir = "Assets/Resources/RivetSentries"; // the Roller (Tools/Blender/build_roller.py)
         const string MaterialsDir = "Assets/Art/Materials";
 
         struct Look
@@ -88,6 +89,23 @@ namespace Rivet.EditorTools
             ["WC_Vein"] = new(new Color(0.3f, 0.02f, 0.12f), 0f, 0.6f, new Color(0.87f, 0.045f, 0.35f) * 2.2f),
             ["WC_VeinDim"] = new(new Color(0.15f, 0.01f, 0.06f), 0f, 0.5f, new Color(0.87f, 0.045f, 0.35f) * 1f),
             ["WC_GlassCrack"] = new(new Color(0.9f, 0.9f, 0.95f), 0f, 0.8f, new Color(1f, 0.8f, 0.9f) * 1.2f),
+            // The Roller (Tools/Blender/build_roller.py -> Assets/Resources/RivetSentries/Roller.fbx), the concept's sRGB palette;
+            // the lens, emitter glow and status LED are driven per Roller by SentryVisuals
+            ["RL_Ceramic"] = new(new Color(0.73f, 0.75f, 0.77f), 0.05f, 0.4f),
+            ["RL_Dust"] = new(new Color(0.79f, 0.76f, 0.71f), 0f, 0.05f),
+            ["RL_Graphite"] = new(new Color(0.24f, 0.26f, 0.29f), 0.5f, 0.45f),
+            ["RL_Slate"] = new(new Color(0.16f, 0.18f, 0.2f), 0.4f, 0.45f),
+            ["RL_Soot"] = new(new Color(0.06f, 0.055f, 0.05f), 0f, 0.05f),
+            ["RL_Tyre"] = new(new Color(0.08f, 0.08f, 0.09f), 0f, 0.15f),
+            ["RL_Steel"] = new(new Color(0.4f, 0.41f, 0.44f), 0.9f, 0.6f),
+            ["RL_Bolt"] = new(new Color(0.3f, 0.31f, 0.33f), 0.9f, 0.55f),
+            ["RL_ChevronBlack"] = new(new Color(0.1f, 0.11f, 0.125f), 0f, 0.3f),
+            ["RL_Seam"] = new(new Color(0.04f, 0.04f, 0.045f), 0.2f, 0.3f),
+            ["RL_Stencil"] = new(new Color(0.12f, 0.125f, 0.135f), 0f, 0.3f),
+            ["RL_Lens"] = new(new Color(0.2f, 0.01f, 0.1f), 0f, 0.9f, new Color(1f, 0.16f, 0.62f) * 2f),
+            ["RL_LensBack"] = new(new Color(0.01f, 0.01f, 0.012f), 0f, 0.7f),
+            ["RL_EmitterGlow"] = new(new Color(0.4f, 0.05f, 0.25f), 0f, 0.7f, new Color(1f, 0.16f, 0.62f) * 0.4f),
+            ["RL_StatusLED"] = new(new Color(1f, 0.08f, 0.04f), 0f, 0.7f, new Color(1f, 0.08f, 0.04f) * 4f),
             // the intro's stasis vault kit (Tools/Blender/build_intro_set.py -> Assets/Resources/RivetIntro/IntroSet.fbx)
             ["Intro_Graphite"] = new(new Color(0.1f, 0.105f, 0.12f), 0.55f, 0.35f),
             ["Intro_Ceramic"] = new(new Color(0.62f, 0.63f, 0.64f), 0.1f, 0.35f),
@@ -159,7 +177,7 @@ namespace Rivet.EditorTools
         {
             Directory.CreateDirectory(MaterialsDir);
             int remapped = 0;
-            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir, IntroModelsDir, WatcherModelsDir }))
+            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsDir, CityModelsDir, IntroModelsDir, WatcherModelsDir, SentryModelsDir }))
             {
                 var path = AssetDatabase.GUIDToAssetPath(guid);
                 var importer = (ModelImporter)AssetImporter.GetAtPath(path);
