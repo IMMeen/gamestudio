@@ -1,7 +1,8 @@
 // Deep Storage art captures: starts a level (if needed) and puts Rivet at "level x y [action]" from Temp/ds.txt.
 // level is 0-based (0-4 = Levels 1-5). Actions: none (frozen), run (time runs, e.g. to let the Watcher's descent play),
 // pin (Level 5 in the fight: tentacle 2 rears and pins beside Rivet, then time crawls so the pinned lash holds),
-// breakN (the first N tentacles broken: the damage states), die (all broken: the death and the wreck).
+// breakN (the first N tentacles broken: the damage states), die (all broken: the death and the wreck), hatch (the
+// hatches broken).
 UnityEngine.Application.runInBackground = true;
 var parts = System.IO.File.ReadAllText("Temp/ds.txt").Trim().Split(' ');
 int level = int.Parse(parts[0]); float X = float.Parse(parts[1]), Y = float.Parse(parts[2]);
@@ -44,6 +45,7 @@ if (act == "die" && sim.watcher != null)
     sim.hurtT = 1000;
     sim.watcher.state = Rivet.Sim.RivetSim.WatcherState.Dying; sim.watcher.dyingT = 0;
 }
+if (act == "hatch") { foreach (var h in sim.hatches) h.broken = true; sim.hurtT = 1000; }   // the hatch slammed open: time runs
 if (act == "") UnityEngine.Time.timeScale = 0;
 T.GetField("prevX", f).SetValue(game, sim.x); T.GetField("prevY", f).SetValue(game, sim.y);
 T.GetMethod("UpdateCamera", f).Invoke(game, new object[] { 10f });

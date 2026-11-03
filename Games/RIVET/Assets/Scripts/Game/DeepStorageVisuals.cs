@@ -21,8 +21,10 @@ namespace Rivet.Game
 
         Func<RivetSim> sim;
         LevelEffects fx;
-        class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed; public bool volume; }
-        bool lightPlan, beacons, hatchShaft;
+        class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed, x; public bool volume; }
+        bool lightPlan, beacons, hatchShaft, magentaKey;
+        readonly List<(Light light, Material halo, float x)> lamps = new();
+        float arenaK = 1;   // the Well's arena lights: 1 on, 0 out while the Watcher fights
         Light shaftSpot; Material shaftCone; RivetSim.Hatch shaftHatch;
         const float StripInShaft = 0.4f;
         class Beacon { public Light spot; public Material halo; public float phase; }
@@ -55,6 +57,7 @@ namespace Rivet.Game
             v.lightPlan = true;
             v.beacons = levelIndex == 2;   // Level 3's red sweeping beacons: a prototype until Matt approves (lighting plan v1)
             v.hatchShaft = levelIndex == 3; // Level 4's shaft of light from the top hatch: a prototype too
+            v.magentaKey = levelIndex == 4; // the Well: the Watcher's magenta the only key in the fight (prototype)
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
@@ -402,7 +405,7 @@ namespace Rivet.Game
                     pool = LevelEffects.Additive(); pool.SetTexture("_BaseMap", SoftDot());
                     pg.GetComponent<Renderer>().sharedMaterial = pool;
                 }
-                strips.Add(new Strip { light = l, mat = m, cone = cone, pool = pool, state = state, seed = k * 1.7f + 0.3f, volume = lightPlan });
+                strips.Add(new Strip { light = l, mat = m, cone = cone, pool = pool, state = state, seed = k * 1.7f + 0.3f, volume = lightPlan, x = s.x });
             }
         }
 
@@ -423,6 +426,7 @@ namespace Rivet.Game
                     cl.type = LightType.Point; cl.color = Emergency; cl.range = 5.5f; cl.intensity = 6f;
                     var hm = Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
                     if (beacons) AddBeacon(p, hm, i);
+                    lamps.Add((cl, hm, p.x));
                     if (lightPlan) { cl.range = 7.5f; cl.intensity = 7f; }
                     continue;
                 }
@@ -434,6 +438,7 @@ namespace Rivet.Game
                 l.type = LightType.Point; l.color = Emergency; l.range = 5.5f; l.intensity = 6f;
                 var wh = Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
                 if (beacons) AddBeacon(p, wh, i);
+                lamps.Add((l, wh, p.x));
             }
             housings.Build("Emergency Lamp Housings", transform, graphite);
             lens.Build("Emergency Lamps", transform, glow);
@@ -443,6 +448,21 @@ namespace Rivet.Game
         {
             var s = sim?.Invoke();
             float t = Time.time;
+            if (magentaKey && s?.watcher != null)
+            {
+                // the Well: as it wakes, the arena's strips and lamps die and its magenta is the only key; when it's
+                // destroyed the power comes back, stuttering on
+                var ws = s.watcher.state;
+                if (ws is RivetSim.WatcherState.Fight or RivetSim.WatcherState.Dying) arenaK = Mathf.MoveTowards(arenaK, 0, Time.deltaTime / 1.2f);
+                else if (ws == RivetSim.WatcherState.Dead) arenaK = Mathf.MoveTowards(arenaK, 1, Time.deltaTime / 3f) * (Mathf.PerlinNoise(t * 14, 2) > 0.3f || arenaK > 0.95f ? 1 : 0.2f);
+                else arenaK = 1;
+                foreach (var (l, halo, x) in lamps)
+                {
+                    float k = x > s.watcher.def.x0 - 100 ? arenaK : 1;
+                    if (l) l.intensity = (lightPlan ? 7f : 6f) * k;
+                    halo.SetColor("_BaseColor", new Color(1f, 0.22f, 0.06f, (lightPlan ? 0.3f : 0.35f) * k));
+                }
+            }
             foreach (var st in strips)
             {
                 float k = 1;
@@ -455,6 +475,7 @@ namespace Rivet.Game
                 else k = 0.94f + 0.06f * Mathf.PerlinNoise(t * 9 + st.seed, 0);
                 if (beacons) k *= StripUnderBeacons;
                 if (hatchShaft) k *= StripInShaft;
+                if (magentaKey && def.watcher != null && st.x > def.watcher.x0 - 100) k *= arenaK;
                 st.light.intensity = (st.volume ? 32 : 14) * k;
                 st.mat.SetColor("_EmissionColor", StripWhite * 2.2f * k);
                 if (st.volume) { st.cone.SetFloat("_Intensity", ConeIntensity * k); if (st.pool) st.pool.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.22f * k)); }
