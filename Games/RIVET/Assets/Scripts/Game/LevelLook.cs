@@ -13,6 +13,7 @@ namespace Rivet.Game
         public Color lamp = new(1f, 0.8f, 0.52f);
         public float lampScale = 1, skyScale = 1, acidScale = 1, beaconScale = 1, moteScale = 1;
         public float temperature, tint, saturation = float.NaN, exposure = float.NaN;
+        public float lift = float.NaN;  // LiftGammaGain lift offset: below 0 lets the unlit frame fall to true black
         public Color filter = Color.white;
         public bool dockDoor;           // L1: a big warm loading-dock door light from the right edge
         public bool vatUplight;         // L5: green up-light from the vats onto the back wall
@@ -25,7 +26,7 @@ namespace Rivet.Game
             // Act One, Deep Storage: darker and colder than the warehouse; the strip lights and emergency lamps are the
             // light (DeepStorageVisuals), with no skylights and no warm lamps
             // (brighter since v0.8.1, Matt: the dark is kept for The Watcher's Well)
-            0 => new LevelLook { temperature = -14, saturation = -14, exposure = 0.6f, lampScale = 0, stasisGlow = true },  // Stasis Vault: the dead cradle's last blue
+            0 => new LevelLook { temperature = -14, saturation = -14, exposure = 0.6f, lampScale = 0, stasisGlow = true, lift = -0.015f },  // Stasis Vault: the dead cradle's last blue (lighting plan prototype: true blacks)
             1 => new LevelLook { temperature = -18, saturation = -16, exposure = 0.6f, lampScale = 0 },           // Security Corridor
             2 => new LevelLook { temperature = -10, saturation = -12, exposure = 0.6f, lampScale = 0 },           // Sentry Halls
             3 => new LevelLook { temperature = -16, saturation = -14, exposure = 0.65f, lampScale = 0 },          // Drone Shaft
@@ -50,7 +51,7 @@ namespace Rivet.Game
             _ => new LevelLook(),
         };
 
-        public bool HasGrade => temperature != 0 || tint != 0 || !float.IsNaN(saturation) || !float.IsNaN(exposure) || filter != Color.white;
+        public bool HasGrade => temperature != 0 || tint != 0 || !float.IsNaN(saturation) || !float.IsNaN(exposure) || filter != Color.white || !float.IsNaN(lift);
 
         public void AddGradeVolume(GameObject host)
         {
@@ -65,6 +66,11 @@ namespace Rivet.Game
                 if (!float.IsNaN(saturation)) ca.saturation.Override(saturation);
                 if (!float.IsNaN(exposure)) ca.postExposure.Override(exposure);
                 if (filter != Color.white) ca.colorFilter.Override(filter);
+            }
+            if (!float.IsNaN(lift))
+            {
+                var lgg = p.Add<LiftGammaGain>(true); lgg.lift.Override(new Vector4(1, 1, 1, lift));
+                var smh = p.Add<ShadowsMidtonesHighlights>(true); smh.shadows.Override(new Vector4(1, 1, 1, 0));   // drop the shared grade's shadow lift
             }
             vol.sharedProfile = p;
         }

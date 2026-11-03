@@ -21,7 +21,8 @@ namespace Rivet.Game
 
         Func<RivetSim> sim;
         LevelEffects fx;
-        class Strip { public Light light; public Material mat, cone; public int state; public float seed; }
+        class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed; public bool volume; }
+        bool lightPlan;
         class Monitor { public Transform pupil, iris, pivot; public Material screen, pupilMat; public Vector3 centre, irisFlat; public float seed, blink, yaw; public Light glow; }
         readonly List<Monitor> monitors = new();
         // Level 1: the broken cable that fell from the ceiling in the intro, still hanging and sparking over the start
@@ -43,10 +44,13 @@ namespace Rivet.Game
             MakeMaterials();
             // Levels 1-4 brighter (Matt), cold fill; The Watcher's Well stays the dark one
             bool well = def.watcher != null;
-            LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : new Color(0.1f, 0.11f, 0.13f));
+            // the lighting plan (art pass Phase 1 item 3), Level 1 first: the fixtures are the light and the frame is
+            // allowed to fall to true black between them (low ambient, volumetric cones, big emergency halos)
+            v.lightPlan = levelIndex == 0;
+            LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.03f, 0.033f, 0.04f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
-            // the Blender vault kit (hex panels, columns): Level 1 only while it waits on Matt's approval of the look
-            v.kit = levelIndex == 0 && kit != null && kit.Has("VaultPanel_A") ? kit : null;
+            // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
+            v.kit = kit != null && kit.Has("VaultPanel_A") ? kit : null;
             if (v.kit != null) { v.KitWall(def, levelIndex); v.Columns(def); }
             else v.BackWall(def, levelIndex);
             v.SparkerDoors();
@@ -182,8 +186,9 @@ namespace Rivet.Game
                         Place("VaultSocket", c, rot, new Vector3(HexR * inset, HexR * inset, 1));
                         float fx0 = c.x * 100 + (float)(rng.NextDouble() * 60 - 30);
                         bool overPit = def.pits.Exists(p => fx0 > p.x - 120 && fx0 < p.y + 120);
-                        if (!def.vertical && !overPit && c.y > floorY && c.y < floorY + 6)
-                            Place("VaultPanel_Fallen", new Vector3(fx0 / 100f, floorY - 0.15f, WallZ - 0.2f), Quaternion.Euler(-20, 0, (float)(rng.NextDouble() * 8 - 4)), new Vector3(HexR * 0.72f, HexR * 0.72f, 1));   // small, wedged and undusted: wall debris, never a step
+                        float? under = def.vertical || overPit ? null : TopBelow(def, fx0, -c.y * 100);
+                        if (under is float fy && fy + c.y * 100 < 600 && (watcherX == null || fx0 < watcherX.Value.x || fx0 > watcherX.Value.y))
+                            Place("VaultPanel_Fallen", new Vector3(fx0 / 100f, -fy / 100f - 0.15f, WallZ - 0.2f), Quaternion.Euler(-20, 0, (float)(rng.NextDouble() * 8 - 4)), new Vector3(HexR * 0.72f, HexR * 0.72f, 1));   // small, wedged and undusted: wall debris, never a step
                         continue;
                     }
                     string part = roll < 0.035 + 1 / 30.0 ? "VaultPanel_Open"
@@ -192,6 +197,33 @@ namespace Rivet.Game
                     Place(part, c, rot, scale, swap);
                 }
             BuildMerged("Vault Panels");
+        }
+
+        Vector2? watcherX => def.watcher != null ? new Vector2(def.watcher.x0, def.watcher.x1) : null;
+
+        // the first walkable top (game px, y down) at x at or below y, or null: a flat edge of a level polygon with
+        // solid just under it
+        static float? TopBelow(LevelDef def, float x, float y)
+        {
+            float? best = null;
+            foreach (var poly in def.polys)
+                for (int i = 0; i < poly.Length; i++)
+                {
+                    var a = poly[i]; var b = poly[(i + 1) % poly.Length];
+                    if (Mathf.Abs(a.y - b.y) > 0.5f || a.y < y || x < Mathf.Min(a.x, b.x) || x > Mathf.Max(a.x, b.x)) continue;
+                    if (!Inside(poly, new Vector2(x, a.y + 4))) continue;
+                    if (best == null || a.y < best) best = a.y;
+                }
+            return best;
+        }
+
+        static bool Inside(Vector2[] poly, Vector2 q)
+        {
+            bool inside = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                if ((poly[i].y > q.y) != (poly[j].y > q.y) && q.x < (poly[j].x - poly[i].x) * (q.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
+                    inside = !inside;
+            return inside;
         }
 
         // load-bearing columns every 6-8 m in front of the panels, one at each emergency lamp (which hangs in its caged
@@ -204,12 +236,15 @@ namespace Rivet.Game
             if (def.vertical) return;
             float floorY = -460 / 100f, end = def.cubby != null ? def.cubby.x0 - 260 : def.xMax;
             var keepOut = new List<Vector2> { new(60, 450), new(end, def.xMax + 400) };   // the cradle and hanging cable; the bay and exit
+            if (watcherX is Vector2 arena) keepOut.Add(new Vector2(arena.x - 60, def.xMax + 400));   // the Well's arena stays open
             foreach (var m in def.monitors) keepOut.Add(new Vector2(m.x - ScreenW * 50 - 50, m.x + ScreenW * 50 + 50));
             foreach (var p in def.pits) keepOut.Add(new Vector2(p.x - 60, p.y + 60));
             bool Free(float x) => !keepOut.Exists(k => x > k.x && x < k.y);
             var xs = new List<(float x, bool lamp)>();
             for (int i = 0; i < def.emergency.Count; i++)
-                if (Free(def.emergency[i].x)) { xs.Add((def.emergency[i].x, true)); lampOnColumn.Add(i); }
+                // only lamps hung near the housing's height (2.6 m up, y 200) over the 460 floor move onto a column
+                if (Free(def.emergency[i].x) && Mathf.Abs(def.emergency[i].y - 200) <= 35 && TopBelow(def, def.emergency[i].x, def.emergency[i].y) == 460)
+                { xs.Add((def.emergency[i].x, true)); lampOnColumn.Add(i); }
             // fill each gap so no two columns are more than ~7.5 m apart, nudging fillers out of the keep-out spans
             var anchors = new List<float> { 450, end };
             foreach (var (x, _) in xs) anchors.Add(x);
@@ -225,6 +260,7 @@ namespace Rivet.Game
                     if (Free(x) && x - a > 300 && b - x > 300) xs.Add((x, false));
                 }
             }
+            xs.RemoveAll(c => !c.lamp && TopBelow(def, c.x, 300) != 460);   // a filler stands on open 460 floor, not rising out of a step
             foreach (var (x, lamp) in xs)
                 Place(lamp ? "VaultColumnLamp" : "VaultColumn", new Vector3(x / 100f, floorY, ColumnBackZ), Quaternion.identity, Vector3.one);
             BuildMerged("Vault Columns");
@@ -294,8 +330,8 @@ namespace Rivet.Game
                 socket.Build("Sparker Door Socket", transform, d.glow);
                 // the door itself: a wall panel with a hazard-dark band, on its own so it can slide
                 var slab = new GameObject("Sparker Door").transform; slab.SetParent(transform, false); slab.localPosition = c;
-                var panel = new HexBatch(); panel.Add(Vector3.zero, HexR * 0.92f, 0.07f, 0);
-                panel.Build("Panel", slab, plain);
+                if (kit != null) kit.Spawn("VaultPanel_A", slab, Vector3.zero, new Vector3(HexR * 0.92f, HexR * 0.92f, 1));
+                else { var panel = new HexBatch(); panel.Add(Vector3.zero, HexR * 0.92f, 0.07f, 0); panel.Build("Panel", slab, plain); }
                 var band = new HexBatch(); band.Add(new Vector3(0, 0, -0.072f), HexR * 0.32f, 0.01f, 0);
                 band.Build("Door Lens", slab, Lit("Door Lens", Color.black, 0, 0.3f, Magenta * 0.6f));
                 d.slab = slab;
@@ -341,9 +377,22 @@ namespace Rivet.Game
                 l.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -1, 0.25f));
                 l.type = LightType.Spot; l.color = StripWhite; l.range = 8f; l.intensity = 14; l.spotAngle = 100; l.innerSpotAngle = 40;
                 if (shadowed++ < 3) { l.shadows = LightShadows.Soft; l.shadowStrength = 0.75f; }
-                // a soft cone of light under the tube
-                var cone = Cone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.2f, 3.4f, 2.6f);
-                strips.Add(new Strip { light = l, mat = m, cone = cone, state = state, seed = k * 1.7f + 0.3f });
+                // a soft cone of light under the tube (the plan: a lit-air volume down to the floor, dust drifting in it)
+                var cone = lightPlan ? VolumeCone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.3f, 4.6f, FloorBelow(def, s) - (s.y + 8) / 100f)
+                                     : Cone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.2f, 3.4f, 2.6f);
+                if (lightPlan) { l.intensity = 32; l.range = 9; l.spotAngle = 80; l.innerSpotAngle = 34; }
+                Material pool = null;
+                if (lightPlan)
+                {
+                    // where the cone lands: a soft pool on the floor top
+                    var pg = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(pg.GetComponent<Collider>());
+                    pg.name = "Light Pool"; pg.transform.SetParent(transform, false);
+                    pg.transform.localPosition = new Vector3(s.x / 100f, -FloorBelow(def, s) + 0.006f, 0);
+                    pg.transform.localRotation = Quaternion.Euler(90, 0, 0); pg.transform.localScale = new Vector3(4.2f, LevelBuilder.Depth, 1);
+                    pool = LevelEffects.Additive(); pool.SetTexture("_BaseMap", SoftDot());
+                    pg.GetComponent<Renderer>().sharedMaterial = pool;
+                }
+                strips.Add(new Strip { light = l, mat = m, cone = cone, pool = pool, state = state, seed = k * 1.7f + 0.3f, volume = lightPlan });
             }
         }
 
@@ -362,7 +411,8 @@ namespace Rivet.Game
                     cl.transform.SetParent(transform, false);
                     cl.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 20, -1.0f);
                     cl.type = LightType.Point; cl.color = Emergency; cl.range = 5.5f; cl.intensity = 6f;
-                    Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), 0.9f, new Color(1f, 0.22f, 0.06f, 0.35f));
+                    Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
+                    if (lightPlan) { cl.range = 7.5f; cl.intensity = 7f; }
                     continue;
                 }
                 housings.Box(RivetSpace.ToWorld(p.x, p.y, WallZ - 0.08f), new Vector3(0.16f, 0.22f, 0.12f));
@@ -371,7 +421,7 @@ namespace Rivet.Game
                 l.transform.SetParent(transform, false);
                 l.transform.localPosition = RivetSpace.ToWorld(p.x, p.y + 20, -1.0f);
                 l.type = LightType.Point; l.color = Emergency; l.range = 5.5f; l.intensity = 6f;
-                Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), 0.9f, new Color(1f, 0.22f, 0.06f, 0.35f));
+                Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
             }
             housings.Build("Emergency Lamp Housings", transform, graphite);
             lens.Build("Emergency Lamps", transform, glow);
@@ -391,9 +441,10 @@ namespace Rivet.Game
                     k = n > 0.55f ? 1 : n > 0.45f ? (Mathf.PerlinNoise(t * 40, st.seed) > 0.5f ? 0.6f : 0.05f) : 0.04f;
                 }
                 else k = 0.94f + 0.06f * Mathf.PerlinNoise(t * 9 + st.seed, 0);
-                st.light.intensity = 14 * k;
+                st.light.intensity = (st.volume ? 32 : 14) * k;
                 st.mat.SetColor("_EmissionColor", StripWhite * 2.2f * k);
-                st.cone.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.07f * k));
+                if (st.volume) { st.cone.SetFloat("_Intensity", ConeIntensity * k); st.pool.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.22f * k)); }
+                else st.cone.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.07f * k));
             }
             if (s == null) return;
             UpdateMonitors(s, t);
@@ -477,6 +528,61 @@ namespace Rivet.Game
             var m = LevelEffects.Additive(); m.SetTexture("_BaseMap", LevelLighting.BeamTexture());
             go.AddComponent<MeshRenderer>().sharedMaterial = m;
             return m;
+        }
+
+        const float ConeIntensity = 0.2f, HaloPlan = 3.4f;   // the plan's cone brightness; emergency halos 3-4x the old 0.9
+
+        // the plan's light volume: the same trapezoid as Cone, drawn by Rivet/Light Cone (soft sides, dust noise)
+        Material VolumeCone(Vector3 top, float w0, float w1, float h)
+        {
+            var go = new GameObject("Light Volume"); go.transform.SetParent(transform, false); go.transform.localPosition = top;
+            var mesh = new UnityEngine.Mesh();
+            mesh.vertices = new[] { new Vector3(-w0 / 2, 0, 0), new Vector3(w0 / 2, 0, 0), new Vector3(w1 / 2, -h, 0), new Vector3(-w1 / 2, -h, 0) };
+            mesh.uv = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            mesh.RecalculateBounds();
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var m = new Material(Resources.Load<Shader>("RivetShaders/RivetLightCone")) { name = "Light Volume" };
+            m.SetColor("_Color", StripWhite); m.SetTexture("_NoiseTex", DustNoise()); m.SetTextureScale("_NoiseTex", new Vector2(0.45f, 0.3f)); m.SetFloat("_NoiseAmount", 0.35f); m.SetFloat("_Intensity", ConeIntensity);
+            m.SetFloat("_W0", w0); m.SetFloat("_W1", w1); m.SetFloat("_H", h);
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
+            return m;
+        }
+
+        // how far (world units) from a strip down to the first walkable top under it, else to Level 1's floor height
+        static float FloorBelow(LevelDef def, Vector3 strip)
+        {
+            float best = 460;
+            foreach (var poly in def.polys)
+                for (int i = 0; i < poly.Length; i++)
+                {
+                    var a = poly[i]; var b = poly[(i + 1) % poly.Length];
+                    if (Mathf.Abs(a.y - b.y) > 0.5f || a.y <= strip.y + 20) continue;
+                    if (strip.x < Mathf.Min(a.x, b.x) || strip.x > Mathf.Max(a.x, b.x)) continue;
+                    best = Mathf.Min(best, a.y);
+                }
+            return best / 100f;
+        }
+
+        // tileable value noise (alpha) for the light volumes' drifting dust
+        static Texture2D dustNoise;
+        static Texture2D DustNoise()
+        {
+            if (dustNoise) return dustNoise;
+            const int n = 128, g = 8;
+            var rng = new System.Random(7);
+            var lattice = new float[g, g];
+            for (int y = 0; y < g; y++) for (int x = 0; x < g; x++) lattice[x, y] = (float)rng.NextDouble();
+            dustNoise = new Texture2D(n, n, TextureFormat.Alpha8, false) { wrapMode = TextureWrapMode.Repeat, name = "Dust Noise" };
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                {
+                    float fx = x * g / (float)n, fy = y * g / (float)n;
+                    int x0 = (int)fx, y0 = (int)fy; float tx = Mathf.SmoothStep(0, 1, fx - x0), ty = Mathf.SmoothStep(0, 1, fy - y0);
+                    float v = Mathf.Lerp(Mathf.Lerp(lattice[x0, y0], lattice[(x0 + 1) % g, y0], tx), Mathf.Lerp(lattice[x0, (y0 + 1) % g], lattice[(x0 + 1) % g, (y0 + 1) % g], tx), ty);
+                    dustNoise.SetPixel(x, y, new Color(1, 1, 1, 0.35f + 0.65f * v));
+                }
+            dustNoise.Apply();
+            return dustNoise;
         }
 
         void Halo(Vector3 at, float size, Color c)
