@@ -505,7 +505,7 @@ namespace Rivet.Game
             // the test powers and their threats (sandbox)
             powerFx = def.powerWallJump || def.powerGlide || def.powerShield || def.powerBurst || def.zappers.Count + def.turrets.Count + def.bots.Count > 0
                     || sim.canGlide || sim.canBurst || def.cubby?.grants == "glide"
-                ? PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx) : null;
+                ? BuildPowerVisuals() : null;
             SetupCameraAndLights();
             vaultFx = vault ? DeepStorageVisuals.Build(def, levelRoot.transform, () => sim, fx, mode == Mode.Story ? levelIndex : -1, kit) : null;
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
@@ -1162,6 +1162,12 @@ namespace Rivet.Game
         }
 
         LevelLook look = new();
+
+        PowerVisuals BuildPowerVisuals()
+        {
+            PowerVisuals.FieldFlashes = mode == Mode.Story && levelIndex == 1;   // lighting plan prototype: Level 2 only until Matt approves
+            return PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx);
+        }
 
         void SetupCameraAndLights()
         {

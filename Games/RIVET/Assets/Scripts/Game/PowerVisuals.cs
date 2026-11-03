@@ -39,7 +39,10 @@ namespace Rivet.Game
         Light burstLight; Transform burstGlow; Material burstGlowMat;
         float burstAge = 99, restrikeT, facing = 1;
 
-        class ZapperView { public ZapperDef def; public LineRenderer arc; public Light light; public bool was; }
+        class ZapperView { public ZapperDef def; public LineRenderer arc; public Light light, floorLight; public Material wallGlow; public bool was; }
+        // Deep Storage lighting plan, Level 2 prototype (set by RivetGame; not yet approved by Matt): each live field
+        // flashes white-blue light onto the floor and the wall behind it, so its rhythm reads from the light alone
+        public static bool FieldFlashes;
         readonly List<ZapperView> zappers = new();
         readonly List<Light> turretFlash = new();
         readonly List<Transform> boltPool = new();
@@ -135,7 +138,15 @@ namespace Rivet.Game
                     Prim(PrimitiveType.Cylinder, "Zapper Coil", transform, RivetSpace.ToWorld(z.x, top ? y + 20 : y - 20, -0.05f), new Vector3(0.07f, 0.06f, 0.07f), coil);
                 }
                 var view = new ZapperView { def = z, arc = Line("Zapper Arc", 14, 0.03f, ArcWhite) };
-                view.light = PointLight(transform, RivetSpace.ToWorld(z.x, (z.yTop + z.yBottom) / 2, -1.1f), new Color(0.55f, 0.8f, 1f), 2.4f, 0);
+                view.light = PointLight(transform, RivetSpace.ToWorld(z.x, (z.yTop + z.yBottom) / 2, -1.1f), new Color(0.55f, 0.8f, 1f), FieldFlashes ? 3.4f : 2.4f, 0);
+                if (FieldFlashes)
+                {
+                    view.floorLight = PointLight(transform, RivetSpace.ToWorld(z.x, z.yBottom - 12, -1.0f), new Color(0.6f, 0.84f, 1f), 3f, 0);
+                    var glow = Prim(PrimitiveType.Quad, "Field Wall Glow", transform, RivetSpace.ToWorld(z.x, (z.yTop + z.yBottom) / 2, LevelDressing.WallZ - 0.25f),
+                                    new Vector3(1.8f, (z.yBottom - z.yTop) / 100f + 1.2f, 1), LevelEffects.Additive());
+                    view.wallGlow = glow.GetComponent<Renderer>().sharedMaterial;
+                    view.wallGlow.SetColor("_BaseColor", new Color(0.55f, 0.8f, 1f, 0));
+                }
                 zappers.Add(view);
             }
 
@@ -354,7 +365,15 @@ namespace Rivet.Game
             {
                 bool live = s.ZapperOn(z.def);
                 z.arc.enabled = live;
-                z.light.intensity = live ? 2.2f + Random.value : 0;
+                if (z.floorLight)
+                {
+                    // the flash: a jittering glare with the odd hard burst, gone the moment the field drops
+                    float flash = live ? 0.6f + 0.4f * Mathf.PerlinNoise(Time.time * 25, z.def.x) + (Random.value < 0.08f ? 1.4f : 0) : 0;
+                    z.light.intensity = 3.6f * flash;
+                    z.floorLight.intensity = 4.2f * flash;
+                    z.wallGlow.SetColor("_BaseColor", new Color(0.55f, 0.8f, 1f, 0.16f * flash));
+                }
+                else z.light.intensity = live ? 2.2f + Random.value : 0;
                 if (live)
                 {
                     var a = RivetSpace.ToWorld(z.def.x, z.def.yTop + 20, -0.05f); var b = RivetSpace.ToWorld(z.def.x, z.def.yBottom - 20, -0.05f);
