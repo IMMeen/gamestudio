@@ -180,7 +180,6 @@ namespace Rivet.Game
             Material Dusty(Material m) => m && m.name == "Vault_Panel" && vaultPanelDusty ? vaultPanelDusty : m;
 
             var rng = new System.Random(1000 + seed);
-            float floorY = -460 / 100f;
             int cols = Mathf.CeilToInt((x1 - x0) / 100f / HexW), rows = Mathf.CeilToInt((bottom - top) / 100f / (HexR * 1.5f));
             for (int row = 0; row < rows; row++)
                 for (int col = 0; col < cols; col++)
