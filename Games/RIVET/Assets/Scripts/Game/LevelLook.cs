@@ -27,10 +27,10 @@ namespace Rivet.Game
             // light (DeepStorageVisuals), with no skylights and no warm lamps
             // (brighter since v0.8.1, Matt: the dark is kept for The Watcher's Well)
             0 => new LevelLook { temperature = -14, saturation = -14, exposure = 0.6f, lampScale = 0, stasisGlow = true, lift = -0.005f },  // Stasis Vault: the dead cradle's last blue (lighting plan prototype: true blacks)
-            1 => new LevelLook { temperature = -18, saturation = -16, exposure = 0.6f, lampScale = 0 },           // Security Corridor
-            2 => new LevelLook { temperature = -10, saturation = -12, exposure = 0.6f, lampScale = 0 },           // Sentry Halls
-            3 => new LevelLook { temperature = -16, saturation = -14, exposure = 0.65f, lampScale = 0 },          // Drone Shaft
-            4 => new LevelLook { temperature = -6, tint = 10, saturation = -10, exposure = 0.05f, lampScale = 0 }, // Watcher's Well: dark, magenta
+            1 => new LevelLook { temperature = -18, saturation = -16, exposure = 0.6f, lampScale = 0, lift = -0.005f },           // Security Corridor
+            2 => new LevelLook { temperature = -10, saturation = -12, exposure = 0.6f, lampScale = 0, lift = -0.005f },           // Sentry Halls
+            3 => new LevelLook { temperature = -16, saturation = -14, exposure = 0.65f, lampScale = 0, lift = -0.005f },          // Drone Shaft
+            4 => new LevelLook { temperature = -6, tint = 10, saturation = -10, exposure = 0.05f, lampScale = 0 },   // no lift: the Well is already the dark one (its magenta-only key is a separate, unapproved feature) // Watcher's Well: dark, magenta
             // Act Two, the warehouse
             5 => new LevelLook { dockDoor = true, temperature = 6 },                                         // Loading Floor
             6 => new LevelLook { acidScale = 1.4f, lampScale = 0.8f, tint = -6 },                           // Spillway: the acid pits light the floor

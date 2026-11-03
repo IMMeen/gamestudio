@@ -44,9 +44,10 @@ namespace Rivet.Game
             MakeMaterials();
             // Levels 1-4 brighter (Matt), cold fill; The Watcher's Well stays the dark one
             bool well = def.watcher != null;
-            // the lighting plan (art pass Phase 1 item 3), Level 1 first: the fixtures are the light and the frame is
-            // allowed to fall to true black between them (low ambient, volumetric cones, big emergency halos)
-            v.lightPlan = levelIndex == 0;
+            // the lighting plan (art pass Phase 1 item 3; Matt approved the Level 1 recipe 2026-11-03, every vault level):
+            // the fixtures are the light and the frame falls to true black between them (low ambient, volumetric
+            // cones, floor pools, big emergency halos)
+            v.lightPlan = true;
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
@@ -378,11 +379,12 @@ namespace Rivet.Game
                 l.type = LightType.Spot; l.color = StripWhite; l.range = 8f; l.intensity = 14; l.spotAngle = 100; l.innerSpotAngle = 40;
                 if (shadowed++ < 3) { l.shadows = LightShadows.Soft; l.shadowStrength = 0.75f; }
                 // a soft cone of light under the tube (the plan: a lit-air volume down to the floor, dust drifting in it)
-                var cone = lightPlan ? VolumeCone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.3f, 4.6f, FloorBelow(def, s) - (s.y + 8) / 100f)
+                float drop = Mathf.Min(FloorBelow(def, s) - (s.y + 8) / 100f, MaxConeDrop);   // the shaft's strips: no 15 m cones
+                var cone = lightPlan ? VolumeCone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.3f, Mathf.Lerp(1.3f, 4.6f, drop / 4.2f), drop)
                                      : Cone(RivetSpace.ToWorld(s.x, s.y + 8, 0.6f), 1.2f, 3.4f, 2.6f);
                 if (lightPlan) { l.intensity = 32; l.range = 9; l.spotAngle = 80; l.innerSpotAngle = 34; }
                 Material pool = null;
-                if (lightPlan)
+                if (lightPlan && FloorBelow(def, s) - (s.y + 8) / 100f <= MaxConeDrop)
                 {
                     // where the cone lands: a soft pool on the floor top
                     var pg = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(pg.GetComponent<Collider>());
@@ -443,7 +445,7 @@ namespace Rivet.Game
                 else k = 0.94f + 0.06f * Mathf.PerlinNoise(t * 9 + st.seed, 0);
                 st.light.intensity = (st.volume ? 32 : 14) * k;
                 st.mat.SetColor("_EmissionColor", StripWhite * 2.2f * k);
-                if (st.volume) { st.cone.SetFloat("_Intensity", ConeIntensity * k); st.pool.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.22f * k)); }
+                if (st.volume) { st.cone.SetFloat("_Intensity", ConeIntensity * k); if (st.pool) st.pool.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.22f * k)); }
                 else st.cone.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.07f * k));
             }
             if (s == null) return;
@@ -530,6 +532,7 @@ namespace Rivet.Game
             return m;
         }
 
+        const float MaxConeDrop = 4.5f;
         const float ConeIntensity = 0.2f, HaloPlan = 3.4f;   // the plan's cone brightness; emergency halos 3-4x the old 0.9
 
         // the plan's light volume: the same trapezoid as Cone, drawn by Rivet/Light Cone (soft sides, dust noise)
@@ -550,19 +553,7 @@ namespace Rivet.Game
         }
 
         // how far (world units) from a strip down to the first walkable top under it, else to Level 1's floor height
-        static float FloorBelow(LevelDef def, Vector3 strip)
-        {
-            float best = 460;
-            foreach (var poly in def.polys)
-                for (int i = 0; i < poly.Length; i++)
-                {
-                    var a = poly[i]; var b = poly[(i + 1) % poly.Length];
-                    if (Mathf.Abs(a.y - b.y) > 0.5f || a.y <= strip.y + 20) continue;
-                    if (strip.x < Mathf.Min(a.x, b.x) || strip.x > Mathf.Max(a.x, b.x)) continue;
-                    best = Mathf.Min(best, a.y);
-                }
-            return best / 100f;
-        }
+        static float FloorBelow(LevelDef def, Vector3 strip) => (TopBelow(def, strip.x, strip.y + 20) ?? strip.y + 1000) / 100f;   // none (the shaft): far below
 
         // tileable value noise (alpha) for the light volumes' drifting dust
         static Texture2D dustNoise;
