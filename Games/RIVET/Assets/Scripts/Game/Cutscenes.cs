@@ -485,11 +485,13 @@ namespace Rivet.Game
             foreach (var m in new[] { rig.eyeGlass, rig.irisMat, rig.pupilMat }) m.SetColor("_EmissionColor", Color.black);
             rig.SetLenses(Color.black);
             rig.pupil.gameObject.SetActive(false);
+            rig.SetDamage(3); rig.SetVeins(0);   // the wreck shows all its damage, the veins dead
+            foreach (var wm in rig.weakMats) wm.SetColor("_EmissionColor", Color.black);
             float[] roots = { -2.1f, -1.3f, -0.5f, 0.5f, 1.3f, 2.1f };
             for (int i = 0; i < rig.tentacles.Count; i++)
             {
                 rig.tentacleMats[i].SetColor("_EmissionColor", Color.black);
-                var r = t.InverseTransformPoint(rig.root.TransformPoint(new Vector3(roots[i] * 0.55f, -1.1f, -0.4f)));
+                var r = t.InverseTransformPoint(rig.root.TransformPoint(WatcherVisuals.SocketLocal(roots[i] * 100, rig.ceramic)));
                 var tip = new Vector3(r.x + 1.2f + i * 0.35f, 0.1f, -0.3f - i * 0.08f);
                 WatcherVisuals.Lay(rig, i, WatcherVisuals.Curve(r, r + new Vector3(0.4f, -0.5f, 0), tip + new Vector3(-0.6f, 0.4f, 0), tip));
             }

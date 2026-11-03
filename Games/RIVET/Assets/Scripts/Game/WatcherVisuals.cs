@@ -5,11 +5,14 @@ using UnityEngine;
 
 namespace Rivet.Game
 {
-    // The Watcher, concept v0.3 (Docs/TheWatcher_Concept_v0.3.png; the cutscene review's remodel): a heavy armoured
-    // mantle with panel gaps, vents, cable sockets, rust and oil streaks, hanging from cable bundles; an armoured face plate
-    // around one great eye with a magenta iris and four smaller lenses; a collar below with six tentacles, each one
-    // skinned, banded steel tube on a chain of bones (Lay drives them). The hull is a Blender model
-    // (Tools/Blender/build_watcher.py -> Resources/RivetWatcher/Watcher.fbx); without it the old primitives stand in.
+    // The Watcher, concept v0.5 (Docs/TheWatcher_Concept_v0.5.png; Matt approved it with magenta veins, 2026-11-03): one
+    // continuous ceramic body, a shark-fin mantle running down into the eye section, the great eye flush in its front
+    // behind an 8-blade mechanical iris, four side lenses, magenta LED veins pulsing up the body from the eye; a collar
+    // below with six ring-chain tentacles (white ceramic rings over a cable core, brass every 4th ring, a weak-point
+    // joint 60% down that pulses while pinned), each skinned to a chain of bones Lay drives. The hull is a Blender model
+    // (Tools/Blender/build_watcher_ceramic.py -> Resources/RivetWatcher/WatcherCeramic.fbx); without it the old
+    // primitives stand in. It shows its damage: after 2 broken tentacles a cracked mantle and a dead side lens, after 4
+    // a flickering iris, a snapped swinging cable and smoke, and a cracked eye when it dies.
     // Only the eye and the tentacles fit in the view; the mantle rises into the dark. The rig (WatcherRig) is shared
     // with the teleporter cutscene, which poses it wrecked.
     //
@@ -27,11 +30,47 @@ namespace Rivet.Game
             public Transform root, iris, pupil;
             public Material eyeGlass, irisMat, pupilMat, lensMat;   // lensMat: the first of the four small lenses
             public readonly List<Material> lensMats = new();
-            public void SetLenses(Color c) { foreach (var m in lensMats) m.SetColor("_EmissionColor", c); }
+            public int deadLens = -1;                                // damage state 1 kills one side lens
+            public void SetLenses(Color c) { for (int i = 0; i < lensMats.Count; i++) lensMats[i].SetColor("_EmissionColor", i == deadLens ? Color.black : c); }
             public readonly List<Transform[]> tentacles = new();
             public readonly List<Material> tentacleMats = new();
             public readonly List<Transform> tips = new();
+            // concept v0.5: the iris blades, the veins, the weak-point joints and the damage pieces
+            public bool ceramic;
+            public readonly List<Transform> blades = new();
+            public readonly List<Material> veinMats = new(); public readonly List<Color> veinBase = new();
+            public readonly List<Material> weakMats = new();
+            public GameObject dmgCrack, dmgCable, dmgEyeCrack;
+            public int damage;
+
+            // 1 = open (watching), 0 = closed to a pinpoint (the Eye Blast tell)
+            public void SetIris(float open)
+            {
+                if (blades.Count == 0) { iris.localScale = new Vector3(0.35f + 0.55f * open, 0.01f, 0.35f + 0.55f * open); return; }
+                foreach (var b in blades) b.localRotation = Quaternion.Euler(0, 0, IrisSign * (30 + 40 * Mathf.Clamp01(open)));
+            }
+
+            // the eye's look toward a point (rig-local offset): the hot core drifts inside the iris
+            public void Gaze(Vector3 g)
+            {
+                if (blades.Count == 0) { iris.localPosition = new Vector3(0, 0, -0.36f) + g; pupil.localPosition = new Vector3(0, 0, -0.37f) + g * 1.15f; return; }
+                pupil.localPosition = g * 0.6f;
+            }
+
+            public void SetVeins(float k) { for (int i = 0; i < veinMats.Count; i++) veinMats[i].SetColor("_EmissionColor", veinBase[i] * k); }
+            public void SetWeak(int i, float k) { if (i < weakMats.Count) weakMats[i].SetColor("_EmissionColor", new Color(0.6f, 0.82f, 1f) * k); }
+
+            // 0 intact; 1 after two tentacles (cracked mantle, a dead side lens); 2 after four (the snapped cable too); 3 the eye cracks
+            public void SetDamage(int level)
+            {
+                damage = level;
+                if (dmgCrack) dmgCrack.SetActive(level >= 1);
+                if (dmgCable) dmgCable.SetActive(level >= 2);
+                if (dmgEyeCrack) dmgEyeCrack.SetActive(level >= 3);
+                deadLens = level >= 1 ? 1 : -1;
+            }
         }
+        const float IrisSign = 1;
 
         Func<RivetSim> sim;
         LevelEffects fx;
@@ -85,29 +124,162 @@ namespace Rivet.Game
             r.root = new GameObject("Watcher").transform;
             r.root.SetParent(parent, false);
             var body = new GameObject("Body").transform; body.SetParent(r.root, false);
-            var hull = Resources.Load<GameObject>("RivetWatcher/Watcher");
-            if (hull)
-                foreach (var part in new[] { "Watcher_Mantle", "Watcher_FacePlate", "Watcher_Collar", "Watcher_Cables" })
-                {
-                    var src = hull.transform.Find(part);
-                    if (src) { var go = Instantiate(src.gameObject, body, false); go.name = part; go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.identity; }
-                }
-            else BuildPrimitiveHull(body);
-            BuildEye(r, body);
+            var hull = Resources.Load<GameObject>(CeramicPath);
+            if (hull) BuildCeramic(r, body, hull);
+            else { BuildPrimitiveHull(body); BuildEye(r, body); }
             // the collar's six tentacles: one skinned, banded tube each
             float[] roots = { -2.1f, -1.3f, -0.5f, 0.5f, 1.3f, 2.1f };
             for (int i = 0; i < roots.Length; i++)
             {
                 if (!hull) Part(PrimitiveType.Sphere, "Socket", body, new Vector3(roots[i] * 0.55f, -1.1f, 0.35f), Vector3.one * 0.24f, steel);
-                var mat = Lit("Tentacle", new Color(0.66f, 0.67f, 0.7f), 0.3f, 0.12f, Crackle * 0f);
+                var mat = Lit("Tentacle", TentacleWhite, 0.05f, 0.35f, Crackle * 0f);
                 r.tentacleMats.Add(mat);
-                r.tentacles.Add(TentacleTube(r.root, mat, i));
+                if (r.ceramic)
+                {
+                    var weak = Lit("Weak Point", Color.black, 0, 0.3f, new Color(0.6f, 0.82f, 1f) * 0.6f);
+                    r.weakMats.Add(weak);
+                    r.tentacles.Add(RingChain(r.root, mat, weak, i));
+                }
+                else r.tentacles.Add(TentacleTube(r.root, mat, i));
                 var tip = new GameObject("Electrode").transform; tip.SetParent(r.root, false);
                 Part(PrimitiveType.Sphere, "Electrode", tip, Vector3.zero, new Vector3(0.12f, 0.2f, 0.12f), steel);
                 Part(PrimitiveType.Sphere, "Spark", tip, new Vector3(0, -0.1f, 0), Vector3.one * 0.07f, Lit("Electrode Glow", Color.black, 0, 0.1f, Crackle * 3f));
                 r.tips.Add(tip);
             }
             return r;
+        }
+
+        public const string CeramicPath = "RivetWatcher/WatcherCeramic";
+        public static readonly Color TentacleWhite = new(0.66f, 0.67f, 0.68f);
+        static Material brass, coreCable;
+
+        // the sockets on the collar, rig-local: the sim's tentacle roots (px from the centre) scaled onto the body
+        public static Vector3 SocketLocal(float rootDX, bool ceramic) =>
+            ceramic ? new Vector3(rootDX / 100f * 0.36f, -1.3f, -0.2f) : new Vector3(rootDX / 100f * 0.55f, -1.1f, -0.55f);
+
+        static void BuildCeramic(WatcherRig r, Transform body, GameObject hull)
+        {
+            r.ceramic = true;
+            Transform Add(string n, Transform parent)
+            {
+                var src = hull.transform.Find(n); if (!src) return null;
+                var go = Instantiate(src.gameObject, parent, false); go.name = n;
+                return go.transform;
+            }
+            Material Instance(Renderer rd, string name)
+            {
+                var mats = rd.materials;   // per-rig copies: each Watcher drives its own glow
+                foreach (var m in mats) if (m.name.StartsWith(name)) return m;
+                return null;
+            }
+            foreach (var n in new[] { "WC_Mantle", "WC_Stencil", "WC_Crack", "WC_Housing", "WC_Collar", "WC_Cables" }) Add(n, body);
+            r.dmgCrack = Add("WC_Dmg1_Crack", body)?.gameObject; r.dmgCable = Add("WC_Dmg2_Cable", body)?.gameObject; r.dmgEyeCrack = Add("WC_Dmg3_EyeCrack", body)?.gameObject;
+            r.SetDamage(0);
+            for (int i = 0; i < 4; i++)
+            {
+                var lens = Add("WC_SideLens_" + i, body);
+                r.lensMats.Add(lens.GetComponent<Renderer>().material);
+            }
+            r.lensMat = r.lensMats[0];
+            // the eye's glass: a faint additive sheen (an opaque dome would hide the iris behind it)
+            var glass = Add("WC_EyeGlass", body);
+            r.eyeGlass = LevelEffects.Additive(); r.eyeGlass.SetTexture("_BaseMap", Texture2D.whiteTexture); r.eyeGlass.SetColor("_BaseColor", new Color(0.35f, 0.08f, 0.25f, 0.18f));
+            glass.GetComponent<Renderer>().sharedMaterial = r.eyeGlass;
+            r.pupil = Add("WC_Pupil", body);
+            var pr = r.pupil.GetComponent<Renderer>();
+            r.pupilMat = Instance(pr, "WC_Pupil"); r.irisMat = Instance(pr, "WC_IrisGlow");
+            r.iris = new GameObject("Iris").transform; r.iris.SetParent(body, false);
+            for (int k = 0; k < 8; k++) r.blades.Add(Add("WC_IrisBlade_" + k, r.iris));
+            r.SetIris(1);
+            var veins = Add("WC_Veins", body);
+            if (veins)
+                foreach (var m in veins.GetComponent<Renderer>().materials)
+                    if (m.name.StartsWith("WC_Vein")) { r.veinMats.Add(m); r.veinBase.Add(m.GetColor("_EmissionColor")); }
+            if (!brass) brass = Lit("Tentacle Brass", new Color(0.72f, 0.52f, 0.22f), 0.9f, 0.5f);
+            if (!coreCable) coreCable = Lit("Tentacle Core", new Color(0.04f, 0.04f, 0.045f), 0.2f, 0.3f);
+        }
+
+        // A ring-chain tentacle (concept v0.5): a thin cable core skinned smoothly along the bones, and on each bone a
+        // short ceramic ring (brass every 4th) held rigidly to it, so when the bones spread the gaps open on the core; a
+        // glowing weak-point joint 60% of the way down. Bind pose hangs straight down from the root at RingStep.
+        const float RingStep = 0.2f;
+        static Transform[] RingChain(Transform root, Material ceramicMat, Material weakMat, int index)
+        {
+            var go = new GameObject("Tentacle " + index); go.transform.SetParent(root, false);
+            var bones = new Transform[Segments + 1];
+            var bind = new Matrix4x4[Segments + 1];
+            for (int k = 0; k <= Segments; k++)
+            {
+                bones[k] = new GameObject("Bone " + k).transform; bones[k].SetParent(root, false);
+                bones[k].localPosition = new Vector3(0, -k * RingStep, 0);
+                bind[k] = Matrix4x4.Translate(new Vector3(0, k * RingStep, 0));
+            }
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var w = new List<BoneWeight>();
+            var tris = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>() };   // ceramic, brass, core, weak
+            const int Sides = 14;
+            int weakBone = Mathf.RoundToInt(Segments * 0.6f);
+            void Ring(int bone, float y0, float y1, float rad, int sub)
+            {
+                int b = v.Count;
+                for (int j = 0; j <= Sides; j++)
+                {
+                    float a = j * Mathf.PI * 2 / Sides; var d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                    foreach (var (y, rr) in new[] { (y0, rad * 0.82f), (y0 - 0.012f, rad), (y1 + 0.012f, rad), (y1, rad * 0.82f) })
+                    { v.Add(new Vector3(0, y, 0) + d * rr); n.Add(d); w.Add(new BoneWeight { boneIndex0 = bone, weight0 = 1 }); }
+                }
+                for (int j = 0; j < Sides; j++)
+                    for (int q = 0; q < 3; q++)
+                    {
+                        int a0 = b + j * 4 + q, a1 = a0 + 4;
+                        tris[sub].AddRange(new[] { a0, a1, a0 + 1, a0 + 1, a1, a1 + 1 });
+                    }
+                // caps (the lips' inner faces are hidden by the core)
+                int c0 = v.Count; v.Add(new Vector3(0, y0, 0)); n.Add(Vector3.up); w.Add(new BoneWeight { boneIndex0 = bone, weight0 = 1 });
+                int c1 = v.Count; v.Add(new Vector3(0, y1, 0)); n.Add(Vector3.down); w.Add(new BoneWeight { boneIndex0 = bone, weight0 = 1 });
+                for (int j = 0; j < Sides; j++)
+                {
+                    tris[sub].AddRange(new[] { c0, b + (j + 1) * 4, b + j * 4 });
+                    tris[sub].AddRange(new[] { c1, b + j * 4 + 3, b + (j + 1) * 4 + 3 });
+                }
+            }
+            for (int k = 1; k <= Segments; k++)
+            {
+                float y = -k * RingStep, rad = Mathf.Lerp(0.135f, 0.075f, k / (float)Segments);
+                if (k == weakBone) Ring(k, y + 0.07f, y - 0.07f, rad * 1.18f, 3);
+                else if (k < Segments) Ring(k, y + 0.06f, y - 0.06f, rad, k % 4 == 0 ? 1 : 0);
+            }
+            // the core: a smooth cable from root to tip, blended between bones so it stretches with them
+            const int CoreSides = 8, Sub = 3;
+            int rings = Segments * Sub + 1, cb = v.Count;
+            for (int q = 0; q < rings; q++)
+            {
+                float sPos = q / (float)Sub; int k0 = Mathf.Min(Mathf.FloorToInt(sPos), Segments - 1); float f = sPos - k0;
+                float rad = Mathf.Lerp(0.055f, 0.03f, sPos / Segments);
+                for (int j = 0; j <= CoreSides; j++)
+                {
+                    float a = j * Mathf.PI * 2 / CoreSides; var d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                    v.Add(new Vector3(0, -sPos * RingStep, 0) + d * rad); n.Add(d);
+                    w.Add(new BoneWeight { boneIndex0 = k0, weight0 = 1 - f, boneIndex1 = k0 + 1, weight1 = f });
+                }
+            }
+            for (int q = 0; q < rings - 1; q++)
+                for (int j = 0; j < CoreSides; j++)
+                {
+                    int a = cb + q * (CoreSides + 1) + j, b2 = a + CoreSides + 1;
+                    tris[2].AddRange(new[] { a, a + 1, b2, a + 1, b2 + 1, b2 });
+                }
+            var mesh = new Mesh { name = "Ring Chain", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(v); mesh.SetNormals(n); mesh.boneWeights = w.ToArray();
+            mesh.subMeshCount = 4;
+            for (int i = 0; i < 4; i++) mesh.SetTriangles(tris[i], i);
+            mesh.bindposes = bind;
+            mesh.RecalculateBounds();
+            var smr = go.AddComponent<SkinnedMeshRenderer>();
+            smr.sharedMesh = mesh; smr.bones = bones; smr.rootBone = bones[0];
+            foreach (var m in new[] { ceramicMat, brass, coreCable, weakMat }) m.SetFloat("_Cull", 0);   // both faces: the rings are seen end-on as they curl
+            smr.sharedMaterials = new[] { ceramicMat, brass, coreCable, weakMat };
+            smr.updateWhenOffscreen = true; smr.quality = SkinQuality.Bone2;
+            return bones;
         }
 
         // A tentacle: a banded steel tube (radius 0.1 at the root to 0.055 at the tip, a raised band on every segment)
@@ -253,6 +425,14 @@ namespace Rivet.Game
             }
             for (int i = 0; i < RivetSim.WATCHER_HP; i++) v.pose[i] = v.RestPose(i, 0);
             v.WellDressing();
+            if (v.rig.ceramic)
+            {
+                v.DamageSmoke();
+                // a dim cold key from above the arena on the body, so the white ceramic still reads white under the eye's magenta
+                var key = new GameObject("Watcher Key").AddComponent<Light>();
+                key.transform.SetParent(v.rig.root, false); key.transform.localPosition = new Vector3(-1.5f, 2.2f, -2.6f);
+                key.type = LightType.Point; key.color = new Color(0.75f, 0.84f, 1f); key.range = 9f; key.intensity = 6f;
+            }
             // the blast doors LevelBuilder built at full height, and an amber warning lamp for the right door's rise
             var s = sim();
             var built = parent.Find(s.level.name);
@@ -330,7 +510,8 @@ namespace Rivet.Game
             rig.eyeGlass.SetColor("_EmissionColor", Magenta * (t < EyeOpensAt ? 0.03f : 0.25f));   // dark until it opens
             rig.pupilMat.SetColor("_EmissionColor", Magenta * 6f * open * flare);
             rig.pupil.gameObject.SetActive(open > 0.05f);
-            rig.iris.localScale = new Vector3(0.3f + 0.6f * open, 0.01f, 0.3f + 0.6f * open);
+            if (rig.ceramic) rig.SetIris(open); else rig.iris.localScale = new Vector3(0.3f + 0.6f * open, 0.01f, 0.3f + 0.6f * open);
+            rig.SetVeins(t < EyeOpensAt ? 0.05f + 0.1f * Mathf.Clamp01((t - LensesAt) / 0.8f) : 1.6f * flare / 2.5f + 0.4f);   // the veins light up the body from the eye
             eyeLight.intensity = t < EyeOpensAt ? 0 : 7 * flare;
             if (open >= 1 && !eyeOpened) { eyeOpened = true; if (fx) fx.Sparks(rig.pupil.position, 30, Magenta); }
             if (t < EyeOpensAt) eyeOpened = false;
@@ -339,8 +520,7 @@ namespace Rivet.Game
             float over = lockK < 1 ? Mathf.SmoothStep(0, 1.12f, lockK) : 1 + 0.12f * Mathf.Exp(-(t - EyeOpensAt - 0.3f) * 8) * Mathf.Cos((t - EyeOpensAt - 0.3f) * 20);
             var toHim = rig.root.InverseTransformPoint(RivetWorld); toHim.z = 0;
             var gaze = Vector3.ClampMagnitude(toHim * 0.06f, 0.28f) * over + new Vector3(0.12f, 0.05f, 0) * (1 - lockK);
-            rig.iris.localPosition = new Vector3(0, 0, -0.36f) + gaze;
-            rig.pupil.localPosition = new Vector3(0, 0, -0.37f) + gaze * 1.15f;
+            rig.Gaze(gaze);
             // tentacles: coiled under the collar; each uncoils on its turn with a whip at the tip, rears and writhes; by
             // the cut back to play they're in their first attack pose (the outer pair half reared)
             for (int i = 0; i < w.tentacles.Count; i++)
@@ -361,7 +541,7 @@ namespace Rivet.Game
                 Lay(rig, i, p);
                 if (uk >= 0.55f && !whipped[i]) { whipped[i] = true; if (fx) { fx.Sparks(rig.tips[i].position, 14, Crackle); fx.Sparks(rig.tips[i].position, 6, Color.white); } }
                 if (t < u0) whipped[i] = false;
-                rig.tentacleMats[i].color = new Color(0.66f, 0.67f, 0.7f);
+                rig.tentacleMats[i].color = TentacleWhite;
                 float crackle = t > u0 && t < BackAt ? 0.35f + 0.9f * Mathf.PerlinNoise(t * 30, i) : 0.1f;
                 rig.tentacleMats[i].SetColor("_EmissionColor", Crackle * crackle);
                 if (fx && t > u0 && t < BackAt && UnityEngine.Random.value < 0.12f) fx.Sparks(rig.tips[i].position, 1, Crackle);
@@ -433,7 +613,7 @@ namespace Rivet.Game
             return Curve(r, r + new Vector3(side * (0.3f + 0.4f * b), -1.3f, 0), tip + new Vector3(-side * 0.6f * a, -1.0f - 0.4f * b, 0), tip);
         }
 
-        Vector3 Root(int i) => rig.root.localPosition + new Vector3((w.tentacles[i].rootX - w.def.cx) / 100f * 0.55f, -1.1f, -0.55f);   // the sockets on the collar
+        Vector3 Root(int i) => rig.root.localPosition + SocketLocal(w.tentacles[i].rootX - w.def.cx, rig.ceramic);   // the sockets on the collar
         float FloorY => -w.def.y / 100f;
 
         Vector3[] RestPose(int i, float t)
@@ -576,23 +756,33 @@ namespace Rivet.Game
                     crackle += Mathf.PerlinNoise(t * 25, i * 3) > 0.7f ? 0.9f : 0;
                     if (fx && UnityEngine.Random.value < 0.18f) fx.Sparks(rig.tentacles[i][UnityEngine.Random.Range(3, Segments)].position, 2, new Color(1f, 0.62f, 0.3f));
                 }
-                else rig.tentacleMats[i].color = new Color(0.66f, 0.67f, 0.7f);
+                else rig.tentacleMats[i].color = TentacleWhite;
                 rig.tentacleMats[i].SetColor("_EmissionColor", (tn.damaged ? new Color(1f, 0.55f, 0.3f) : Crackle) * crackle);
                 joints[i].gameObject.SetActive(false);
+                // the weak point: dim at rest, pulsing hard while pinned (the Slam target), dead once it's broken
+                rig.SetWeak(i, tn.state == RivetSim.TentacleState.Broken ? 0 : tn.state == RivetSim.TentacleState.Pinned ? 2.5f + 2.5f * Mathf.Sin(t * 9) : 0.6f);
             }
+            UpdateDamage(dt, t);
 
             // the eye: the iris closes to a pinpoint through the charge, then the ray sweeps
             float open = 1;
             bool sweeping = w.blast == RivetSim.BlastState.Sweep;
             if (w.blast == RivetSim.BlastState.Charge) open = Mathf.Lerp(1, 0.15f, w.blastT / RivetSim.ChargeTime(w.Phase));
             else if (sweeping) open = 0.15f;
-            rig.iris.localScale = new Vector3(0.35f + 0.55f * open, 0.01f, 0.35f + 0.55f * open);
+            // damage state 2 on: the iris flickers, catching and slipping
+            float flick = rig.damage >= 2 && Mathf.PerlinNoise(t * 6, 7) > 0.72f ? 0.25f + 0.5f * Mathf.PerlinNoise(t * 40, 3) : 1;
+            rig.SetIris(open * flick + (1 - flick) * 0.6f);
             float hot = w.blast == RivetSim.BlastState.None ? 1 : 1 + 4 * (1 - open);
             rig.pupilMat.SetColor("_EmissionColor", Magenta * (3 + 3 * hot));
             rig.irisMat.SetColor("_EmissionColor", Magenta * (w.Fighting ? 1.6f : 0.6f) * hot * 0.6f);
             rig.SetLenses(Magenta * (w.Fighting ? 3f : 1.5f) * (0.8f + 0.2f * Mathf.Sin(t * 2)));
             rig.eyeGlass.SetColor("_EmissionColor", Magenta * 0.25f);
-            eyeLight.intensity = 2.5f + 2 * (hot - 1);
+            // the eye's light follows the iris: dim while it watches, ramping through the charge, flashing with the blast
+            eyeLight.intensity = rig.ceramic
+                ? (sweeping ? 8f + 3f * Mathf.PerlinNoise(t * 30, 1) : w.blast == RivetSim.BlastState.Charge ? Mathf.Lerp(1.8f, 7f, 1 - open) : 1.8f) * (rig.damage >= 2 ? Mathf.Lerp(0.6f, 1, flick) : 1)
+                : 2.5f + 2 * (hot - 1);
+            // the veins: a slow pulse up the body, brighter through the charge
+            rig.SetVeins((0.75f + 0.25f * Mathf.Sin(t * 1.6f)) * (w.blast == RivetSim.BlastState.None ? 1 : 1 + 1.5f * (1 - open)));
             beam.gameObject.SetActive(sweeping); floorGlow.gameObject.SetActive(sweeping);
             if (sweeping)
             {
@@ -620,8 +810,9 @@ namespace Rivet.Game
             }
             else beamLight.intensity = 0;
 
-            // a slow menacing drift
+            // a slow menacing drift and a 4.2 s sway on its cables (the tentacles keep their own, out of phase)
             rig.root.localPosition = rigHome + new Vector3(0, 0.05f * Mathf.Sin(t * 0.6f), 0);
+            rig.root.localRotation = rig.ceramic ? Quaternion.Euler(0, 0, 1.1f * Mathf.Sin(t * Mathf.PI * 2 / 4.2f)) : Quaternion.identity;
         }
 
         // the second Slam breaks it: the dead end drops where it was pinned
@@ -663,6 +854,8 @@ namespace Rivet.Game
                 return;
             }
             // the eye shatters dark and it tears loose: falling, tipping over, into the well
+            if (rig.damage < 3) { rig.SetDamage(3); if (fx) fx.Sparks(rig.pupil.position, 40, Color.white); }
+            rig.SetVeins(0); for (int i = 0; i < rig.weakMats.Count; i++) rig.SetWeak(i, 0);
             rig.pupilMat.SetColor("_EmissionColor", Color.black); rig.irisMat.SetColor("_EmissionColor", Color.black);
             rig.SetLenses(Color.black); rig.eyeGlass.SetColor("_EmissionColor", Color.black);
             eyeLight.intensity = 0;
@@ -696,6 +889,56 @@ namespace Rivet.Game
             rig.eyeGlass.SetColor("_EmissionColor", Magenta * 0.25f);
             foreach (var d in severed) foreach (var p in d) if (p) Destroy(p.gameObject);
             severed.Clear();
+            rig.SetDamage(0);
+            if (damageSmoke) damageSmoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        // ---------------- damage states (concept v0.5) ----------------
+        // By broken tentacles: 2 cracks the mantle and kills a side lens (its stump already sparks); 4 snaps a cable that
+        // swings from the mantle, flickers the iris and starts smoke pouring off the body.
+        ParticleSystem damageSmoke;
+
+        void UpdateDamage(float dt, float t)
+        {
+            if (!rig.ceramic) return;
+            int broken = 0;
+            foreach (var tn in w.tentacles) if (tn.state == RivetSim.TentacleState.Broken) broken++;
+            int level = broken >= 4 ? 2 : broken >= 2 ? 1 : 0;
+            if (level != rig.damage)
+            {
+                if (level > rig.damage && fx)
+                {
+                    var at = rig.root.TransformPoint(level == 1 ? new Vector3(-0.45f, 3f, -0.6f) : new Vector3(-1.3f, 4.2f, -0.2f));
+                    fx.Sparks(at, 30, new Color(1f, 0.75f, 0.45f)); fx.Spray(at, 20, new Color(0.7f, 0.7f, 0.72f), 0.5f, 2f, 1f);
+                }
+                rig.SetDamage(level);
+            }
+            if (rig.dmgCable && rig.dmgCable.activeSelf)
+            {
+                // the snapped cable swings from where it hangs, sparking at its frayed end
+                rig.dmgCable.transform.localRotation = Quaternion.Euler(0, 0, 6f * Mathf.Sin(t * 1.7f) + 2f * Mathf.Sin(t * 4.1f));
+                if (fx && UnityEngine.Random.value < 0.3f) fx.Sparks(rig.dmgCable.transform.TransformPoint(new Vector3(-1.62f, 0.5f, -0.3f)), 3, new Color(1f, 0.7f, 0.4f));
+            }
+            if (damageSmoke)
+            {
+                if (level >= 2 && !damageSmoke.isPlaying) damageSmoke.Play();
+                if (level < 2 && damageSmoke.isPlaying) damageSmoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+
+        void DamageSmoke()
+        {
+            var go = new GameObject("Damage Smoke"); go.transform.SetParent(rig.root, false); go.transform.localPosition = new Vector3(-1.05f, 0.2f, -0.7f);   // off the cracked flank, rising past the eye
+            var ps = damageSmoke = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main; main.loop = true; main.playOnAwake = false; main.startLifetime = 3.5f; main.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.45f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.8f); main.maxParticles = 60; main.startColor = new Color(0.32f, 0.32f, 0.34f, 0.45f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var em = ps.emission; em.rateOverTime = 14;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(0.6f, 0.4f, 0.2f);
+            var vel = ps.velocityOverLifetime; vel.enabled = true; vel.y = new ParticleSystem.MinMaxCurve(0.25f, 0.5f); vel.x = new ParticleSystem.MinMaxCurve(-0.1f, 0.05f); vel.z = new ParticleSystem.MinMaxCurve(0, 0);
+            var sol = ps.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, 0.6f, 1, 2.2f));
+            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = LevelEffects.AlphaBlend();
         }
 
         void Smoke(Vector3 at)

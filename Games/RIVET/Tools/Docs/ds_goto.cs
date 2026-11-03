@@ -1,6 +1,7 @@
 // Deep Storage art captures: starts a level (if needed) and puts Rivet at "level x y [action]" from Temp/ds.txt.
 // level is 0-based (0-4 = Levels 1-5). Actions: none (frozen), run (time runs, e.g. to let the Watcher's descent play),
-// pin (Level 5 in the fight: tentacle 2 rears and pins beside Rivet, then time crawls so the pinned lash holds).
+// pin (Level 5 in the fight: tentacle 2 rears and pins beside Rivet, then time crawls so the pinned lash holds),
+// breakN (the first N tentacles broken: the damage states), die (all broken: the death and the wreck).
 UnityEngine.Application.runInBackground = true;
 var parts = System.IO.File.ReadAllText("Temp/ds.txt").Trim().Split(' ');
 int level = int.Parse(parts[0]); float X = float.Parse(parts[1]), Y = float.Parse(parts[2]);
@@ -29,6 +30,19 @@ if (act == "pin" && sim.watcher != null)
     var tn = sim.watcher.tentacles[2];
     tn.state = Rivet.Sim.RivetSim.TentacleState.Rear; tn.t = Rivet.Sim.RivetSim.RearTime(sim.watcher.Phase) - 0.05f; tn.aim = X + 230;
     UnityEngine.Time.timeScale = 0.04f;
+}
+if (act.StartsWith("break") && sim.watcher != null)
+{
+    // damage states: the first N tentacles broken (time runs, Rivet unhurt)
+    int n = int.Parse(act.Substring(5));
+    for (int k = 0; k < n && k < sim.watcher.tentacles.Count; k++) sim.watcher.tentacles[k].state = Rivet.Sim.RivetSim.TentacleState.Broken;
+    sim.hurtT = 1000;
+}
+if (act == "die" && sim.watcher != null)
+{
+    foreach (var tn in sim.watcher.tentacles) tn.state = Rivet.Sim.RivetSim.TentacleState.Broken;
+    sim.hurtT = 1000;
+    sim.watcher.state = Rivet.Sim.RivetSim.WatcherState.Dying; sim.watcher.dyingT = 0;
 }
 if (act == "") UnityEngine.Time.timeScale = 0;
 T.GetField("prevX", f).SetValue(game, sim.x); T.GetField("prevY", f).SetValue(game, sim.y);

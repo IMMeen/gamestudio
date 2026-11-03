@@ -500,7 +500,8 @@ def crack_on_mantle(name, pts, w=0.03):
 # the concept's crack (always there), and damage state 1's bigger one
 objects["WC_Crack"] = crack_on_mantle("WC_Crack", [(0.42, 3.75), (0.5, 3.52), (0.44, 3.38), (0.58, 3.12), (0.62, 2.98)], 0.022)
 objects["WC_Dmg1_Crack"] = crack_on_mantle("WC_Dmg1_Crack", [(-0.2, 4.4), (-0.32, 4.1), (-0.22, 3.85), (-0.45, 3.5), (-0.38, 3.3), (-0.6, 2.95),
-                                                             (-0.55, 2.6), (-0.72, 2.3)], 0.03)
+                                                             (-0.55, 2.6), (-0.72, 2.3), (-0.82, 1.9), (-0.95, 1.45), (-0.9, 1.1), (-1.05, 0.7),
+                                                             (-0.98, 0.35), (-1.12, -0.05)], 0.03)   # on down past the eye, where it shows in the fight
 
 # ---------------- the eye ----------------
 b = Builder("WC_EyeGlass")
@@ -537,7 +538,7 @@ def iris(openness):
 HH = 0.9
 b = Builder("WC_Collar")   # the body's graphite foot under the eye section, the six sockets under it
 body_shell(b, [ZB + 0.06, ZB - 0.06, ZB - 0.16], GRAPHITE, grow=-0.05)
-SOCKETS = [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]
+SOCKETS = [r * 0.0036 for r in (-210, -130, -50, 50, 130, 210)]   # the sim's tentacle roots (px from cx) x 0.36 / 100: WatcherVisuals.Root
 for x in SOCKETS:
     b.cyl((x, -0.2, -HH - 0.22), (x, -0.2, -HH - 0.4), 0.13, STEEL, segs=20)
     b.torus((x, -0.2, -HH - 0.4), (0, 0, 1), 0.13, 0.02, SOCKET, segs=24, ring=8)
@@ -629,10 +630,10 @@ for x in (-0.34, -0.11, 0.11, 0.34):
 objects["WC_Cables"] = b.done()
 
 b = Builder("WC_Dmg2_Cable")   # a snapped cable: hanging down past the mantle's side, frayed
-b.sweep([Vector((-1.1, 0.0, 6.4)), Vector((-1.35, -0.05, 5.0)), Vector((-1.45, -0.15, 3.9))], 0.05, CABLE, sides=10)
-for k in range(6):
+b.sweep([Vector((-1.1, 0.0, 6.4)), Vector((-1.45, -0.1, 4.5)), Vector((-1.6, -0.25, 2.0)), Vector((-1.62, -0.3, 0.6))], 0.05, CABLE, sides=10)
+for k in range(6):   # hanging down past the eye section's flank, so it swings in the fight's view
     a = 2 * math.pi * k / 6
-    b.cyl((-1.45, -0.15, 3.9), (-1.45 + 0.04 * math.cos(a), -0.15 + 0.04 * math.sin(a), 3.78 - 0.03 * (k % 2)), 0.006, COPPER, segs=5)
+    b.cyl((-1.62, -0.3, 0.6), (-1.62 + 0.04 * math.cos(a), -0.3 + 0.04 * math.sin(a), 0.48 - 0.03 * (k % 2)), 0.006, COPPER, segs=5)
 objects["WC_Dmg2_Cable"] = b.done()
 
 b = Builder("WC_Dmg3_EyeCrack")   # cracks across the eye's glass, just in front of it
@@ -644,6 +645,32 @@ for (x0, z0), (x1, z1) in (((-0.1, 0.05), (0.32, 0.4)), ((-0.1, 0.05), (-0.5, 0.
 objects["WC_Dmg3_EyeCrack"] = b.done()
 
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+
+# ---------------- export for the game (Matt approved concept v0.5 with magenta veins, 2026-11-03) ----------------
+# Everything but the tentacles (the game skins its own ring-chains to the bones WatcherVisuals.Lay drives). As in the
+# other kits, turn meshes 180 degrees about Z so fronts land on Unity -Z; pivoted parts (the iris blades) move with them.
+fbx_path = os.path.join(root, "Assets", "Resources", "RivetWatcher", "WatcherCeramic.fbx")
+os.makedirs(os.path.dirname(fbx_path), exist_ok=True)
+export = [o for n, o in objects.items() if not n.startswith("WC_Tentacle_") and n != "WC_Dmg1_Stump"]
+flip = Matrix.Rotation(math.pi, 4, "Z")
+
+
+def flip_all():
+    for o in export:
+        o.data.transform(flip)
+        o.location = flip @ o.location
+
+
+flip_all()
+bpy.ops.object.select_all(action="DESELECT")
+for o in export:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = export[0]
+bpy.ops.export_scene.fbx(filepath=fbx_path, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
+                         apply_scale_options="FBX_SCALE_UNITS", bake_space_transform=True, axis_forward="-Z", axis_up="Y",
+                         mesh_smooth_type="FACE", add_leaf_bones=False, bake_anim=False)
+flip_all()   # back, for the sheet renders
+print("WATCHER_CERAMIC exported", fbx_path)
 for name, ob in objects.items():
     print(f"WATCHER_CERAMIC {name}: verts={len(ob.data.vertices)}")
 print("WATCHER_CERAMIC wrote", blend_path)
