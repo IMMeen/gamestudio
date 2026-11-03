@@ -69,7 +69,7 @@ def mat(name, rgb, metallic=0.0, rough=0.6, emit=None, strength=0.0, transmissio
     return m
 
 
-CERAMIC = mat("WC_Ceramic", (0.78, 0.79, 0.8), 0.05, 0.35)
+CERAMIC = mat("WC_Ceramic", (0.66, 0.67, 0.68), 0.05, 0.35)   # a shade darker since v0.5 (Matt: menace)
 CERAMIC_DIRT = mat("WC_CeramicGrime", (0.52, 0.52, 0.51), 0.05, 0.6)
 SEAM = mat("WC_Seam", (0.05, 0.05, 0.06), 0.3, 0.6)
 GRAPHITE = mat("WC_Graphite", (0.14, 0.145, 0.16), 0.6, 0.45)
@@ -232,9 +232,19 @@ def bolt(b, at, normal, r=0.03, h=0.02):
 
 objects = {}
 
-# ---------------- mantle ----------------
+# ---------------- the body: one hull from the mantle's tip down past the eye ----------------
+# v0.5 (Matt): no housing box. The mantle's profile carries on down through the eye section and closes under it,
+# its cross-section flattening from an ellipse (the mantle) to a superellipse (the eye section), so the eye sits in a
+# flat-fronted body whose sides run on unbroken into the mantle's.
 DEPTH = 0.62                      # the mantle's front-to-back depth as a share of its width
-Z0, Z1 = 0.92, 5.4                # foot (on the housing) and tip
+Z0, Z1 = 0.92, 5.4                # the hazard band's foot and the tip
+ZB = -1.0                         # the body's underside (the collar is under it)
+EYE_R = 0.725                     # the eye, 1.45 across
+
+
+def smooth(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
 def mantle_r(z):
@@ -242,36 +252,89 @@ def mantle_r(z):
     return 1.22 * math.sqrt(max(0.0, 1 - u ** 2.2)) * (1 - 0.12 * u) + 0.02
 
 
+def body_r(z):
+    if z >= Z0:
+        return mantle_r(z)
+    if z >= 0:
+        return mantle_r(Z0) + (1.3 - mantle_r(Z0)) * (1 - smooth(0, Z0, z))   # swelling round the eye
+    return 1.3 - 0.32 * smooth(0, ZB, z) ** 1.3                           # and tucking in under it
+
+
+def body_n(z):
+    return 2.0 + 1.2 * (1 - smooth(1.0, 2.4, z))     # ellipse up the mantle, superellipse (3.2) through the eye section
+
+
+def body_d(z):
+    return DEPTH + 0.04 * (1 - smooth(1.0, 2.4, z))
+
+
+def body_pt(a, z, grow=0.0):
+    r, n, d = body_r(z) + grow, body_n(z), body_d(z)
+    c, s = math.cos(a), math.sin(a)
+    return Vector((r * math.copysign(abs(c) ** (2 / n), c), r * d * math.copysign(abs(s) ** (2 / n), s), z))
+
+
+def surface_y(x, z, proud=0.0):
+    """The front surface's y at (x, z), less proud (toward the camera)."""
+    r, n, d = body_r(z), body_n(z), body_d(z)
+    u = min(abs(x) / r, 0.995)
+    return -r * d * (1 - u ** n) ** (1 / n) - proud
+
+
+def body_shell(b, zs, m, segs=112, grow=0.0, skip=None, face_mat=None, cap=True):
+    rings = [[b.bm.verts.new(body_pt(2 * math.pi * i / segs, z, grow)) for i in range(segs)] for z in zs]
+    faces = []
+    for k in range(len(rings) - 1):
+        for i in range(segs):
+            j = (i + 1) % segs
+            q = (rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i])
+            c = sum((v.co for v in q), Vector()) / 4
+            if skip and skip(c):
+                continue
+            f = b.bm.faces.new(q)
+            b.tag([f], face_mat(i, k) if face_mat else m, True)
+            faces.append(f)
+    if cap:
+        for ring in (rings[0], rings[-1]):
+            f = b.bm.faces.new(ring)
+            b.tag([f], m, True)
+            faces.append(f)
+    bmesh.ops.recalc_face_normals(b.bm, faces=faces)
+
+
+HOLE = EYE_R + 0.07
 b = Builder("WC_Mantle")
-zs = [Z1 - (Z1 - Z0) * (k / 40) ** 0.8 for k in range(41)]
-b.lathe([(z, mantle_r(z)) for z in zs], DEPTH, CERAMIC, segs=56)
-# the hazard band at its foot: a slightly wider ring of diagonal stripes (staircase checker, 48 x 4)
-band = [(Z0 + 0.34 - k * 0.075, mantle_r(Z0 + 0.34) + 0.025) for k in range(5)]
-b.lathe(band, DEPTH * 1.02, HAZ_Y, segs=48, face_mat=lambda i, k: HAZ_K if ((i + k) // 2) % 2 == 0 else HAZ_Y, smooth=False)
-# panel seams: two horizontal rings and a front centre line, proud by 4 mm
+zs = [Z1 - (Z1 - 1.0) * (k / 40) ** 0.8 for k in range(41)] + [1.0 - k * 0.04 for k in range(1, 51)]
+body_shell(b, zs, CERAMIC, skip=lambda c: c.y < 0 and c.x * c.x + c.z * c.z < HOLE * HOLE)
+# the eye socket's wall, from the hole back to the dark disc behind the eye
+N = 64
+front = [b.bm.verts.new((math.cos(2 * math.pi * k / N) * HOLE, surface_y(math.cos(2 * math.pi * k / N) * HOLE, math.sin(2 * math.pi * k / N) * HOLE) + 0.03,
+                         math.sin(2 * math.pi * k / N) * HOLE)) for k in range(N)]
+back = [b.bm.verts.new((math.cos(2 * math.pi * k / N) * HOLE, -0.44, math.sin(2 * math.pi * k / N) * HOLE)) for k in range(N)]
+wall = [b.bm.faces.new((front[k], front[(k + 1) % N], back[(k + 1) % N], back[k])) for k in range(N)]
+b.tag(wall, GRAPHITE, True)
+# the hazard band at the mantle's foot: diagonal stripes (staircase checker), 2.5 cm proud
+body_shell(b, [Z0 + 0.34 - k * 0.075 for k in range(5)], HAZ_Y, segs=96, grow=0.025, face_mat=lambda i, k: HAZ_K if ((i + k) // 2) % 2 == 0 else HAZ_Y)
+# panel seams: horizontal rings and a front centre line above the eye, proud by 4 mm
 for zr in (2.25, 3.55):
-    r = mantle_r(zr) + 0.004
-    b.lathe([(zr + 0.012, r), (zr - 0.012, r)], DEPTH * (1 + 0.004 / r), SEAM, segs=56)
+    body_shell(b, [zr + 0.012, zr - 0.012], SEAM, grow=0.004)
 for k in range(24):
     z0, z1 = 1.35 + k * 0.16, 1.35 + (k + 1) * 0.16
     if z1 > Z1 - 0.25:
         break
-    y0, y1 = -mantle_r(z0) * DEPTH - 0.004, -mantle_r(z1) * DEPTH - 0.004
+    y0, y1 = surface_y(0, z0, 0.004), surface_y(0, z1, 0.004)
     b.box((0, (y0 + y1) / 2, (z0 + z1) / 2), (0.022, 0.012, 0.162), SEAM, rot=Matrix.Rotation(math.atan2(y1 - y0, z1 - z0), 4, "X"))
-# the grille: three horizontal bars on the front, low on the mantle
-for k in range(3):
+for k in range(3):   # the grille, low on the mantle
     z = 1.75 - k * 0.09
-    b.box((0, -mantle_r(z) * DEPTH - 0.01, z), (0.62 - k * 0.04, 0.03, 0.04), SEAM, bevel=0.006)
-# swept shark fins, one each side, bevelled ceramic blades
+    b.box((0, surface_y(0, z, 0.01), z), (0.62 - k * 0.04, 0.03, 0.04), SEAM, bevel=0.006)
+# swept shark fins, one each side
 for sx in (-1, 1):
     fin = [(0.55, 3.55), (1.05, 3.1), (1.75, 2.65), (2.45, 2.15), (2.75, 1.85), (2.3, 1.95), (1.6, 2.15), (0.95, 2.35), (0.55, 2.55)]
     out = [(sx * x, z) for x, z in fin]
     if sx < 0:
         out.reverse()
     b.prism(out, -0.07, 0.07, CERAMIC, bevel=0.025)
-    b.box((sx * 0.95, -0.075, 2.6), (0.9, 0.01, 0.018), SEAM, rot=Matrix.Rotation(sx * math.radians(-28), 4, "Y"))   # a fin seam
-# grime where the fins meet the hull and at the foot (a darker ceramic skin, 3 mm proud)
-for sx in (-1, 1):
+    b.box((sx * 0.95, -0.075, 2.6), (0.9, 0.01, 0.018), SEAM, rot=Matrix.Rotation(sx * math.radians(-28), 4, "Y"))
     b.box((sx * 0.86, 0, 2.6), (0.12, 0.7, 0.9), CERAMIC_DIRT, rot=Matrix.Rotation(sx * math.radians(-20), 4, "Y"), bevel=0.03)
 # cable sockets on top
 for x in (-0.34, -0.11, 0.11, 0.34):
@@ -280,14 +343,118 @@ for x in (-0.34, -0.11, 0.11, 0.34):
     b.cyl((x, 0, Z1 + 0.02 - abs(x) * 0.35), (x, 0, Z1 + 0.14 - abs(x) * 0.35), 0.1, STEEL, segs=12)
 objects["WC_Mantle"] = b.done()
 
+# ---------------- the eye's fittings, set into the body ----------------
+yf = surface_y(0, 0) + 0.06                     # the old housing plate's plane, now just behind the body's front
+b = Builder("WC_Housing")
+b.torus((0, surface_y(0, 0) - 0.005, 0), (0, 1, 0), HOLE + 0.02, 0.065, STEEL, segs=64, ring=12)   # the bolted bezel ring over the cut
+for k in range(12):
+    a = 2 * math.pi * k / 12 + math.pi / 12
+    bolt(b, (math.cos(a) * (HOLE + 0.02), surface_y(0, 0) - 0.06, math.sin(a) * (HOLE + 0.02)), (0, -1, 0), 0.026, 0.02)
+b.cyl((0, yf + 0.34, 0), (0, yf + 0.22, 0), HOLE, SEAM, segs=48)              # the dark socket behind the eye (behind the glow)
+LENSES = [(-1.08, 0.6), (1.08, 0.6), (-1.08, -0.6), (1.08, -0.6)]
+for x, z in LENSES:   # side-lens barrels, sunk into the body's front
+    y = surface_y(x, z)
+    b.cyl((x, y + 0.06, z), (x, y - 0.06, z), 0.095, GRAPHITE, segs=20)
+    b.torus((x, y - 0.06, z), (0, 1, 0), 0.095, 0.018, STEEL, segs=24, ring=8)
+for sx in (-1, 1):
+    for k in range(3):   # small cheek vents between the lenses
+        z = -0.22 + k * 0.1
+        b.box((sx * 1.12, surface_y(1.12, z, 0.006), z), (0.18, 0.03, 0.04), SEAM, bevel=0.006)
+objects["WC_Housing"] = b.done()
+
+lens_objs = []
+for i, (x, z) in enumerate(LENSES):
+    b = Builder(f"WC_SideLens_{i}")
+    b.sphere((x, surface_y(x, z) - 0.06, z), 0.075, LENS, scale=(1, 0.45, 1), segs=20)
+    lens_objs.append(b.done())
+    objects[lens_objs[-1].name] = lens_objs[-1]
+
+# ---------------- the veins: circuit-like LED channels from the eye up and across the body ----------------
+# Each trace is one continuous strip (no overlaps): a graphite channel 4 cm wide, 1.5 mm proud, and inside it the
+# emissive line 1.4 cm wide, 3 mm proud. Brightest at the eye (WC_VeinHot), fading up the mantle (WC_Vein, WC_VeinDim);
+# pads at the trace ends. The game pulses them slowly; the colour is one material set (magenta or green, Matt to pick).
+VEIN_HOT = mat("WC_VeinHot", (0.9, 0.2, 0.6), 0.0, 0.4, emit=MAGENTA, strength=9.0)
+VEIN = mat("WC_Vein", (0.6, 0.1, 0.4), 0.0, 0.4, emit=MAGENTA, strength=4.5)
+VEIN_DIM = mat("WC_VeinDim", (0.3, 0.05, 0.2), 0.0, 0.5, emit=MAGENTA, strength=1.8)
+TRACES = [
+    [(0.84, 0.25), (0.92, 0.33), (0.92, 0.95), (0.8, 1.07), (0.8, 2.0), (0.7, 2.1), (0.7, 2.6)],
+    [(0.92, 0.95), (1.06, 1.09), (1.06, 1.7)],
+    [(0.6, 0.62), (0.6, 1.15), (0.42, 1.33), (0.42, 2.0), (0.55, 2.13), (0.55, 2.55)],
+    [(0.42, 1.85), (0.2, 2.07), (0.2, 2.6), (0.12, 2.68), (0.12, 3.3), (0.3, 3.48), (0.3, 4.2), (0.2, 4.3), (0.2, 4.65)],
+    [(0.3, 0.68), (0.3, 1.0), (0.15, 1.15), (0.15, 1.45)],
+    [(-0.84, 0.25), (-0.92, 0.33), (-0.92, 1.2), (-0.8, 1.32), (-0.8, 2.3), (-0.92, 2.42), (-0.92, 2.7)],
+    [(-0.6, 0.62), (-0.6, 1.0), (-0.4, 1.2), (-0.4, 1.5)],
+    [(-0.4, 1.35), (-0.6, 1.55), (-0.6, 2.5)],
+    [(-0.6, 1.8), (-0.15, 2.25), (-0.15, 2.6), (-0.1, 2.65), (-0.1, 3.4), (-0.25, 3.55), (-0.25, 4.0), (-0.15, 4.1), (-0.15, 4.85)],
+    [(-0.3, 0.68), (-0.3, 1.05), (-0.2, 1.15), (-0.2, 1.45)],
+    [(0.5, -0.6), (0.65, -0.75), (0.95, -0.75), (1.05, -0.85)],
+    [(-0.5, -0.6), (-0.65, -0.75), (-0.95, -0.75)],
+    [(0.0, -0.8), (0.0, -0.95)],
+    [(-0.84, -0.25), (-0.95, -0.25), (-1.02, -0.32)],
+    # round the eye section, the part on screen in the fight
+    [(0.86, -0.1), (1.0, -0.1), (1.15, 0.05), (1.15, 0.35)],
+    [(0.62, -0.6), (0.85, -0.6), (0.98, -0.47), (1.2, -0.47)],
+    [(-0.86, 0.05), (-1.02, 0.05), (-1.17, 0.2), (-1.17, 0.42)],
+    [(-0.62, -0.6), (-0.82, -0.6), (-0.95, -0.47), (-1.2, -0.47)],
+    [(0.3, -0.78), (0.3, -0.9), (0.55, -0.9)],
+    [(-0.3, -0.78), (-0.3, -0.92), (-0.6, -0.92)],
+]
+
+
+def dense(poly, step=0.05):
+    out = [Vector(poly[0])]
+    for a, c in zip(poly, poly[1:]):
+        a, c = Vector(a), Vector(c)
+        n = max(1, int((c - a).length / step))
+        out += [a + (c - a) * (i / n) for i in range(1, n + 1)]
+    return out
+
+
+def strip(b, pts, w, proud, m_of):
+    """A strip of width w along 2D points on the body's front, proud of it; m_of(z) picks each quad's material."""
+    L, R = [], []
+    for i, p in enumerate(pts):
+        a = pts[max(i - 1, 0)]; c = pts[min(i + 1, len(pts) - 1)]
+        t = (c - a).normalized()
+        n = Vector((-t.y, t.x))
+        if 0 < i < len(pts) - 1:   # mitre at bends
+            t0 = (p - a).normalized(); t1 = (c - p).normalized()
+            mid = (Vector((-t0.y, t0.x)) + Vector((-t1.y, t1.x))).normalized()
+            n = mid / max(0.5, mid.dot(Vector((-t0.y, t0.x))))
+        L.append(p + n * w / 2); R.append(p - n * w / 2)
+    def v(q, back):
+        return b.bm.verts.new((q.x, surface_y(q.x, q.y) + (0.012 if back else -proud), q.y))
+    fl = [v(q, False) for q in L]; fr = [v(q, False) for q in R]; bl = [v(q, True) for q in L]; br = [v(q, True) for q in R]
+    for i in range(len(pts) - 1):
+        m = m_of(pts[i].y)
+        b.tag([b.bm.faces.new((fl[i], fr[i], fr[i + 1], fl[i + 1])), b.bm.faces.new((bl[i + 1], br[i + 1], br[i], bl[i])),
+               b.bm.faces.new((fl[i + 1], bl[i + 1], bl[i], fl[i])), b.bm.faces.new((fr[i], br[i], br[i + 1], fr[i + 1]))], m)
+    for i in (0, len(pts) - 1):
+        b.tag([b.bm.faces.new((fl[i], bl[i], br[i], fr[i]))], m_of(pts[i].y))
+
+
+def vein_mat(z):
+    return VEIN_HOT if z < 0.95 else VEIN if z < 2.4 else VEIN_DIM
+
+
+b = Builder("WC_Veins")
+for k, tr in enumerate(TRACES):
+    pts = dense(tr)
+    strip(b, pts, 0.07, 0.0015 + 0.0004 * k, lambda z: GRAPHITE)
+    strip(b, pts, 0.028, 0.003 + 0.0004 * k, vein_mat)
+    end = pts[-1]
+    y = surface_y(end.x, end.y)
+    b.cyl((end.x, y + 0.01, end.y), (end.x, y - 0.0045 - 0.0004 * k, end.y), 0.05, GRAPHITE, segs=12)
+    b.cyl((end.x, y + 0.01, end.y), (end.x, y - 0.0055 - 0.0004 * k, end.y), 0.03, vein_mat(end.y), segs=12)
+bmesh.ops.recalc_face_normals(b.bm, faces=b.bm.faces[:])
+objects["WC_Veins"] = b.done()
+
 # the W-0 stencil and the hexagon emblem: shallow raised plates on the front, own material
 b = Builder("WC_Stencil")
 
 
 def on_front(x, z, proud=0.003):
-    r = mantle_r(z)
-    xx = min(abs(x), r * 0.98)
-    return -math.sqrt(max(0.0, 1 - (xx / r) ** 2)) * r * DEPTH - proud
+    return surface_y(x, z, proud)
 
 
 
@@ -335,57 +502,6 @@ objects["WC_Crack"] = crack_on_mantle("WC_Crack", [(0.42, 3.75), (0.5, 3.52), (0
 objects["WC_Dmg1_Crack"] = crack_on_mantle("WC_Dmg1_Crack", [(-0.2, 4.4), (-0.32, 4.1), (-0.22, 3.85), (-0.45, 3.5), (-0.38, 3.3), (-0.6, 2.95),
                                                              (-0.55, 2.6), (-0.72, 2.3)], 0.03)
 
-# ---------------- housing ----------------
-HW, HH, HD = 1.42, 0.9, 0.5      # half width, half height, half depth
-EYE_R = 0.725                    # the eye, 1.45 across
-b = Builder("WC_Housing")
-b.box((0, 0.06, 0), (HW * 2, HD * 2 - 0.12, HH * 2), GRAPHITE, bevel=0.12)
-# the front plate: a rounded rectangle with the eye socket, as a ring of quads between the outline and the hole
-N = 64
-outline = []
-for k in range(N):
-    a = 2 * math.pi * k / N
-    c, s = math.cos(a), math.sin(a)
-    t = min((HW - 0.06) / max(abs(c), 1e-6), (HH - 0.06) / max(abs(s), 1e-6))
-    outline.append((c * t, s * t))
-hole = [(math.cos(2 * math.pi * k / N) * (EYE_R + 0.05), math.sin(2 * math.pi * k / N) * (EYE_R + 0.05)) for k in range(N)]
-yf, yb = -HD - 0.02, -HD + 0.1
-fo = [b.bm.verts.new((x, yf, z)) for x, z in outline]
-fi = [b.bm.verts.new((x, yf, z)) for x, z in hole]
-bo = [b.bm.verts.new((x, yb, z)) for x, z in outline]
-bi = [b.bm.verts.new((x, yb + 0.2, z)) for x, z in hole]
-faces = []
-for k in range(N):
-    j = (k + 1) % N
-    faces += [b.bm.faces.new((fo[k], fo[j], fi[j], fi[k])), b.bm.faces.new((fo[j], fo[k], bo[k], bo[j])), b.bm.faces.new((fi[k], fi[j], bi[j], bi[k]))]
-bmesh.ops.recalc_face_normals(b.bm, faces=faces)
-b.tag(faces, STEEL)
-b.torus((0, yf - 0.03, 0), (0, 1, 0), EYE_R + 0.09, 0.06, STEEL, segs=64, ring=12)   # the bezel ring
-for k in range(12):
-    a = 2 * math.pi * k / 12 + math.pi / 12
-    bolt(b, (math.cos(a) * (EYE_R + 0.09), yf - 0.07, math.sin(a) * (EYE_R + 0.09)), (0, -1, 0), 0.028, 0.02)
-b.cyl((0, yf + 0.34, 0), (0, yf + 0.22, 0), EYE_R + 0.04, SEAM, segs=48)                # the dark socket behind the eye (behind the glow)
-for sx in (-1, 1):
-    for k in range(4):   # cheek vents
-        b.box((sx * 1.08, yf - 0.012, -0.3 + k * 0.11), (0.32, 0.03, 0.045), SEAM, bevel=0.008)
-    for sz in (-1, 1):   # side-lens barrels
-        b.cyl((sx * 1.1, yf + 0.02, sz * 0.58), (sx * 1.1, yf - 0.1, sz * 0.58), 0.095, GRAPHITE, segs=20)
-        b.torus((sx * 1.1, yf - 0.1, sz * 0.58), (0, 1, 0), 0.095, 0.018, STEEL, segs=24, ring=8)
-    for sz in (-0.82, 0.82):   # corner bolts
-        bolt(b, (sx * 1.3, yf - 0.005, sz), (0, -1, 0), 0.03, 0.02)
-for k in range(9):   # bolt row along the top and bottom edges of the plate
-    x = -1.1 + k * 0.275
-    bolt(b, (x, yf - 0.005, 0.8), (0, -1, 0), 0.022, 0.016)
-    bolt(b, (x, yf - 0.005, -0.8), (0, -1, 0), 0.022, 0.016)
-objects["WC_Housing"] = b.done()
-
-lens_objs = []
-for i, (sx, sz) in enumerate(((-1, 1), (1, 1), (-1, -1), (1, -1))):
-    b = Builder(f"WC_SideLens_{i}")
-    b.sphere((sx * 1.1, yf - 0.1, sz * 0.58), 0.075, LENS, scale=(1, 0.45, 1), segs=20)
-    lens_objs.append(b.done())
-    objects[lens_objs[-1].name] = lens_objs[-1]
-
 # ---------------- the eye ----------------
 b = Builder("WC_EyeGlass")
 b.sphere((0, yf + 0.04, 0), EYE_R - 0.01, EYE_GLASS, scale=(1, 0.32, 1), segs=48)
@@ -418,9 +534,10 @@ def iris(openness):
 
 
 # ---------------- collar and tentacles ----------------
-b = Builder("WC_Collar")
-b.box((0, 0.0, -HH - 0.14), (2.5, 0.8, 0.26), GRAPHITE, bevel=0.06)
-SOCKETS = [-1.05, -0.63, -0.21, 0.21, 0.63, 1.05]
+HH = 0.9
+b = Builder("WC_Collar")   # the body's graphite foot under the eye section, the six sockets under it
+body_shell(b, [ZB + 0.06, ZB - 0.06, ZB - 0.16], GRAPHITE, grow=-0.05)
+SOCKETS = [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]
 for x in SOCKETS:
     b.cyl((x, -0.2, -HH - 0.22), (x, -0.2, -HH - 0.4), 0.13, STEEL, segs=20)
     b.torus((x, -0.2, -HH - 0.4), (0, 0, 1), 0.13, 0.02, SOCKET, segs=24, ring=8)
@@ -540,9 +657,12 @@ sc.render.engine = "CYCLES"; sc.cycles.samples = 64; sc.cycles.device = "CPU"
 sc.view_settings.view_transform = "AgX"
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
 w.node_tree.nodes["Background"].inputs[0].default_value = (0.012, 0.013, 0.016, 1)
-floor_m = mat("sheet_floor", (0.05, 0.05, 0.055), 0.0, 0.9)
-bpy.ops.mesh.primitive_plane_add(size=300, location=(0, 0, FLOOR))
-bpy.context.active_object.data.materials.append(floor_m)
+floor_m = mat("sheet_floor", (0.011, 0.012, 0.014), 0.0, 0.9)   # as dark as the world, so it reads as a floor with no horizon line
+bpy.ops.mesh.primitive_plane_add(location=(0, 0, FLOOR))
+floor_ob = bpy.context.active_object; floor_ob.scale = (150, 150, 1)   # explicit: the sheet's grey square was a 2 m plane
+floor_ob.data.materials.append(floor_m)
+floor_m.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0   # no grazing sheen: the grey square was the key light skimming off it
+floor_m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 1.0
 bpy.ops.mesh.primitive_uv_sphere_add(radius=0.18, segments=32, ring_count=16, location=(3.6, -0.6, FLOOR + 0.18))
 ball = bpy.context.active_object; ball.data.materials.append(mat("sheet_ball", (0.62, 0.64, 0.66), 1.0, 0.3)); bpy.ops.object.shade_smooth()
 cam_d = bpy.data.cameras.new("cam"); cam_d.clip_end = 1000; cam = bpy.data.objects.new("cam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
@@ -604,25 +724,49 @@ def shoot(name, loc, target, lens=50, res=(900, 1200), ortho=None):
     print("RENDERED", name)
 
 
+VEIN_COLOURS = {"magenta": (0.87, 0.045, 0.35), "green": (0.25, 1.0, 0.35)}   # #F03CA0 in linear; green for comparison
+
+
+def veins(name):
+    c = VEIN_COLOURS[name]
+    for m, k in ((VEIN_HOT, 28.0), (VEIN, 14.0), (VEIN_DIM, 6.0)):
+        b = m.node_tree.nodes["Principled BSDF"]
+        b.inputs["Emission Color"].default_value = (*c, 1); b.inputs["Base Color"].default_value = (c[0] * 0.5, c[1] * 0.5, c[2] * 0.5, 1)
+        b.inputs["Emission Strength"].default_value = k
+
+
+# the game camera in the Level 5 fight (Tools/Docs/cam_info.cs): eye + (-1.83, -2.36, -10.98) in Unity, vertical FOV 30
+bpy.ops.mesh.primitive_plane_add(location=(0, 1.6, 0), rotation=(math.radians(90), 0, 0))
+wall = bpy.context.active_object; wall.scale = (60, 60, 1); wall.data.materials.append(mat("sheet_wall", (0.05, 0.055, 0.065), 0.4, 0.6))
+wall.hide_render = True
+studio = [o for o in sc.objects if o.type == "LIGHT" and o.name in ("key", "rim", "fill")]
+
+
+def gameplay(name):
+    wall.hide_render = False
+    keep = [(o, o.data.energy) for o in studio]
+    for o, e in keep:
+        o.data.energy = e * 0.12
+    cam_d.type = "PERSP"; cam_d.sensor_fit = "VERTICAL"; cam_d.angle = math.radians(30)
+    cam.location = (-1.83, -10.98, -2.36); cam.rotation_euler = (math.radians(90), 0, 0)
+    sc.render.resolution_x, sc.render.resolution_y = 1280, 720
+    sc.render.filepath = os.path.join(render_dir, name)
+    bpy.ops.render.render(write_still=True)
+    print("RENDERED", name)
+    for o, e in keep:
+        o.data.energy = e
+    wall.hide_render = True
+    cam_d.sensor_fit = "AUTO"
+
+
 iris(1.0)
 state(0)
 c = Vector((0, 0, 0.6))
-shoot("wc_front.png", (0, -30, 0.6), c, res=(900, 1200), ortho=11.5)
-shoot("wc_q34.png", (-12.5, -21, 3.2), (0, 0, 0.5), lens=55)
-shoot("wc_side.png", (30, 0, 0.6), c, res=(900, 1200), ortho=11.5)
-# the iris: open (watching), half (charging), closed (the pinpoint on the Eye Blast tell)
-ball.hide_render = True
-for k, (name, o, glow) in enumerate((("wc_iris_open.png", 1.0, 12), ("wc_iris_charge.png", 0.45, 20), ("wc_iris_closed.png", 0.0, 40))):
-    iris(o)
-    PUPIL.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = glow
-    eye_light.data.energy = 60 + 60 * k
-    shoot(name, (0, -8, 0.0), (0, 0, 0.0), lens=85, res=(700, 700))
-iris(1.0)
-eye_light.data.energy = 120
-for lv in (1, 2, 3):
-    state(lv)
-    if lv == 2:
-        iris(0.7)
-    shoot(f"wc_damage{lv}.png", (-6, -19, 1.2), (0, 0, 0.6), lens=50, res=(900, 1200))
-state(0)
-iris(1.0)
+for col in ("magenta", "green"):
+    veins(col)
+    shoot(f"wc5_front_{col}.png", (0, -30, 0.6), c, res=(900, 1200), ortho=11.5)
+    shoot(f"wc5_q34_{col}.png", (-12.5, -21, 3.2), (0, 0, 0.5), lens=55)
+    gameplay(f"wc5_gameplay_{col}.png")
+veins("magenta")
+shoot("wc5_side.png", (30, 0, 0.6), c, res=(900, 1200), ortho=11.5)
+shoot("wc5_eye.png", (0, -8, 0.3), (0, 0, 0.3), lens=60, res=(900, 900))
