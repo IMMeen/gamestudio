@@ -22,7 +22,9 @@ namespace Rivet.Game
         Func<RivetSim> sim;
         LevelEffects fx;
         class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed; public bool volume; }
-        bool lightPlan, beacons;
+        bool lightPlan, beacons, hatchShaft;
+        Light shaftSpot; Material shaftCone; RivetSim.Hatch shaftHatch;
+        const float StripInShaft = 0.4f;
         class Beacon { public Light spot; public Material halo; public float phase; }
         readonly List<Beacon> beaconViews = new();
         const float BeaconRevPerSec = 0.4f, StripUnderBeacons = 0.6f;
@@ -52,6 +54,7 @@ namespace Rivet.Game
             // cones, floor pools, big emergency halos)
             v.lightPlan = true;
             v.beacons = levelIndex == 2;   // Level 3's red sweeping beacons: a prototype until Matt approves (lighting plan v1)
+            v.hatchShaft = levelIndex == 3; // Level 4's shaft of light from the top hatch: a prototype too
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
@@ -65,6 +68,7 @@ namespace Rivet.Game
             v.StripLights(def);
             v.EmergencyLamps(def);
             if (v.kit != null) v.Scorch(def);
+            if (v.hatchShaft) v.HatchShaft(def);
             v.Trenches(def);
             if (levelIndex == 0) { v.Cradle(def); v.HangingCable(); }
             v.Hatches();
@@ -450,10 +454,19 @@ namespace Rivet.Game
                 }
                 else k = 0.94f + 0.06f * Mathf.PerlinNoise(t * 9 + st.seed, 0);
                 if (beacons) k *= StripUnderBeacons;
+                if (hatchShaft) k *= StripInShaft;
                 st.light.intensity = (st.volume ? 32 : 14) * k;
                 st.mat.SetColor("_EmissionColor", StripWhite * 2.2f * k);
                 if (st.volume) { st.cone.SetFloat("_Intensity", ConeIntensity * k); if (st.pool) st.pool.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.22f * k)); }
                 else st.cone.SetColor("_BaseColor", new Color(StripWhite.r, StripWhite.g, StripWhite.b, 0.07f * k));
+            }
+            if (shaftSpot)
+            {
+                // leaking round the sealed hatch, flooding through once it's broken; a slow shimmer of dust in it
+                float open = shaftHatch != null && shaftHatch.broken ? 1 : 0.45f;
+                float shimmer = 0.92f + 0.08f * Mathf.PerlinNoise(t * 0.7f, 5);
+                shaftSpot.intensity = Mathf.MoveTowards(shaftSpot.intensity, 120 * open * shimmer, Time.deltaTime * 200);
+                shaftCone.SetFloat("_Intensity", 0.22f * open * shimmer);
             }
             foreach (var b in beaconViews)
             {
@@ -598,6 +611,26 @@ namespace Rivet.Game
             var m = LevelEffects.Additive(); m.SetTexture("_BaseMap", SoftDot()); m.SetColor("_BaseColor", c);
             go.GetComponent<Renderer>().sharedMaterial = m;
             return m;
+        }
+
+        // Level 4 (prototype): the climb reads toward the light. A tall shaft from the exit room above, through the
+        // hatch only a Slam breaks, down the whole shaft: a lit-air volume and a hard spot from above the hatch.
+        void HatchShaft(LevelDef def)
+        {
+            var s = sim();
+            if (s.hatches.Count == 0) return;
+            shaftHatch = s.hatches[0];
+            float x = shaftHatch.r.center.x, top = shaftHatch.r.y;
+            float drop = (460 - top) / 100f;
+            shaftCone = VolumeCone(RivetSpace.ToWorld(x, top, 0.5f), 1.4f, 6.5f, drop);
+            shaftCone.SetColor("_Color", new Color(0.82f, 0.9f, 1f));
+            shaftCone.SetFloat("_Falloff", 0.7f);
+            shaftSpot = new GameObject("Hatch Shaft").AddComponent<Light>();
+            shaftSpot.transform.SetParent(transform, false); shaftSpot.transform.localPosition = RivetSpace.ToWorld(x, top - 120, -1.2f);
+            shaftSpot.transform.localRotation = Quaternion.LookRotation(new Vector3(0, -1, 0.12f));
+            shaftSpot.type = LightType.Spot; shaftSpot.color = new Color(0.82f, 0.9f, 1f); shaftSpot.range = drop + 4; shaftSpot.intensity = 0;
+            shaftSpot.spotAngle = 32; shaftSpot.innerSpotAngle = 10;
+            shaftSpot.shadows = LightShadows.Soft; shaftSpot.shadowStrength = 0.8f;   // the gantries' shadows down the shaft (one of the level's shadow lights)
         }
 
         // Level 3 (prototype): a rotating red beacon at each emergency lamp, its spot sweeping the wall and the floor
