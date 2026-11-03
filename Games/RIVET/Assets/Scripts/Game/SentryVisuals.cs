@@ -33,12 +33,14 @@ namespace Rivet.Game
         readonly Dictionary<RivetSim.Sparker, SparkerView> sparkers = new();
         readonly List<BurstFx> bursts = new();
 
-        public static SentryVisuals Build(Transform parent, Func<RivetSim> sim, LevelEffects fx)
+        // ceramicShell: the Roller's dome back in the concept's ceramic white (Docs/DeepStorage_Sentries_Concept_v0.1.png;
+        // direction approved by Matt 2026-11-03), on one level only until he approves the in-game capture
+        public static SentryVisuals Build(Transform parent, Func<RivetSim> sim, LevelEffects fx, bool ceramicShell = false)
         {
             var go = new GameObject("Sentries");
             go.transform.SetParent(parent, false);
             var v = go.AddComponent<SentryVisuals>();
-            v.sim = sim; v.fx = fx;
+            v.sim = sim; v.fx = fx; v.ceramicShell = ceramicShell;
             MakeMaterials();
             var s = sim();
             foreach (var r in s.rollers) v.rollers.Add(v.BuildRoller(r));
@@ -60,8 +62,16 @@ namespace Rivet.Game
             return m;
         }
 
+        bool ceramicShell;
+        static Material domeCeramic, sigil;
+
         static void MakeMaterials()
         {
+            if (!domeCeramic)
+            {
+                domeCeramic = Lit("Roller Dome (ceramic)", new Color(0.73f, 0.74f, 0.76f), 0.05f, 0.3f);   // the concept's #B9BEC3, dusted
+                sigil = Lit("Facility Sigil", new Color(0.11f, 0.115f, 0.13f), 0.2f, 0.2f);
+            }
             if (ceramic) return;
             ceramic = Lit("Sentry Ceramic", new Color(0.72f, 0.73f, 0.75f), 0.05f, 0.1f);
             blackDome = Lit("Roller Dome", new Color(0.035f, 0.035f, 0.04f), 0.85f, 0.6f);   // black metal: more menacing (Matt); glossy so it catches the lights
@@ -106,7 +116,14 @@ namespace Rivet.Game
             Part(PrimitiveType.Cube, "Deck", body, new Vector3(0, 0.3f, 0), new Vector3(0.58f, 0.08f, 0.44f), slate);
             // the dome, its lens and the twin emitters
             v.dome = new GameObject("Dome").transform; v.dome.SetParent(body, false); v.dome.localPosition = new Vector3(-0.02f, 0.33f, 0);
-            Part(PrimitiveType.Sphere, "Shell", v.dome, new Vector3(0, 0.02f, 0), new Vector3(0.5f, 0.42f, 0.44f), blackDome);
+            Part(PrimitiveType.Sphere, "Shell", v.dome, new Vector3(0, 0.02f, 0), new Vector3(0.5f, 0.42f, 0.44f), ceramicShell ? domeCeramic : blackDome);
+            if (ceramicShell)
+            {
+                // the facility's eye-in-a-hexagon on the dome's flank, and a graphite seam round its base
+                Part(PrimitiveType.Cylinder, "Sigil", v.dome, new Vector3(-0.1f, 0.1f, -0.19f), new Vector3(0.11f, 0.004f, 0.11f), sigil, new Vector3(70, 0, 0));
+                Part(PrimitiveType.Cylinder, "Sigil Eye", v.dome, new Vector3(-0.1f, 0.1f, -0.195f), new Vector3(0.05f, 0.004f, 0.03f), domeCeramic, new Vector3(70, 0, 0));
+                Part(PrimitiveType.Cylinder, "Dome Seam", v.dome, new Vector3(0, -0.12f, 0), new Vector3(0.47f, 0.012f, 0.42f), slate);
+            }
             v.lens = Lit("Roller Lens", Color.black, 0, 0.1f, Magenta * 2f);
             Part(PrimitiveType.Cylinder, "Lens Housing", v.dome, new Vector3(0.18f, 0.08f, -0.13f), new Vector3(0.13f, 0.03f, 0.13f), slate, new Vector3(90, 0, 0));
             Part(PrimitiveType.Sphere, "Lens", v.dome, new Vector3(0.18f, 0.08f, -0.16f), new Vector3(0.085f, 0.085f, 0.05f), v.lens);

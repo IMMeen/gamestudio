@@ -515,7 +515,7 @@ namespace Rivet.Game
             cityFx = city ? CityVisuals.Build(def, levelRoot.transform, () => sim, fx, StreetMat()) : null;
             scamperFx = def.scampers.Count > 0 ? ScamperVisuals.Build(levelRoot.transform, () => sim, fx) : null;
             // Deep Storage: the Watcher's sentries and the Watcher itself
-            sentryFx = def.rollers.Count + def.sparkers.Count + def.docks.Count > 0 || def.watcher != null ? SentryVisuals.Build(levelRoot.transform, () => sim, fx) : null;
+            sentryFx = def.rollers.Count + def.sparkers.Count + def.docks.Count > 0 || def.watcher != null ? SentryVisuals.Build(levelRoot.transform, () => sim, fx, ceramicShell: mode == Mode.Story && levelIndex == 2) : null;   // ceramic Rollers: Level 3 only until approved
             watcherFx = def.watcher != null ? WatcherVisuals.Build(levelRoot.transform, () => sim, fx) : null;
 
             camX = def.vertical ? Mathf.Clamp(sim.x - W * 0.5f, -140, def.xMax - W) : Mathf.Clamp(sim.x - W * 0.42f, -140, def.xMax - W);
