@@ -24,11 +24,11 @@ namespace Rivet.Game
         class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed, x; public bool volume; }
         bool lightPlan, beacons, hatchShaft, magentaKey;
         readonly List<(Light light, Material halo, float x)> lamps = new();
-        // The emergency lamps turn the Watcher's colour as Rivet climbs (prototype for Matt, 2026-11-04): from Level 6 a
+        // The emergency lamps turn the Watcher's colour as Rivet climbs (Matt approved 2026-11-04): from Level 6 a
         // few stutter between red and magenta, more each level, and from Level 12 they all burn steady magenta
-        public static System.Collections.Generic.HashSet<int> LampLevels = new() { 5, 9, 12 };   // prototype levels until approved
+        // Matt approved 2026-11-04: every vault level from 6 on
         public static float LampMagenta(int levelIndex) =>
-            !LampLevels.Contains(levelIndex) || levelIndex < 5 || levelIndex >= Levels.WarehouseStart ? 0 : levelIndex >= 11 ? 1 : 0.25f + 0.1f * (levelIndex - 5);
+            levelIndex < 5 || levelIndex >= Levels.WarehouseStart ? 0 : levelIndex >= 11 ? 1 : 0.25f + 0.1f * (levelIndex - 5);
         readonly List<float> lampMag = new(); float lampMagenta; bool lampSteady;
         float arenaK = 1;   // the Well's arena lights: 1 on, 0 out while the Watcher fights
         Light shaftSpot; Material shaftCone; RivetSim.Hatch shaftHatch;
@@ -854,11 +854,11 @@ namespace Rivet.Game
             Slab(r.xMin, r.xMax, wTop, r.yMax); Slab(r.xMin, r.xMax, r.yMin, wBot);
         }
 
-        // ---------------- the Well, staged as the climax (prototype for Matt, 2026-11-04) ----------------
+        // ---------------- the Well, staged as the climax (Matt approved 2026-11-04) ----------------
         // The Well is the top of the facility, just under the warehouse floor: a grate high over the teleporter lets the
         // act's only daylight fall through dust onto the way out, and the arena's back wall holds a bank of dead
         // monitors, their screens cracked and dark, the odd one stuttering magenta. Neither changes the fight.
-        public static bool WellStagingOn = true;   // prototype until approved
+        public static bool WellStagingOn = true;   // Matt approved 2026-11-04
         static readonly Color Daylight = new(1f, 0.93f, 0.8f);
         Light daySpot; Material dayCone; readonly List<Material> bankScreens = new();
 
@@ -909,7 +909,7 @@ namespace Rivet.Game
             }
         }
 
-        // ---------------- the Watcher's veins (prototype for Matt, 2026-11-04) ----------------
+        // ---------------- the Watcher's veins (Matt approved 2026-11-04) ----------------
         // Magenta veins of the Watcher's power run through the seams between the wall panels, behind them, so they glow
         // out of the gaps. None in the Cradle Deck; faint and few in the Sentry Galleries, pulsing in the Drone Works,
         // thick in the Threshold. A slow pulse travels along them toward the way out (and the Watcher).
