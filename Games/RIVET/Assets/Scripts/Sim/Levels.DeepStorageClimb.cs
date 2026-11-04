@@ -73,7 +73,8 @@ namespace Rivet.Sim
             exit = new Vector2(5700, 460),
             strips = Strips(300,40,1, 1000,40,0, 1700,40,2, 2400,40,1, 3100,40,0, 3800,40,2, 4500,40,1, 5300,40,0),
             monitors = Pts(2000,150, 4600,170),
-            emergency = Pts(700,210, 2500,170, 3300,200, 5500,200),
+            glimpses = new List<Vector3> { new(2950, 3300, 215) },   // glimpse 1: it glides past a slot as he lands from the second pit
+            emergency = Pts(700,210, 2500,170, 3800,200, 5500,200),
         };
 
         // Level 5: Rollers, properly. Three of them, each with a barrier in front of its patrol; the middle one sits

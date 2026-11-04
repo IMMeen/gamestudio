@@ -65,6 +65,7 @@ namespace Rivet.Game
             v.magentaKey = levelIndex == Levels.WellLevel; // the Well: the Watcher's magenta the only key in the fight (approved, with its cold fill)
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
+            v.PlanSlots(def);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
             v.kit = kit != null && kit.Has("VaultPanel_A") ? kit : null;
             if (v.kit != null) { v.KitWall(def, levelIndex); v.Columns(def); }
@@ -80,6 +81,8 @@ namespace Rivet.Game
             v.Trenches(def);
             if (levelIndex == 0) { v.Cradle(def); v.HangingCable(); }
             v.Hatches();
+            v.Glimpses(def);
+            v.Veins(def, VeinLevel(levelIndex), levelIndex);
             if (def.requires == "watcher") v.TeleporterPad(def);
             return v;
         }
@@ -112,7 +115,7 @@ namespace Rivet.Game
         {
             float x0 = -400, x1 = def.xMax + 400, top = def.vertical ? def.roof - 300 : -300, bottom = 1000;
             var baseWall = new Boxes();
-            baseWall.Box(new Vector3((x0 + x1) / 200f, -(top + bottom) / 200f, WallZ + 0.05f), new Vector3((x1 - x0) / 100f, (bottom - top) / 100f, 0.1f));
+            BackingWall(baseWall, x0, x1, top, bottom);
             baseWall.Build("Vault Wall", transform, graphite);
 
             var a = new HexBatch(); var b = new HexBatch();
@@ -177,7 +180,7 @@ namespace Rivet.Game
         {
             float x0 = -400, x1 = def.xMax + 400, top = WallTop(def), bottom = 1000;
             var baseWall = new Boxes();
-            baseWall.Box(new Vector3((x0 + x1) / 200f, -(top + bottom) / 200f, WallZ + 0.05f), new Vector3((x1 - x0) / 100f, (bottom - top) / 100f, 0.1f));
+            BackingWall(baseWall, x0, x1, top, bottom);
             baseWall.Build("Vault Wall", transform, graphite);
             if (!vaultPanelDusty)   // play mode keeps statics between runs; check before reuse
                 foreach (var m in kit.Get("VaultPanel_A").GetComponentInChildren<MeshRenderer>().sharedMaterials)
@@ -193,6 +196,7 @@ namespace Rivet.Game
                     double roll = rng.NextDouble(), look = rng.NextDouble();
                     float inset = 0.945f + (float)rng.NextDouble() * 0.02f, depth = 0.88f + (float)rng.NextDouble() * 0.22f, spin = (float)rng.NextDouble() * 2 - 1;
                     if (doors.Exists(d => d.row == row && d.col == col)) continue;   // the Sparker doors are built on their own
+                    if (InSlot(row, col)) continue;                                         // panels broken out round the observation slot
                     var rot = Quaternion.Euler(0, 0, spin);
                     var scale = new Vector3(HexR * inset, HexR * inset, depth);
                     Func<Material, Material> swap = look < 0.3 ? Dusty : null;
@@ -503,6 +507,8 @@ namespace Rivet.Game
             }
             if (s == null) return;
             UpdateMonitors(s, t);
+            UpdateGlimpses(s, Time.deltaTime);
+            UpdateVeins(t);
             UpdateDoors(s);
             UpdateCable(t);
             foreach (var (plate, h) in hatchViews)
@@ -797,6 +803,166 @@ namespace Rivet.Game
             for (int y = 0; y < 64; y++) for (int x = 0; x < 4; x++) { float v = y % 4 < 2 ? 1 : 0.55f; scan.SetPixel(x, y, new Color(v, v, v, 1)); }
             scan.Apply();
             return scan;
+        }
+
+        // the dark backing behind the panels, with the observation slot (if any) cut out of it
+        void BackingWall(Boxes baseWall, float x0, float x1, float top, float bottom)
+        {
+            if (slots.Count == 0) { baseWall.Box(new Vector3((x0 + x1) / 200f, -(top + bottom) / 200f, WallZ + 0.05f), new Vector3((x1 - x0) / 100f, (bottom - top) / 100f, 0.1f)); return; }
+            var r = slots[0];   // world units; one slot a level
+            float wx0 = x0 / 100f, wx1 = x1 / 100f, wTop = -top / 100f, wBot = -bottom / 100f, z = WallZ + 0.05f;
+            void Slab(float ax, float bx, float ay, float by) { if (bx > ax && ay > by) baseWall.Box(new Vector3((ax + bx) / 2, (ay + by) / 2, z), new Vector3(bx - ax, ay - by, 0.1f)); }
+            Slab(wx0, r.xMin, wTop, wBot); Slab(r.xMax, wx1, wTop, wBot);
+            Slab(r.xMin, r.xMax, wTop, r.yMax); Slab(r.xMin, r.xMax, r.yMin, wBot);
+        }
+
+        // ---------------- the Watcher's veins (prototype for Matt, 2026-11-04) ----------------
+        // Magenta veins of the Watcher's power run through the seams between the wall panels, behind them, so they glow
+        // out of the gaps. None in the Cradle Deck; faint and few in the Sentry Galleries, pulsing in the Drone Works,
+        // thick in the Threshold. A slow pulse travels along them toward the way out (and the Watcher).
+        public static System.Collections.Generic.HashSet<int> VeinLevels = new() { 3, 7, 11 };   // prototype: one level a stratum, until approved
+        public static int VeinLevel(int levelIndex) =>
+            !VeinLevels.Contains(levelIndex) ? 0 : levelIndex < 3 ? 0 : levelIndex < 7 ? 1 : levelIndex < 11 ? 2 : 3;
+        readonly List<Material> veinMats = new(); int veinLevel;
+
+        void Veins(LevelDef def, int level, int seed)
+        {
+            veinLevel = level;
+            if (level <= 0) return;
+            const int Bands = 6;   // the pulse travels along x through six materials a step apart
+            var batches = new Boxes[Bands];
+            for (int i = 0; i < Bands; i++) { batches[i] = new Boxes(); var m = Lit("Watcher Vein", Color.black, 0, 0.1f, Magenta); veinMats.Add(m); }
+            var rng = new System.Random(500 + seed);
+            float x0 = -400, x1 = def.xMax + 400, top = WallTop(def), bottom = 1000;
+            int cols = Mathf.CeilToInt((x1 - x0) / 100f / HexW), rows = Mathf.CeilToInt((bottom - top) / 100f / (HexR * 1.5f));
+            int runs = Mathf.RoundToInt((x1 - x0) / 100f / 12f * (level == 1 ? 2f : level == 2 ? 2.6f : 4f) * (def.vertical ? 3f : 1f));
+            float thick = level == 1 ? 0.04f : level == 2 ? 0.065f : 0.1f;
+            int steps = level == 1 ? 6 : level == 2 ? 9 : 14;
+            float z = WallZ + 0.0f;
+            for (int k = 0; k < runs; k++)
+            {
+                int row = rng.Next(1, Mathf.Max(2, rows - 1)), col = rng.Next(0, cols);
+                var c = CellCentre(def, row, col);
+                var at = new Vector2(c.x, c.y + HexR); bool typeA = true; int lastDir = -1;
+                for (int st = 0; st < steps; st++)
+                {
+                    // the three edges from a vertex: up, down-right, down-left (type A) or down, up-right, up-left (B)
+                    float[] angs = typeA ? new[] { 90f, -30f, 210f } : new[] { -90f, 30f, 150f };
+                    int pick; do pick = rng.Next(0, 3); while (pick == lastDir && rng.NextDouble() < 0.8);
+                    if (rng.NextDouble() < 0.55) pick = rng.NextDouble() < 0.5 ? 1 : 2;   // mostly sideways: veins creep along the wall
+                    float a = angs[pick] * Mathf.Deg2Rad;
+                    var next = at + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * HexR;
+                    var mid = (at + next) / 2;
+                    if (-mid.y * 100 > top + 150 && -mid.y * 100 < 1000)
+                    {
+                        int band = Mathf.Abs(Mathf.FloorToInt(mid.x / 1.6f)) % Bands;
+                        batches[band].Box(new Vector3(mid.x, mid.y, z), new Vector3(thick, HexR + thick, thick), Quaternion.Euler(0, 0, angs[pick] - 90));
+                    }
+                    at = next; typeA = !typeA; lastDir = pick == 0 ? 0 : 3 - pick;
+                }
+            }
+            for (int i = 0; i < Bands; i++) batches[i].Build("Watcher Veins", transform, veinMats[i]);
+        }
+
+        void UpdateVeins(float t)
+        {
+            if (veinMats.Count == 0) return;
+            float baseK = veinLevel == 1 ? 0.45f : veinLevel == 2 ? 1f : 2f, amp = veinLevel == 1 ? 0.35f : veinLevel == 2 ? 1.1f : 2.2f;
+            for (int i = 0; i < veinMats.Count; i++)
+            {
+                float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(t * 2.2f - i * 1.05f), 3);   // a beat that travels band to band
+                veinMats[i].SetColor("_EmissionColor", Magenta * (baseK + amp * pulse));
+            }
+        }
+
+        // ---------------- the Watcher, glimpsed (Matt, 2026-11-04: a presence through the act) ----------------
+        // An observation slot cut through the back wall, barred, with a dark hall behind it. When Rivet reaches the
+        // trigger, the Watcher itself (the real rig, scaled down, far back, lit only by its own magenta) glides in behind
+        // the slot, stops, opens its eye on him, then closes it and glides off. Never close, never interactive.
+        public const float SlotW = 7.2f, SlotH = 1.3f, GlimpseLength = 4.2f, GlimpseZ = WallZ + 4.2f;
+        readonly List<Rect> slots = new();   // world units
+        readonly HashSet<(int, int)> slotCells = new();   // the wall panels taken out for a slot: three in one row
+        class GlimpseView { public Vector3 def; public WatcherVisuals.WatcherRig rig; public float t = -1; public Light light; public Rect slot; }
+        readonly List<GlimpseView> glimpseViews = new();
+
+        void PlanSlots(LevelDef def)
+        {
+            // snapped to the panel grid: the three panels of one row around the spot come out, and the slot is the band
+            // through their middles (in a pointy-top row nothing else overlaps it)
+            foreach (var g in def.glimpses)
+            {
+                var (row, col) = CellAt(def, new Vector2(g.y, g.z));
+                for (int c = col - 1; c <= col + 1; c++) slotCells.Add((row, c));
+                var a = CellCentre(def, row, col - 1); var b = CellCentre(def, row, col + 1);
+                slots.Add(Rect.MinMaxRect(a.x - HexW / 2, a.y - HexR * 0.5f, b.x + HexW / 2, a.y + HexR * 0.5f));
+            }
+        }
+
+        bool InSlot(int row, int col) => slotCells.Contains((row, col));
+
+        void Glimpses(LevelDef def)
+        {
+            for (int i = 0; i < def.glimpses.Count; i++)
+            {
+                var g = def.glimpses[i]; var r = slots[i];
+                var frame = new Boxes();
+                float z = WallZ - 0.06f, rimH = 0.14f;   // thin steel rims along the band; the panels' empty points above and below show the dark backing
+                frame.Box(new Vector3(r.center.x, r.yMax + rimH / 2, z), new Vector3(r.width + 0.3f, rimH, 0.3f));   // lintel
+                frame.Box(new Vector3(r.center.x, r.yMin - rimH / 2, z), new Vector3(r.width + 0.3f, rimH, 0.3f));   // sill
+                foreach (float sx in new[] { -1f, 1f }) frame.Box(new Vector3(r.center.x + sx * (r.width / 2 + 0.06f), r.center.y, z), new Vector3(0.16f, r.height + 2 * rimH, 0.3f));
+                for (float bx = r.xMin + 0.65f; bx < r.xMax - 0.3f; bx += 0.65f) frame.Box(new Vector3(bx, r.center.y, z + 0.08f), new Vector3(0.045f, r.height, 0.045f));   // the bars
+                frame.Build("Observation Slot", transform, graphite);
+                // the hall behind: dark walls and floor so the slot never shows the void
+                var hall = new Boxes();
+                hall.Box(new Vector3(r.center.x, r.center.y, WallZ + 8f), new Vector3(SlotW + 14, 10, 0.2f));
+                hall.Box(new Vector3(r.center.x, r.yMin - 1.8f, WallZ + 4f), new Vector3(SlotW + 14, 0.2f, 8f));
+                hall.Build("Observation Hall", transform, Lit("Hall Dark", new Color(0.008f, 0.008f, 0.012f), 0f, 0.05f));
+                var v = new GlimpseView { def = g, slot = r, rig = WatcherVisuals.BuildRig(transform) };
+                v.rig.root.localScale = Vector3.one * 0.7f;
+                v.rig.root.gameObject.SetActive(false);
+                v.light = new GameObject("Glimpse Light").AddComponent<Light>();
+                v.light.transform.SetParent(transform, false); v.light.transform.localPosition = new Vector3(r.center.x, r.center.y + 0.4f, WallZ + 2.6f);
+                v.light.type = LightType.Point; v.light.color = Magenta; v.light.range = 9; v.light.intensity = 0;
+                glimpseViews.Add(v);
+            }
+        }
+
+        void UpdateGlimpses(RivetSim s, float dt)
+        {
+            float[] roots = { -210, -130, -50, 50, 130, 210 };
+            foreach (var v in glimpseViews)
+            {
+                if (v.t < 0) { if (s.x > v.def.x && s.x < v.def.y + 300 && s.watcher == null) v.t = 0; else continue; }
+                v.t += dt;
+                float t = v.t;
+                bool on = t < GlimpseLength;
+                v.rig.root.gameObject.SetActive(on);
+                if (!on) { v.light.intensity = 0; continue; }
+                // glides in from the right, stops behind the slot and looks at him, glides off to the left
+                float cx = v.slot.center.x;
+                float x = t < 1.4f ? Mathf.Lerp(cx + 7, cx + 0.3f, 1 - Mathf.Pow(1 - t / 1.4f, 2))
+                        : t < 2.6f ? cx + 0.3f - 0.3f * (t - 1.4f) / 1.2f
+                        : Mathf.Lerp(cx, cx - 8, Mathf.Pow((t - 2.6f) / (GlimpseLength - 2.6f), 2));
+                float bob = 0.05f * Mathf.Sin(t * 2.2f);
+                v.rig.root.localPosition = new Vector3(x, v.slot.center.y + 0.05f + bob, GlimpseZ);
+                float look = Mathf.Clamp01((t - 1.5f) / 0.15f) * (1 - Mathf.Clamp01((t - 2.45f) / 0.15f));
+                v.rig.SetIris(0.15f + 0.8f * look);
+                var me = RivetSpace.ToWorld(s.x, s.y, 0);
+                v.rig.Gaze(Vector3.ClampMagnitude((me - v.rig.root.position) * 0.04f, 0.18f) * look);
+                v.rig.SetVeins(0.35f + 0.9f * look + 0.15f * Mathf.Sin(t * 5));
+                v.rig.SetLenses(Magenta * (0.4f + 2f * look));
+                float vel = t < 1.4f ? -1 : t < 2.6f ? 0 : 1;
+                for (int i = 0; i < v.rig.tentacles.Count; i++)
+                {
+                    var r0 = transform.InverseTransformPoint(v.rig.root.TransformPoint(WatcherVisuals.SocketLocal(roots[i], v.rig.ceramic)));
+                    float sway = 0.25f * Mathf.Sin(t * 1.7f + i * 1.1f);
+                    var tip = r0 + new Vector3(vel * 1.1f + sway + (i - 2.5f) * 0.12f, -2.6f, 0.15f);
+                    WatcherVisuals.Lay(v.rig, i, WatcherVisuals.Curve(r0, r0 + new Vector3(0, -0.7f, 0), tip + new Vector3(-vel * 0.4f, 0.7f, 0), tip));
+                }
+                float presence = Mathf.Clamp01(t / 0.8f) * Mathf.Clamp01((GlimpseLength - t) / 0.8f);
+                v.light.intensity = (1.2f + 2.5f * look) * presence;
+                v.light.transform.localPosition = new Vector3(x, v.slot.center.y + 0.6f, GlimpseZ - 1.6f);
+            }
         }
 
         // ---------------- Level 1's broken cable ----------------
