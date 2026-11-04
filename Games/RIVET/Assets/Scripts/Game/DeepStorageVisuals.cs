@@ -987,7 +987,7 @@ namespace Rivet.Game
         public const float SlotW = 7.2f, SlotH = 1.3f, GlimpseLength = 4.2f, GlimpseZ = WallZ + 4.2f;
         readonly List<Rect> slots = new();   // world units
         readonly HashSet<(int, int)> slotCells = new();   // the wall panels taken out for a slot: three in one row
-        class GlimpseView { public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1, p; public bool held, fast; public Light light; public Rect slot; }
+        class GlimpseView { public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1, p, side = -1; public bool held, fast; public Light light; public Rect slot; }
         readonly List<GlimpseView> watchViews = new();   // kind 3: an opening where a monitor used to be (in monitor order)
         readonly List<Vector4> spots = new();            // every slot's glimpse: the level's glimpses, then its openings
         readonly List<GlimpseView> glimpseViews = new();
@@ -1045,6 +1045,10 @@ namespace Rivet.Game
         void UpdateWatch(GlimpseView v, RivetSim s, float dt, float[] roots)
         {
             bool near = !v.held && Mathf.Abs(s.x - v.def.y) < WatchNearX && Mathf.Abs(s.y - v.def.z) < WatchNearY && s.watcher == null;
+            // one Watcher (Matt, 2026-11-04): it comes in from the side RIVET came from, and leaves toward the side he went
+            float hisSide = s.x < v.def.y ? -1 : 1;
+            if (near && v.p <= 0) v.side = hisSide;
+            else if (!near && v.p >= 1) v.side = hisSide;
             v.p = Mathf.MoveTowards(v.p, near ? 1 : 0, dt / (v.fast ? MonitorPowerOn : 1.1f));
             if (v.p >= 1) v.fast = false;
             bool on = v.p > 0.001f;
@@ -1052,8 +1056,8 @@ namespace Rivet.Game
             if (!on) { v.light.intensity = 0; return; }
             float cx = v.slot.center.x, cy = v.slot.center.y, t = Time.time;
             float e = Mathf.SmoothStep(0, 1, v.p);
-            float x = cx + 0.3f + (1 - e) * 7.5f;
-            v.rig.root.localPosition = new Vector3(x, cy + 0.05f + 0.05f * Mathf.Sin(t * 2.2f), GlimpseZ);
+            float x = cx + v.side * (1 - e) * 7.5f;
+            v.rig.root.localPosition = new Vector3(x, cy + 0.05f, GlimpseZ);   // still once it's there: only its eye follows him
             float look = Mathf.Clamp01((v.p - 0.8f) / 0.2f);
             v.rig.SetIris(0.15f + 0.8f * look);
             var me = RivetSpace.ToWorld(s.x, s.y, 0);
@@ -1063,7 +1067,7 @@ namespace Rivet.Game
             for (int i = 0; i < v.rig.tentacles.Count; i++)
             {
                 var r0 = transform.InverseTransformPoint(v.rig.root.TransformPoint(WatcherVisuals.SocketLocal(roots[i], v.rig.ceramic)));
-                float sway = 0.25f * Mathf.Sin(t * 1.7f + i * 1.1f), trail = near ? -(1 - e) : (1 - e);
+                float sway = 0.25f * Mathf.Sin(t * 1.7f + i * 1.1f), trail = (near ? 1 : -1) * v.side * (1 - e);
                 var tip = r0 + new Vector3(trail * 1.1f + sway + (i - 2.5f) * 0.12f, -2.6f, 0.15f);
                 WatcherVisuals.Lay(v.rig, i, WatcherVisuals.Curve(r0, r0 + new Vector3(0, -0.7f, 0), tip + new Vector3(-trail * 0.4f, 0.7f, 0), tip));
             }
@@ -1089,13 +1093,14 @@ namespace Rivet.Game
                 v.rig.root.gameObject.SetActive(on);
                 if (!on) { v.light.intensity = 0; continue; }
                 float cx = v.slot.center.x, cy = v.slot.center.y;
-                float x = cx, y = cy + 0.05f + 0.05f * Mathf.Sin(t * 2.2f), look = 0;
+                float x = cx, y = cy + 0.05f, look = 0;
                 if (kind == 0)
                 {
-                    // glides in from the right, stops behind the slot and looks at him, glides off to the left
-                    x = t < 1.4f ? Mathf.Lerp(cx + 7, cx + 0.3f, 1 - Mathf.Pow(1 - t / 1.4f, 2))
-                      : t < 2.6f ? cx + 0.3f - 0.3f * (t - 1.4f) / 1.2f
-                      : Mathf.Lerp(cx, cx - 8, Mathf.Pow((t - 2.6f) / (GlimpseLength - 2.6f), 2));
+                    // glides in from behind him (the left, the way he came), stops dead behind the slot and looks at him, then
+                    // glides on ahead of him to the right (Matt: one Watcher, so it always comes from where he came from)
+                    x = t < 1.4f ? Mathf.Lerp(cx - 7, cx, 1 - Mathf.Pow(1 - t / 1.4f, 2))
+                      : t < 2.6f ? cx
+                      : Mathf.Lerp(cx, cx + 8, Mathf.Pow((t - 2.6f) / (GlimpseLength - 2.6f), 2));
                     look = Mathf.Clamp01((t - 1.5f) / 0.15f) * (1 - Mathf.Clamp01((t - 2.45f) / 0.15f));
                 }
                 else if (kind == 1)
@@ -1119,7 +1124,7 @@ namespace Rivet.Game
                 v.rig.Gaze(Vector3.ClampMagnitude((me - v.rig.root.position) * 0.04f, 0.18f) * look);
                 v.rig.SetVeins(0.35f + 0.9f * look + 0.15f * Mathf.Sin(t * 5));
                 v.rig.SetLenses(Magenta * (0.4f + 2f * look));
-                float vel = kind != 0 ? 0 : t < 1.4f ? -1 : t < 2.6f ? 0 : 1;
+                float vel = kind != 0 ? 0 : t < 1.4f ? -1 : t < 2.6f ? 0 : -1;   // its tentacles trail behind it
                 for (int i = 0; i < v.rig.tentacles.Count; i++)
                 {
                     var r0 = transform.InverseTransformPoint(v.rig.root.TransformPoint(WatcherVisuals.SocketLocal(roots[i], v.rig.ceramic)));
