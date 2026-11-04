@@ -17,7 +17,7 @@ namespace Rivet.Tests
 
         void PlaySomeOf(int level, int wallet)
         {
-            SaveSlots.SetProgress(level, wallet);
+            SaveSlots.SetProgress(level, wallet, 2.5f, 4);
             mem.SetInt(RivetGame.WalletKey, wallet + 5);
             mem.SetString(PowerTutorial.PrefsKey, "move,jump,double");
             mem.SetInt(RivetGame.EyeSeenKey, 1);
@@ -51,6 +51,7 @@ namespace Rivet.Tests
             Assert.AreEqual(22, mem.GetInt(RivetGame.WalletKey, 0), "the wallet is what the level began with");
             Assert.AreEqual("move,jump,double", c.seen);
             Assert.AreEqual(1, c.eyeSeen);
+            Assert.AreEqual(2.5f, c.health, 1e-4f, "his health carries (v0.10.3)"); Assert.AreEqual(4f, c.hexMax);
         }
 
         [Test]

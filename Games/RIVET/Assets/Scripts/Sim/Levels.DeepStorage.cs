@@ -51,7 +51,7 @@ namespace Rivet.Sim
                 new(520,420), new(1815,370), new(2700,420), new(3270,360), new(4150,420), new(4712,360),
                 new(5250,420), new(5500,420), new(5670,320), new(-40,380), new(-40,320), new(-40,350), new(-40,290),
             },
-            checkpoints = new List<Vector2> { new(60, 460), new(2300, 460), new(3770, 460), new(4940, 460) },
+            checkpoints = Pts(60,460),   // the start only: no checkpoints in Deep Storage since v0.10.3 (Matt)
             exit = new Vector2(5705, 350),
             strips = Strips(400,40,0, 1100,40,1, 1800,40,2, 2500,40,0, 3200,40,1, 3900,40,0, 4600,40,2, 5300,40,1),
             monitors = new List<Vector2> { new(2150, 150), new(3550, 150) },
@@ -95,7 +95,7 @@ namespace Rivet.Sim
                 new(350,420), new(600,380), new(1000,420), new(1300,420), new(1820,360), new(2080,300), new(2330,240),
                 new(2620,420), new(3150,420), new(3350,420), new(3700,420), new(4100,420), new(4600,420), new(5000,320),
             },
-            checkpoints = new List<Vector2> { new(60, 460), new(1580, 460), new(2600, 460), new(3950, 460) },
+            checkpoints = Pts(60,460),   // the start only: no checkpoints in Deep Storage since v0.10.3 (Matt)
             exit = new Vector2(5400, 460),
             strips = Strips(300,40,0, 1100,250,1, 1700,40,0, 2300,40,2, 3000,250,0, 3600,250,1, 4100,40,1, 4800,250,0, 5300,250,2),
             monitors = new List<Vector2> { new(1690, 130) },
@@ -140,7 +140,7 @@ namespace Rivet.Sim
                 new(400,420), new(785,330), new(1100,420), new(1610,330), new(2000,420), new(2600,420), new(3120,330),
                 new(3505,330), new(3900,420), new(4145,330), new(4600,420), new(5300,420), new(5910,230),
             },
-            checkpoints = new List<Vector2> { new(60, 460), new(1800, 460), new(3320, 460), new(5050, 460) },
+            checkpoints = Pts(60,460),   // the start only: no checkpoints in Deep Storage since v0.10.3 (Matt)
             exit = new Vector2(5860, 270),
             strips = Strips(400,40,1, 1100,40,0, 1900,40,2, 2600,40,0, 3500,40,1, 4300,40,0, 5000,40,2, 5700,40,0),
             monitors = new List<Vector2> { new(2080, 150), new(3900, 150) },
@@ -182,7 +182,7 @@ namespace Rivet.Sim
             },
             cells = Pts(230,250, 580,80, 930,-90, 580,-260, 230,-430, 900,-600, 1000,-600, 400,-770, 560,-770, 850,-940, 450,-1110,
                         110,-1280, 400,-1450, 600,-1450, 1000,-1450, 820,-1290, 1000,400, 20,-150),
-            checkpoints = Pts(60,460, 230,-390, 700,-560, 450,-1070),
+            checkpoints = Pts(60,460),   // the start only: no checkpoints in Deep Storage since v0.10.3 (Matt)
             exit = new Vector2(980, -1250),
             strips = Strips(240,380,0, 300,-100,1, 800,-480,0, 400,-860,2, 600,-1300,1, 500,-1700,0),
             monitors = new List<Vector2> { new(860, 160), new(820, -1000) },
@@ -215,7 +215,7 @@ namespace Rivet.Sim
                 new(560, 330, "SLAM ITS TENTACLES"),
             },
             cells = Pts(250,420, 450,420, 650,420),
-            checkpoints = Pts(60,460, 800,460),
+            checkpoints = Pts(60,460),   // the start only: no checkpoints in Deep Storage since v0.10.3 (Matt)
             exit = new Vector2(2600, 460),
             strips = Strips(200,240,1, 600,240,0, 1200,40,2, 2300,40,1),
             emergency = new List<Vector2> { new(400, 210), new(1010, 300), new(2560, 200) },

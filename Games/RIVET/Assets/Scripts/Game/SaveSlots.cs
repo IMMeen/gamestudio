@@ -13,7 +13,7 @@ namespace Rivet.Game
     public static class SaveSlots
     {
         public const int Count = 3;
-        public const string ProgressKey = "rivet-progress-level-v1", ProgressWalletKey = "rivet-progress-wallet-v1", SlotKey = "rivet-slot-v1-";
+        public const string ProgressKey = "rivet-progress-level-v1", ProgressWalletKey = "rivet-progress-wallet-v1", ProgressHealthKey = "rivet-progress-health-v1", ProgressHexKey = "rivet-progress-hexmax-v1", SlotKey = "rivet-slot-v1-";
 
         public interface IStore
         {
@@ -51,6 +51,8 @@ namespace Rivet.Game
         {
             public int level = -1;        // the story level to resume (0-based); -1 = no game
             public int wallet;            // the orbs he had as that level began
+            public float health = -1;     // and his hexagons (carried from level to level since v0.10.3; -1 = full)
+            public float hexMax = -1;     // how many he has (the fourth comes from Level 12's free bay; -1 = the level's)
             public string seen = "";      // the power cards already shown (PowerTutorial's comma list)
             public int eyeSeen, rooftop;  // RIVET has seen the Watcher's eye (Level 1's monitor); the rooftop scene has played
             public string savedAt = "";   // local time, "yyyy-MM-dd HH:mm"
@@ -61,6 +63,8 @@ namespace Rivet.Game
         {
             level = Store.GetInt(ProgressKey, -1),
             wallet = Store.GetInt(ProgressWalletKey, 0),
+            health = Store.GetInt(ProgressHealthKey, -100) / 100f,
+            hexMax = Store.GetInt(ProgressHexKey, -1),
             seen = Store.GetString(PowerTutorial.PrefsKey, ""),
             eyeSeen = Store.GetInt(RivetGame.EyeSeenKey, 0),
             rooftop = Store.GetInt(RivetGame.RooftopKey, 0),
@@ -69,15 +73,17 @@ namespace Rivet.Game
         public static bool InProgress => Store.GetInt(ProgressKey, -1) >= 0;
 
         // a story level begins: it's where the game would be resumed, with the wallet it began with
-        public static void SetProgress(int level, int wallet)
+        public static void SetProgress(int level, int wallet, float health = -1, float hexMax = -1)
         {
-            Store.SetInt(ProgressKey, level); Store.SetInt(ProgressWalletKey, wallet); Store.Save();
+            Store.SetInt(ProgressHexKey, hexMax > 0 ? Mathf.RoundToInt(hexMax) : -1);
+            Store.SetInt(ProgressKey, level); Store.SetInt(ProgressWalletKey, wallet);
+            Store.SetInt(ProgressHealthKey, health > 0 ? Mathf.RoundToInt(health * 100) : -100); Store.Save();
         }
 
         // "Start the game": everything a previous game left behind is wiped (the slots stay as they were)
         public static void WipeCurrent()
         {
-            foreach (var k in new[] { ProgressKey, ProgressWalletKey, RivetGame.WalletKey, PowerTutorial.PrefsKey, RivetGame.EyeSeenKey, RivetGame.RooftopKey })
+            foreach (var k in new[] { ProgressKey, ProgressWalletKey, ProgressHealthKey, ProgressHexKey, RivetGame.WalletKey, PowerTutorial.PrefsKey, RivetGame.EyeSeenKey, RivetGame.RooftopKey })
                 Store.Delete(k);
             Store.Save();
         }
@@ -87,6 +93,8 @@ namespace Rivet.Game
         {
             WipeCurrent();
             Store.SetInt(ProgressKey, s.level); Store.SetInt(ProgressWalletKey, s.wallet);
+            Store.SetInt(ProgressHealthKey, s.health > 0 ? Mathf.RoundToInt(s.health * 100) : -100);
+            Store.SetInt(ProgressHexKey, s.hexMax > 0 ? Mathf.RoundToInt(s.hexMax) : -1);
             Store.SetInt(RivetGame.WalletKey, s.wallet);
             if (!string.IsNullOrEmpty(s.seen)) Store.SetString(PowerTutorial.PrefsKey, s.seen);
             if (s.eyeSeen != 0) Store.SetInt(RivetGame.EyeSeenKey, 1);

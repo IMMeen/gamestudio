@@ -53,7 +53,7 @@ namespace Rivet.Tests
             Assert.IsNull(def.requires);
             Assert.IsNull(def.watcher);
             Assert.That(def.cells.Count, Is.InRange(14, 20), "orbs: enough to pay for the bays, at most 20");
-            Assert.GreaterOrEqual(def.checkpoints.Count, 4);
+            Assert.AreEqual(1, def.checkpoints.Count, "the start only: no checkpoints in Deep Storage (Matt, v0.10.3)");
             Assert.GreaterOrEqual(def.monitors.Count, 2, "the Watcher's eye watches every level");
             foreach (var r in def.rollers)
                 foreach (var z in def.zappers)
@@ -62,6 +62,18 @@ namespace Rivet.Tests
                     bool inPatrol = z.x > r.x0 - RivetSim.ROLLER_HW && z.x < r.x1 + RivetSim.ROLLER_HW;
                     Assert.IsFalse(sameFloor && inPatrol, $"the field at {z.x} sits in the patrol of the Roller at {r.x}");
                 }
+        }
+
+        [Test]
+        public void DeepStorage_HasNoCheckpoints_AndAPitSendsHimBackToTheStart()
+        {
+            for (int i = 0; i < Levels.WarehouseStart; i++) Assert.AreEqual(1, Levels.Get(i).checkpoints.Count, $"Level {i + 1}");
+            var sim = Levels.NewSim(1);   // the Cable Trenches: jump into the first pit
+            Place(sim, 860, 460);
+            for (int k = 0; k < 4 / Dt && sim.deaths == 0; k++) sim.Step(Dt, new SimInput { move = 1 });
+            Assert.AreEqual(1, sim.deaths);
+            Assert.Less(sim.x, 200f, "back at the level's start");
+            Assert.AreEqual(2f, sim.health, 1e-4f, "a pit still costs a hexagon");
         }
 
         [Test]

@@ -205,7 +205,7 @@ namespace Rivet.Game
 
         void Play()
         {
-            if (mode == Mode.Story && !IsChallenge) SaveSlots.SetProgress(levelIndex, levelStartWallet);   // where a saved game resumes
+            if (mode == Mode.Story && !IsChallenge) SaveSlots.SetProgress(levelIndex, levelStartWallet, levelStartHealth, sim.HexMax);   // where a saved game resumes
             state = State.Playing;
             fade = 1;
             ui.ShowGame();
@@ -429,10 +429,10 @@ namespace Rivet.Game
             if (levelIndex + 1 == Levels.WarehouseStart)
             {
                 // the end of Act One: The Watcher's destruction powers the teleporter, which sends Rivet up into the warehouse
-                int wallet = sim.wallet;
+                int wallet = sim.wallet; float carry = CarryHealthInto(Levels.WarehouseStart), carryMax = CarryMaxInto(Levels.WarehouseStart);
                 PlayCutscene(Cutscenes.Scene.Teleporter, () =>
                 {
-                    LoadLevel(Levels.WarehouseStart, wallet); Play();
+                    LoadLevel(Levels.WarehouseStart, wallet, carry, carryMax); Play();
                     if (cutscenes.Skipped) { if (fx) fx.TeleportPop(RivetSpace.ToWorld(sim.x, sim.y)); return; }   // he materialises on the dead pad
                     // the cutscene already showed him arrive: the pad is only cooling, and he rolls off toward the dock light
                     arrivalT = 1.6f;
@@ -442,12 +442,12 @@ namespace Rivet.Game
             else if (levelIndex + 1 == Levels.CityStart)
             {
                 // the end of Act Two: the rooftop scene looks out over the ruined city, then Act Three begins in its streets
-                int wallet = sim.wallet;
+                int wallet = sim.wallet; float carry = CarryHealthInto(Levels.CityStart), carryMax = CarryMaxInto(Levels.CityStart);
                 PlayCutscene(Cutscenes.Scene.Rooftop, () =>
                 {
                     PlayerPrefs.SetInt(RooftopKey, 1); PlayerPrefs.Save();
                     ui.SetRooftopAvailable(true);
-                    LoadLevel(Levels.CityStart, wallet); Play();
+                    LoadLevel(Levels.CityStart, wallet, carry, carryMax); Play();
                     // no fade (cutscene review): the scene cuts on his drop off the roof, so Level 17 opens with him
                     // landing from above, still carrying his speed, under the letterbox for a moment
                     if (!cutscenes.Skipped)
@@ -459,7 +459,7 @@ namespace Rivet.Game
                     }
                 });
             }
-            else if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet); Play(); }
+            else if (levelIndex + 1 < Levels.Count) { LoadLevel(levelIndex + 1, sim.wallet, CarryHealthInto(levelIndex + 1), CarryMaxInto(levelIndex + 1)); Play(); }
             else
             {
                 // after the last level (19): "To be continued"
@@ -482,20 +482,30 @@ namespace Rivet.Game
                 tutorial.Reload();
                 ui.SetRooftopAvailable(s.rooftop != 0);
                 ui.HideAll();
-                LoadLevel(s.level, s.wallet); Play();
+                LoadLevel(s.level, s.wallet, s.health, s.hexMax); Play();
             };
         }
 
         static int SavedWallet() => PlayerPrefs.GetInt(WalletKey, 0);
         static void SaveWallet(int w) { PlayerPrefs.SetInt(WalletKey, w); PlayerPrefs.Save(); }
 
-        void LoadLevel(int i, int wallet)
+        // health: the hexagons he carries in from the level before (Matt, 2026-11-04: health carries over, it isn't
+        // reset); -1 starts the level full (a new game, a level picked from the title, a restart after a game over)
+        void LoadLevel(int i, int wallet, float health = -1, float hexMax = -1)
         {
             var def = store != null ? store.LevelFor(i) : Levels.Get(i);   // saved editor edits replace the original
             levelIndex = i; challengeIndex = -1; mode = Mode.Story;
             levelLabel = $"LEVEL {i + 1}";
             BuildWorld(def, NewSimFor(def, wallet, i), $"Level {i + 1}: {def.name}");
+            if (hexMax > 0) sim.HexMax = hexMax;   // a skipped fourth-hexagon bay stays skipped through Deep Storage
+            if (health > 0) sim.health = sim.cpHealth = Mathf.Min(sim.HexMax, health);
+            levelStartHealth = sim.health;
         }
+        float levelStartHealth;
+
+        // what he carries into the next story level: his hexagons (a new act adds one, filled) and his health now
+        float CarryMaxInto(int next) => Levels.IsDeepStorage(next) ? sim.HexMax : Mathf.Max(sim.HexMax, Levels.HexagonsFor(next));
+        float CarryHealthInto(int next) => sim.health + Mathf.Max(0, CarryMaxInto(next) - sim.HexMax);
 
         // The sandbox: a test level with every power (Sim/Sandbox.cs). It never touches the story wallet.
         void PlaySandbox()
@@ -569,7 +579,9 @@ namespace Rivet.Game
             state = State.GameOver;
             audioFx.SetHum(false, 0, false);
             if (fx && sim.y < RivetSim.DEATH_Y) fx.Sparks(RivetSpace.ToWorld(sim.x, sim.y, -0.3f), 26, new Color(1f, 0.55f, 0.3f));
-            ui.ShowGameOver(sim.cpHealth);
+            // Deep Storage has no checkpoints (v0.10.3, Matt): out of energy, he starts the level again at full health
+            bool deep = mode == Mode.Story && !IsChallenge && Levels.IsDeepStorage(levelIndex);
+            ui.ShowGameOver(sim.cpHealth, canResume: !deep);
         }
 
         void ResumeFromCheckpoint()

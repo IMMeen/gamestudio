@@ -360,8 +360,14 @@ namespace Rivet.Game
         }
 
         // hexagonsAtCheckpoint: what resuming gives back, shown under the title.
-        public void ShowGameOver(float hexagonsAtCheckpoint)
+        bool gameOverResume = true;
+        public void ShowGameOver(float hexagonsAtCheckpoint, bool canResume = true)
         {
+            gameOverResume = canResume;
+            resumeButton.gameObject.SetActive(canResume);
+            static UnityEngine.UI.Navigation N(UnityEngine.UI.Selectable up, UnityEngine.UI.Selectable down) => new() { mode = UnityEngine.UI.Navigation.Mode.Explicit, selectOnUp = up, selectOnDown = down };
+            restartButton.navigation = N(canResume ? resumeButton : menuButton, menuButton);
+            menuButton.navigation = N(restartButton, canResume ? resumeButton : restartButton);
             clearedPanel.SetActive(false);
             gameOverPanel.SetActive(true);
             gameOverT = 0;
@@ -369,7 +375,8 @@ namespace Rivet.Game
             gameOverDim.color = new Color(0, 0, 0, 0);
             float h = Mathf.Round(hexagonsAtCheckpoint * 10) / 10;
             string hx = h == Mathf.Floor(h) ? $"{h:0}" : $"{h:0.0}";
-            gameOverNote.text = $"Rivet is out of energy.\nThe checkpoint gives him back {hx} hexagon{(h == 1 ? "" : "s")}.";
+            gameOverNote.text = canResume ? $"Rivet is out of energy.\nThe checkpoint gives him back {hx} hexagon{(h == 1 ? "" : "s")}."
+                                          : "Rivet is out of energy.\nHe starts the level again with every hexagon.";
             EventSystem.current?.SetSelectedGameObject(null);
         }
 
@@ -385,7 +392,7 @@ namespace Rivet.Game
             {
                 gameOverBox.gameObject.SetActive(true);
                 gameOverPopT = 0;
-                Select(resumeButton);
+                Select(gameOverResume ? resumeButton : restartButton);
             }
             gameOverPopT = Mathf.Min(1, gameOverPopT + dt / 0.15f);
             gameOverBox.localScale = Vector3.one * Overshoot(gameOverPopT);
@@ -728,7 +735,7 @@ namespace Rivet.Game
             else if (titlePanel.activeSelf) Select(startButton);
             else if (clearedPanel.activeSelf) Select(nextButton);
             else if (endPanel.activeSelf) Select(endButton);
-            else if (gameOverPanel.activeSelf && gameOverT >= GameOverDelay) Select(resumeButton);
+            else if (gameOverPanel.activeSelf && gameOverT >= GameOverDelay) Select(gameOverResume ? resumeButton : restartButton);
         }
 
         // ---------------- helpers ----------------

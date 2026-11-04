@@ -41,8 +41,10 @@ namespace Rivet.Game
         // Level 1's first monitor is off until Rivet comes near; then it powers on (static flickering up, MonitorPowerOn s)
         // and the Watcher's eye opens on him: RIVET's first sight of it (RivetGame.ArmEyeReaction; Matt, 2026-11-04)
         public const float MonitorPowerOn = 0.65f, MonitorEyeOpen = 0.35f;
-        public void SleepMonitor(int i) { if (i < monitors.Count) monitors[i].asleep = true; }
-        public void WakeMonitor(int i) { if (i < monitors.Count) { monitors[i].asleep = false; monitors[i].wakeT = 0; monitors[i].blink = 6; } }
+        // Since v0.10.3 (Matt) the monitors are openings the Watcher watches him through: Level 1's first one stays empty
+        // until RIVET reaches it, then the Watcher arrives in it as fast as the old monitor powered on
+        public void SleepMonitor(int i) { if (i < watchViews.Count) watchViews[i].held = true; }
+        public void WakeMonitor(int i) { if (i < watchViews.Count) { watchViews[i].held = false; watchViews[i].fast = true; } }
         readonly List<Monitor> monitors = new();
         // Level 1: the broken cable that fell from the ceiling in the intro, still hanging and sparking over the start
         Vector3 cableTop; float cableSparkT; Light cableLight;
@@ -72,7 +74,7 @@ namespace Rivet.Game
             v.magentaKey = levelIndex == Levels.WellLevel; // the Well: the Watcher's magenta the only key in the fight (approved, with its cold fill)
             LevelLighting.SetAmbient(well ? new Color(0.03f, 0.03f, 0.042f) : v.lightPlan ? new Color(0.045f, 0.05f, 0.06f) : new Color(0.1f, 0.11f, 0.13f));
             v.DoorCells(def);
-            v.PlanSlots(def);
+            v.PlanSlots(def, well);
             // the Blender vault kit (hex panels, columns; Matt approved Docs/DeepStorage_VaultKit_Sheet_v0.1.png, 2026-11-03)
             v.kit = kit != null && kit.Has("VaultPanel_A") ? kit : null;
             if (v.kit != null) { v.KitWall(def, levelIndex); v.Columns(def); }
@@ -80,7 +82,7 @@ namespace Rivet.Game
             v.SparkerDoors();
             if (!def.vertical && !well) v.CeilingBand(def);   // the Watcher hangs from the dark above its well
             v.HazardEdges(def);
-            if (!well) v.Monitors(def, swivelFirst: levelIndex == 0);
+            // (the eye monitors are gone since v0.10.3: each is an opening the Watcher looks through, built with the glimpses)
             v.StripLights(def);
             v.lampMagenta = LampMagenta(levelIndex); v.lampSteady = levelIndex >= 11;
             v.EmergencyLamps(def);
@@ -846,12 +848,22 @@ namespace Rivet.Game
         // the dark backing behind the panels, with the observation slot (if any) cut out of it
         void BackingWall(Boxes baseWall, float x0, float x1, float top, float bottom)
         {
-            if (slots.Count == 0) { baseWall.Box(new Vector3((x0 + x1) / 200f, -(top + bottom) / 200f, WallZ + 0.05f), new Vector3((x1 - x0) / 100f, (bottom - top) / 100f, 0.1f)); return; }
-            var r = slots[0];   // world units; one slot a level
-            float wx0 = x0 / 100f, wx1 = x1 / 100f, wTop = -top / 100f, wBot = -bottom / 100f, z = WallZ + 0.05f;
-            void Slab(float ax, float bx, float ay, float by) { if (bx > ax && ay > by) baseWall.Box(new Vector3((ax + bx) / 2, (ay + by) / 2, z), new Vector3(bx - ax, ay - by, 0.1f)); }
-            Slab(wx0, r.xMin, wTop, wBot); Slab(r.xMax, wx1, wTop, wBot);
-            Slab(r.xMin, r.xMax, wTop, r.yMax); Slab(r.xMin, r.xMax, r.yMin, wBot);
+            // the wall as rectangles (world units), each slot cut out of whichever it overlaps
+            var pieces = new List<Rect> { Rect.MinMaxRect(x0 / 100f, -bottom / 100f, x1 / 100f, -top / 100f) };
+            foreach (var r in slots)
+            {
+                var next = new List<Rect>();
+                foreach (var q in pieces)
+                {
+                    if (!q.Overlaps(r)) { next.Add(q); continue; }
+                    void Add(float ax, float ay, float bx, float by) { if (bx - ax > 1e-3f && by - ay > 1e-3f) next.Add(Rect.MinMaxRect(ax, ay, bx, by)); }
+                    Add(q.xMin, q.yMin, r.xMin, q.yMax); Add(r.xMax, q.yMin, q.xMax, q.yMax);   // left and right of it
+                    float lx = Mathf.Max(q.xMin, r.xMin), hx = Mathf.Min(q.xMax, r.xMax);
+                    Add(lx, q.yMin, hx, r.yMin); Add(lx, r.yMax, hx, q.yMax);                     // below and above it
+                }
+                pieces = next;
+            }
+            foreach (var q in pieces) baseWall.Box(new Vector3(q.center.x, q.center.y, WallZ + 0.05f), new Vector3(q.width, q.height, 0.1f));
         }
 
         // ---------------- the Well, staged as the climax (Matt approved 2026-11-04) ----------------
@@ -975,15 +987,21 @@ namespace Rivet.Game
         public const float SlotW = 7.2f, SlotH = 1.3f, GlimpseLength = 4.2f, GlimpseZ = WallZ + 4.2f;
         readonly List<Rect> slots = new();   // world units
         readonly HashSet<(int, int)> slotCells = new();   // the wall panels taken out for a slot: three in one row
-        class GlimpseView { public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1; public Light light; public Rect slot; }
+        class GlimpseView { public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1, p; public bool held, fast; public Light light; public Rect slot; }
+        readonly List<GlimpseView> watchViews = new();   // kind 3: an opening where a monitor used to be (in monitor order)
+        readonly List<Vector4> spots = new();            // every slot's glimpse: the level's glimpses, then its openings
         readonly List<GlimpseView> glimpseViews = new();
 
-        void PlanSlots(LevelDef def)
+        void PlanSlots(LevelDef def, bool well)
         {
+            spots.AddRange(def.glimpses);
+            // the old monitor spots: openings where the Watcher comes to watch him (kind 3), skipped if a glimpse's slot is there
+            if (!well) foreach (var m in def.monitors) spots.Add(new Vector4(0, m.x, m.y, 3));
             // snapped to the panel grid: the three panels of one row around the spot come out, and the slot is the band
             // through their middles (in a pointy-top row nothing else overlaps it)
-            foreach (var g in def.glimpses)
+            for (int i = 0; i < spots.Count; i++)
             {
+                var g = spots[i];
                 var (row, col) = CellAt(def, new Vector2(g.y, g.z));
                 for (int c = col - 1; c <= col + 1; c++) slotCells.Add((row, c));
                 var a = CellCentre(def, row, col - 1); var b = CellCentre(def, row, col + 1);
@@ -995,9 +1013,9 @@ namespace Rivet.Game
 
         void Glimpses(LevelDef def)
         {
-            for (int i = 0; i < def.glimpses.Count; i++)
+            for (int i = 0; i < spots.Count; i++)
             {
-                var g = def.glimpses[i]; var r = slots[i];
+                var g = spots[i]; var r = slots[i];
                 var frame = new Boxes();
                 float z = WallZ - 0.06f, rimH = 0.14f;   // thin steel rims along the band; the panels' empty points above and below show the dark backing
                 frame.Box(new Vector3(r.center.x, r.yMax + rimH / 2, z), new Vector3(r.width + 0.3f, rimH, 0.3f));   // lintel
@@ -1017,7 +1035,40 @@ namespace Rivet.Game
                 v.light.transform.SetParent(transform, false); v.light.transform.localPosition = new Vector3(r.center.x, r.center.y + 0.4f, WallZ + 2.6f);
                 v.light.type = LightType.Point; v.light.color = Magenta; v.light.range = 9; v.light.intensity = 0;
                 glimpseViews.Add(v);
+                if ((int)g.w == 3) watchViews.Add(v);
             }
+        }
+
+        // An opening (kind 3): the Watcher glides in behind it while Rivet is near, its eye following him, and glides off
+        // when he's gone. Its presence p eases 0..1; Level 1's first is held until RIVET reaches it, then comes in fast.
+        public const float WatchNearX = 650, WatchNearY = 450;
+        void UpdateWatch(GlimpseView v, RivetSim s, float dt, float[] roots)
+        {
+            bool near = !v.held && Mathf.Abs(s.x - v.def.y) < WatchNearX && Mathf.Abs(s.y - v.def.z) < WatchNearY && s.watcher == null;
+            v.p = Mathf.MoveTowards(v.p, near ? 1 : 0, dt / (v.fast ? MonitorPowerOn : 1.1f));
+            if (v.p >= 1) v.fast = false;
+            bool on = v.p > 0.001f;
+            v.rig.root.gameObject.SetActive(on);
+            if (!on) { v.light.intensity = 0; return; }
+            float cx = v.slot.center.x, cy = v.slot.center.y, t = Time.time;
+            float e = Mathf.SmoothStep(0, 1, v.p);
+            float x = cx + 0.3f + (1 - e) * 7.5f;
+            v.rig.root.localPosition = new Vector3(x, cy + 0.05f + 0.05f * Mathf.Sin(t * 2.2f), GlimpseZ);
+            float look = Mathf.Clamp01((v.p - 0.8f) / 0.2f);
+            v.rig.SetIris(0.15f + 0.8f * look);
+            var me = RivetSpace.ToWorld(s.x, s.y, 0);
+            v.rig.Gaze(Vector3.ClampMagnitude((me - v.rig.root.position) * 0.05f, 0.2f) * look);
+            v.rig.SetVeins(0.35f + 0.9f * look + 0.15f * Mathf.Sin(t * 5));
+            v.rig.SetLenses(Magenta * (0.4f + 2f * look));
+            for (int i = 0; i < v.rig.tentacles.Count; i++)
+            {
+                var r0 = transform.InverseTransformPoint(v.rig.root.TransformPoint(WatcherVisuals.SocketLocal(roots[i], v.rig.ceramic)));
+                float sway = 0.25f * Mathf.Sin(t * 1.7f + i * 1.1f), trail = near ? -(1 - e) : (1 - e);
+                var tip = r0 + new Vector3(trail * 1.1f + sway + (i - 2.5f) * 0.12f, -2.6f, 0.15f);
+                WatcherVisuals.Lay(v.rig, i, WatcherVisuals.Curve(r0, r0 + new Vector3(0, -0.7f, 0), tip + new Vector3(-trail * 0.4f, 0.7f, 0), tip));
+            }
+            v.light.intensity = (1.2f + 2.5f * look) * e;
+            v.light.transform.localPosition = new Vector3(x, cy + 0.6f, GlimpseZ - 1.6f);
         }
 
         void UpdateGlimpses(RivetSim s, float dt)
@@ -1026,6 +1077,7 @@ namespace Rivet.Game
             foreach (var v in glimpseViews)
             {
                 int kind = (int)v.def.w;
+                if (kind == 3) { UpdateWatch(v, s, dt, roots); continue; }
                 if (v.t < 0)
                 {
                     bool go = kind == 2 ? s.y < v.def.x && s.y > v.def.x - 900 : s.x > v.def.x && s.x < v.def.y + 300;
