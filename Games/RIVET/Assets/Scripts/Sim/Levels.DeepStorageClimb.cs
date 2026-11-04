@@ -73,7 +73,7 @@ namespace Rivet.Sim
             exit = new Vector2(5700, 460),
             strips = Strips(300,40,1, 1000,40,0, 1700,40,2, 2400,40,1, 3100,40,0, 3800,40,2, 4500,40,1, 5300,40,0),
             monitors = Pts(2000,150, 4600,170),
-            glimpses = new List<Vector3> { new(2950, 3300, 215) },   // glimpse 1: it glides past a slot as he lands from the second pit
+            glimpses = new List<Vector4> { new(2950, 3300, 215, 0) },   // glimpse 1: it glides past a slot as he lands from the second pit
             emergency = Pts(700,210, 2500,170, 3800,200, 5500,200),
         };
 
@@ -175,6 +175,7 @@ namespace Rivet.Sim
             exit = new Vector2(5800, 460),
             strips = Strips(400,40,0, 1100,40,1, 1700,40,0, 2500,40,2, 3200,40,0, 3900,40,1, 4600,40,0, 5300,40,2),
             monitors = Pts(3480,170, 5000,150),
+            glimpses = new List<Vector4> { new(3700, 4300, 190, 1) },   // glimpse 2: its silhouette rises past a backlit slot, going up ahead of him
             emergency = Pts(600,210, 2700,200, 3480,220, 5500,200),
         };
 
@@ -280,6 +281,7 @@ namespace Rivet.Sim
             exit = new Vector2(980, -2100),
             strips = Strips(240,380,0, 300,-100,2, 800,-480,1, 400,-860,2, 600,-1300,0, 500,-1700,2, 300,-2200,1),
             monitors = Pts(860,160, 820,-1000, 300,-1800),
+            glimpses = new List<Vector4> { new(-1200, 700, -1500, 2) },   // glimpse 3: it peers down the shaft at him from above the second landing
             emergency = Pts(1040,200, -10,-300, 1040,-820, -10,-1150, 1040,-1500, -10,-1950, 1040,-2350),
         };
 

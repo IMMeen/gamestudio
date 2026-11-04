@@ -832,9 +832,9 @@ namespace Rivet.Game
         // Magenta veins of the Watcher's power run through the seams between the wall panels, behind them, so they glow
         // out of the gaps. None in the Cradle Deck; faint and few in the Sentry Galleries, pulsing in the Drone Works,
         // thick in the Threshold. A slow pulse travels along them toward the way out (and the Watcher).
-        public static System.Collections.Generic.HashSet<int> VeinLevels = new() { 3, 7, 11 };   // prototype: one level a stratum, until approved
+        // Matt approved 2026-11-04: every vault level by its stratum (the Well, at the top, as thick as the Threshold)
         public static int VeinLevel(int levelIndex) =>
-            !VeinLevels.Contains(levelIndex) ? 0 : levelIndex < 3 ? 0 : levelIndex < 7 ? 1 : levelIndex < 11 ? 2 : 3;
+            levelIndex < 0 || levelIndex >= Levels.WarehouseStart ? 0 : levelIndex < 3 ? 0 : levelIndex < 7 ? 1 : levelIndex < 11 ? 2 : 3;
         readonly List<Material> veinMats = new(); int veinLevel;
 
         void Veins(LevelDef def, int level, int seed)
@@ -894,7 +894,7 @@ namespace Rivet.Game
         public const float SlotW = 7.2f, SlotH = 1.3f, GlimpseLength = 4.2f, GlimpseZ = WallZ + 4.2f;
         readonly List<Rect> slots = new();   // world units
         readonly HashSet<(int, int)> slotCells = new();   // the wall panels taken out for a slot: three in one row
-        class GlimpseView { public Vector3 def; public WatcherVisuals.WatcherRig rig; public float t = -1; public Light light; public Rect slot; }
+        class GlimpseView { public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1; public Light light; public Rect slot; }
         readonly List<GlimpseView> glimpseViews = new();
 
         void PlanSlots(LevelDef def)
@@ -944,26 +944,49 @@ namespace Rivet.Game
             float[] roots = { -210, -130, -50, 50, 130, 210 };
             foreach (var v in glimpseViews)
             {
-                if (v.t < 0) { if (s.x > v.def.x && s.x < v.def.y + 300 && s.watcher == null) v.t = 0; else continue; }
+                int kind = (int)v.def.w;
+                if (v.t < 0)
+                {
+                    bool go = kind == 2 ? s.y < v.def.x && s.y > v.def.x - 900 : s.x > v.def.x && s.x < v.def.y + 300;
+                    if (go && s.watcher == null) v.t = 0; else continue;
+                }
                 v.t += dt;
                 float t = v.t;
                 bool on = t < GlimpseLength;
                 v.rig.root.gameObject.SetActive(on);
                 if (!on) { v.light.intensity = 0; continue; }
-                // glides in from the right, stops behind the slot and looks at him, glides off to the left
-                float cx = v.slot.center.x;
-                float x = t < 1.4f ? Mathf.Lerp(cx + 7, cx + 0.3f, 1 - Mathf.Pow(1 - t / 1.4f, 2))
-                        : t < 2.6f ? cx + 0.3f - 0.3f * (t - 1.4f) / 1.2f
-                        : Mathf.Lerp(cx, cx - 8, Mathf.Pow((t - 2.6f) / (GlimpseLength - 2.6f), 2));
-                float bob = 0.05f * Mathf.Sin(t * 2.2f);
-                v.rig.root.localPosition = new Vector3(x, v.slot.center.y + 0.05f + bob, GlimpseZ);
-                float look = Mathf.Clamp01((t - 1.5f) / 0.15f) * (1 - Mathf.Clamp01((t - 2.45f) / 0.15f));
+                float cx = v.slot.center.x, cy = v.slot.center.y;
+                float x = cx, y = cy + 0.05f + 0.05f * Mathf.Sin(t * 2.2f), look = 0;
+                if (kind == 0)
+                {
+                    // glides in from the right, stops behind the slot and looks at him, glides off to the left
+                    x = t < 1.4f ? Mathf.Lerp(cx + 7, cx + 0.3f, 1 - Mathf.Pow(1 - t / 1.4f, 2))
+                      : t < 2.6f ? cx + 0.3f - 0.3f * (t - 1.4f) / 1.2f
+                      : Mathf.Lerp(cx, cx - 8, Mathf.Pow((t - 2.6f) / (GlimpseLength - 2.6f), 2));
+                    look = Mathf.Clamp01((t - 1.5f) / 0.15f) * (1 - Mathf.Clamp01((t - 2.45f) / 0.15f));
+                }
+                else if (kind == 1)
+                {
+                    // rises past, backlit, its eye shut: going up ahead of him (slowest as the eye crosses the slot)
+                    float k = t / GlimpseLength;
+                    y = cy - 4.5f + 9f * (k + 0.12f * Mathf.Sin(k * Mathf.PI * 2));
+                    x = cx + 0.4f;
+                }
+                else
+                {
+                    // comes down into the slot from above, its eye opening on him below, then withdraws upward
+                    y = t < 1.3f ? Mathf.Lerp(cy + 4.5f, cy + 0.15f, 1 - Mathf.Pow(1 - t / 1.3f, 2))
+                      : t < 2.8f ? cy + 0.15f
+                      : Mathf.Lerp(cy + 0.15f, cy + 5f, Mathf.Pow((t - 2.8f) / (GlimpseLength - 2.8f), 2));
+                    look = Mathf.Clamp01((t - 1.35f) / 0.15f) * (1 - Mathf.Clamp01((t - 2.65f) / 0.15f));
+                }
+                v.rig.root.localPosition = new Vector3(x, y, GlimpseZ);
                 v.rig.SetIris(0.15f + 0.8f * look);
                 var me = RivetSpace.ToWorld(s.x, s.y, 0);
                 v.rig.Gaze(Vector3.ClampMagnitude((me - v.rig.root.position) * 0.04f, 0.18f) * look);
                 v.rig.SetVeins(0.35f + 0.9f * look + 0.15f * Mathf.Sin(t * 5));
                 v.rig.SetLenses(Magenta * (0.4f + 2f * look));
-                float vel = t < 1.4f ? -1 : t < 2.6f ? 0 : 1;
+                float vel = kind != 0 ? 0 : t < 1.4f ? -1 : t < 2.6f ? 0 : 1;
                 for (int i = 0; i < v.rig.tentacles.Count; i++)
                 {
                     var r0 = transform.InverseTransformPoint(v.rig.root.TransformPoint(WatcherVisuals.SocketLocal(roots[i], v.rig.ceramic)));
@@ -972,8 +995,18 @@ namespace Rivet.Game
                     WatcherVisuals.Lay(v.rig, i, WatcherVisuals.Curve(r0, r0 + new Vector3(0, -0.7f, 0), tip + new Vector3(-vel * 0.4f, 0.7f, 0), tip));
                 }
                 float presence = Mathf.Clamp01(t / 0.8f) * Mathf.Clamp01((GlimpseLength - t) / 0.8f);
-                v.light.intensity = (1.2f + 2.5f * look) * presence;
-                v.light.transform.localPosition = new Vector3(x, v.slot.center.y + 0.6f, GlimpseZ - 1.6f);
+                if (kind == 1)
+                {
+                    // backlight: a cold light far behind it, so it reads as a silhouette with magenta veins
+                    v.light.color = new Color(0.55f, 0.7f, 1f);
+                    v.light.intensity = 9f * presence;
+                    v.light.transform.localPosition = new Vector3(cx, cy, GlimpseZ + 2.4f);
+                }
+                else
+                {
+                    v.light.intensity = (1.2f + 2.5f * look) * presence;
+                    v.light.transform.localPosition = new Vector3(x, cy + 0.6f, GlimpseZ - 1.6f);
+                }
             }
         }
 
