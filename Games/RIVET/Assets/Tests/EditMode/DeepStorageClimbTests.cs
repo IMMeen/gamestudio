@@ -77,6 +77,21 @@ namespace Rivet.Tests
         }
 
         [Test]
+        public void Level1_TheDanglingCable_IsLive_ButRollingUnderItIsSafe()
+        {
+            var sim = Levels.NewSim(0);
+            Place(sim, 250, 460);
+            for (int k = 0; k < 1.5f / Dt; k++) sim.Step(Dt, new SimInput { move = 1 });
+            Assert.AreEqual(0, sim.hurts, "rolling under it");
+            sim = Levels.NewSim(0); sim.canJump = true;
+            Place(sim, 370, 460);
+            sim.PressJump();
+            for (int k = 0; k < 1 / Dt; k++) sim.Step(Dt, new SimInput { jumpHeld = true });
+            Assert.AreEqual(1, sim.hurts, "jumping into it (Matt: a reminder the levels are dangerous)");
+            Assert.AreEqual(2f, sim.health, 1e-4f);
+        }
+
+        [Test]
         public void TheAct_GetsHarder_AsRivetClimbs()
         {
             // threats per stratum: the Cradle Deck, the Sentry Galleries, the Drone Works and the Threshold

@@ -64,6 +64,7 @@ namespace Rivet.Sim
         public List<Vector3> strips = new();       // ceiling strip lights (x, y, state: 0 steady, 1 stuttering, 2 dead)
         public List<Vector2> emergency = new();    // red-orange emergency lamps on the back wall (x, y)
         public List<Vector2> monitors = new();     // large wall screens showing the Watcher's eye (centre x, y), placed by hand
+        public List<Vector3> sparks = new();       // live cable ends (x, y, radius): touching one costs a hexagon (Level 1's dangling cable)
         public List<Vector4> glimpses = new();     // the Watcher seen far off through a slot in the back wall: (trigger, centre x, centre y, kind)
                                                    // kind 0 glides past, 1 rises past (backlit), 2 peers down a shaft; trigger is an x (Rivet past it), or for kind 2 a y (Rivet above it)
     }

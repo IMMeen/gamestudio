@@ -208,6 +208,11 @@ namespace Rivet.Sim
                 }
             }
 
+            // live cable ends: a hexagon and knockback (Matt, 2026-11-04: Level 1's dangling cable, a reminder the vault bites)
+            if (exiting <= 0)
+                foreach (var c in level.sparks)
+                    if (Vector2.Distance(new Vector2(x, y), new Vector2(c.x, c.y)) < R + c.z && !ShieldOn && Hurt(TRAP_DAMAGE, c.x)) return true;
+
             // zappers: a vertical arc between two emitters, on for part of each cycle (period 0 = always on)
             if (exiting <= 0)
                 foreach (var z in level.zappers)

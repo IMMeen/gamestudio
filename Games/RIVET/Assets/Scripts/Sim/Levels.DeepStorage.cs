@@ -53,6 +53,7 @@ namespace Rivet.Sim
             },
             checkpoints = Pts(60,460),   // the start only: no checkpoints in Deep Storage since v0.10.3 (Matt)
             exit = new Vector2(5705, 350),
+            sparks = new List<Vector3> { new(370, 345, 16) },   // the cable that fell in the intro (DeepStorageVisuals.CableX, tip y 352): live
             strips = Strips(400,40,0, 1100,40,1, 1800,40,2, 2500,40,0, 3200,40,1, 3900,40,0, 4600,40,2, 5300,40,1),
             monitors = new List<Vector2> { new(2150, 150), new(3550, 150) },
             emergency = new List<Vector2> { new(760, 200), new(2900, 210), new(4300, 200), new(5600, 190) },
