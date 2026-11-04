@@ -16,6 +16,13 @@ namespace Rivet.Game
     {
         public abstract class Row { public string Label; }
         public sealed class ChoiceRow : Row { public Func<IReadOnlyList<string>> Choices; public Func<int> Get; public Action<int> Set; }
+        // a save slot (2026-11-04): what it holds, and Save (the game in progress into it) / Load (resume it)
+        public sealed class SlotRow : Row { public int Index; }
+        public static Func<int, string> SlotText = _ => "Empty";
+        public static Func<bool> CanSave = () => false;
+        public static Func<int, bool> CanLoad = _ => false;
+        public static Func<int, bool> SaveSlot = _ => false;
+        public static Action<int> LoadSlot = _ => { };
         public sealed class SliderRow : Row { public int Steps = 20; public Func<float> Get; public Action<float> Set; public Func<float, string> Format; }
 
         public event Action Closed;
@@ -58,6 +65,9 @@ namespace Rivet.Game
                 Label = "Master volume", Get = () => Pending.MasterVolume, Format = v => $"{Mathf.RoundToInt(v * 100)}%",
                 Set = v => { Pending.MasterVolume = GameSettings.Current.MasterVolume = v; GameSettings.ApplyVolume(); },
             },
+            new SlotRow { Label = "Save slot 1", Index = 0 },
+            new SlotRow { Label = "Save slot 2", Index = 1 },
+            new SlotRow { Label = "Save slot 3", Index = 2 },
         };
 
         public static OptionsMenu Create(RectTransform root)
@@ -76,7 +86,7 @@ namespace Rivet.Game
             RivetUI.Stretch(RivetUI.Img("Wash", rt, new Color(0, 0, 0, 0.55f)).rectTransform);
             rows = Rows();
             Box = RivetUI.SteelPanel("Panel", rt);
-            RivetUI.Anchor(Box, new Vector2(0.5f, 0.5f), new Vector2(520, 150 + rows.Count * 40));
+            RivetUI.Anchor(Box, new Vector2(0.5f, 0.5f), new Vector2(680, 150 + rows.Count * 40));
             var v = RivetUI.Vertical(Box, 8, new RectOffset(28, 28, 18, 16));
             RivetUI.Label(v, "OPTIONS", 40, RivetUI.Amber, FontStyles.Bold, 46).characterSpacing = 10;
             foreach (var row in rows) BuildRow(v, row);
@@ -156,6 +166,20 @@ namespace Rivet.Game
                     text.text = list.Count == 0 ? "-" : $"<color=#9E9485><</color>    {list[Mathf.Clamp(c.Get(), 0, list.Count - 1)]}    <color=#9E9485>></color>";
                 });
                 controls.Add(cy);
+            }
+            else if (row is SlotRow sr)
+            {
+                var info = RivetUI.Label(line, "", 12, RivetUI.Dim, FontStyles.Normal, 32);
+                info.alignment = TextAlignmentOptions.Left; Width(info.gameObject, 0, 1);
+                var save = RivetUI.MakeButton(line, "Save", 13, 28, () => { if (SaveSlot(sr.Index)) RefreshAll(); });
+                var load = RivetUI.MakeButton(line, "Load", 13, 28, () => { if (CanLoad(sr.Index)) LoadSlot(sr.Index); });
+                Width(save.gameObject, 64, 0); Width(load.gameObject, 64, 0);
+                refresh.Add(() =>
+                {
+                    info.text = SlotText(sr.Index);
+                    save.interactable = CanSave(); load.interactable = CanLoad(sr.Index);
+                });
+                controls.Add(save); controls.Add(load);
             }
             else if (row is SliderRow s)
             {

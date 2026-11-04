@@ -1102,6 +1102,7 @@ namespace Rivet.Game
             var copper = Lit("Frayed Wire", new Color(0.8f, 0.42f, 0.18f), 0.9f, 0.4f, new Color(1f, 0.45f, 0.1f) * 0.9f);
             copper.SetFloat("_Cull", 0);
             rope = RopeCable.Create(transform, cableTop, (CableTipY - 36) / 100f, brokenCable, copper);
+            rope.sim.collide = q => Cutscenes.CableCollideAt(q - CradleAt) + CradleAt;   // it never swings through the cradle
             rope.sim.force = i => new Vector3(0.9f * Mathf.Sin(Time.time * 1.3f) + 0.35f * Mathf.Sin(Time.time * 3.7f + i * 0.2f), 0, 0) * (i / (float)RopeSim.Count);
             // a big swing left over from the fall, more at the tip
             for (int i = 0; i < RopeSim.Count; i++) rope.sim.prev[i] = rope.sim.p[i] - new Vector3(2.2f * i / (RopeSim.Count - 1f), 0, 0) * RopeSim.Step;
@@ -1151,11 +1152,48 @@ namespace Rivet.Game
         }
 
         // Level 1: the dead stasis cradle Rivet dropped out of, behind his start
+        // Level 1's dead cradle: the intro's own kit pieces (Matt, 2026-11-04: the same detail as the cutscene), dark
+        public static readonly Vector3 CradleAt = RivetSpace.ToWorld(210, 460, 0.55f);
         void Cradle(LevelDef def)
         {
             var root = new GameObject("Stasis Cradle").transform;
             root.SetParent(transform, false);
-            root.localPosition = RivetSpace.ToWorld(210, 460, 0.55f);
+            root.localPosition = CradleAt;
+            var setModel = Resources.Load<GameObject>("RivetIntro/IntroSet");
+            if (setModel)
+            {
+                var ik = new PropKit(setModel);
+                GameObject Put(string n, float y)
+                {
+                    var go = ik.Spawn(n, root, new Vector3(0, y, 0));
+                    if (!go) return null;
+                    Cutscenes.Grime(go);
+                    // dead and dusty under the strip light (the intro's cradle is lit by its own beam): the ceramic dulled
+                    foreach (var r in go.GetComponentsInChildren<Renderer>())
+                    {
+                        var ms = r.materials;
+                        foreach (var m in ms) if (m.name.Contains("Ceramic") || m.name.Contains("CERAMIC")) { m.color *= 0.42f; m.SetFloat("_Smoothness", 0.2f); }
+                        r.materials = ms;
+                    }
+                    return go;
+                }
+                bool ok = Put("Dais", 0) && Put("EmitterRingLow", Cutscenes.BeamBottom) && Put("EmitterRingHigh", Cutscenes.BeamTop) && Put("Housing", 2.75f);
+                if (ok)
+                {
+                    foreach (float y in new[] { Cutscenes.BeamBottom, Cutscenes.BeamTop })
+                    {
+                        var g = Put("EmitterGlow", y);
+                        if (!g) continue;
+                        var r = g.GetComponent<Renderer>(); var m = new Material(r.sharedMaterial);
+                        m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", new Color(0.3f, 0.45f, 0.55f) * 0.08f);   // dead, as he left it
+                        r.sharedMaterial = m;
+                    }
+                    var hang = new Boxes();
+                    foreach (float sx in new[] { -0.55f, 0.55f }) hang.Box(new Vector3(sx, 3.85f, 0), new Vector3(0.12f, 1.1f, 0.12f));   // hangers to the roof
+                    hang.Build("Cradle Hangers", root, graphite);
+                    return;
+                }
+            }
             var boxes = new Boxes();
             boxes.Box(new Vector3(0, 0.06f, 0), new Vector3(1.7f, 0.12f, 1.0f));                 // the dais
             boxes.Box(new Vector3(0, 2.75f, 0), new Vector3(1.25f, 1.1f, 0.9f));                 // the upper housing

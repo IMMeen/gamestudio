@@ -101,7 +101,7 @@ namespace Rivet.Game
         // recess and grime: the kit's panel and graphite surfaces take the grime map as detail albedo and the concrete
         // normal map at a fine scale (the kit gets box UVs from PropKit)
         static readonly Dictionary<Material, Material> grimed = new();
-        static void Grime(GameObject go)
+        internal static void Grime(GameObject go)
         {
             var grime = Resources.Load<Texture2D>("RivetTextures/Grime");
             var nrm = Resources.Load<Texture2D>("RivetTextures/ConcreteNormal");
@@ -399,6 +399,30 @@ namespace Rivet.Game
         }
         public static readonly Vector3 CableBurst = new(-0.6f, -4.2f, 0.1f);
         public static float ThrowForce = 16f, ThrowOnset = 0.18f;   // tuned so the first contact lands on the impact cue (CutsceneTests)
+        static readonly Vector3 BandMin = new(-0.75f, 2.23f, -0.55f), BandMax = new(0.75f, 2.37f, 0.55f);
+        const float RingInner = 0.4f, RingOuter = 0.62f, RingHalf = 0.07f;   // the ring's tube, clamps and capacitors
+
+        static Vector3 OutOfBox(Vector3 q, Vector3 lo, Vector3 hi)
+        {
+            if (q.x <= lo.x || q.x >= hi.x || q.y <= lo.y || q.y >= hi.y || q.z <= lo.z || q.z >= hi.z) return q;
+            float[] d = { q.x - lo.x, hi.x - q.x, q.y - lo.y, hi.y - q.y, q.z - lo.z, hi.z - q.z };
+            int best = 0; for (int i = 1; i < 6; i++) if (d[i] < d[best]) best = i;
+            switch (best) { case 0: q.x = lo.x; break; case 1: q.x = hi.x; break; case 2: q.y = lo.y; break; case 3: q.y = hi.y; break; case 4: q.z = lo.z; break; default: q.z = hi.z; break; }
+            return q;
+        }
+
+        // an emitter ring about the vertical axis at height y: pushed out above, below or beyond it, whichever is nearest
+        static Vector3 OutOfRing(Vector3 q, float y, float r)
+        {
+            float rho = new Vector2(q.x, q.z).magnitude;
+            if (rho < RingInner - r || rho > RingOuter + r || Mathf.Abs(q.y - y) > RingHalf + r) return q;
+            float up = y + RingHalf + r - q.y, down = q.y - (y - RingHalf - r), outward = RingOuter + r - rho;
+            if (outward <= up && outward <= down && rho > 1e-4f) { float k = (RingOuter + r) / rho; q.x *= k; q.z *= k; }
+            else if (up <= down) q.y = y + RingHalf + r;
+            else q.y = y - RingHalf - r;
+            return q;
+        }
+
         public static Vector3 HousingClosest(Vector3 q) => new(Mathf.Clamp(q.x, HousingMin.x, HousingMax.x), Mathf.Clamp(q.y, HousingMin.y, HousingMax.y), Mathf.Clamp(q.z, HousingMin.z, HousingMax.z));
 
         // the cable can't pass through the housing, the dais or the floor
@@ -415,6 +439,10 @@ namespace Rivet.Game
                 switch (best) { case 0: q.x = lo.x; break; case 1: q.x = hi.x; break; case 2: q.y = lo.y; break; case 3: q.y = hi.y; break; case 4: q.z = lo.z; break; default: q.z = hi.z; break; }
             }
             if (Mathf.Abs(q.x) < 0.85f + r && Mathf.Abs(q.z) < 0.65f + r && q.y < DaisTop + r) q.y = DaisTop + r;
+            // the housing's bolted band (1.5 x 1.1, wider than the housing) and the two emitter rings with their clamps
+            // and capacitors: the frame's top rim the cable used to pass through (Matt, 2026-11-04)
+            q = OutOfBox(q, BandMin - Vector3.one * r, BandMax + Vector3.one * r);
+            foreach (float ry in new[] { BeamTop, BeamBottom }) q = OutOfRing(q, ry, r);
             // Rivet, hanging in the beam (the cable is far from there by the time he drops)
             var fromHim = q - new Vector3(0, HangY, 0);
             if (fromHim.sqrMagnitude < (RivetR + 0.07f) * (RivetR + 0.07f)) q = new Vector3(0, HangY, 0) + fromHim.normalized * (RivetR + 0.07f);

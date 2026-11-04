@@ -115,6 +115,13 @@ namespace Rivet.Game
 
         public bool Seen(string id) => log.Seen(id);
 
+        // Reads the seen list again (a new game wiped it, or a save slot was loaded).
+        public void Reload()
+        {
+            log = Log.Parse(persist ? PlayerPrefs.GetString(PrefsKey, "") : "");
+            queue.Clear();
+        }
+
         // Forget every card (they all show again): Shift + R + T on the title, for testing.
         public void ResetSeen()
         {

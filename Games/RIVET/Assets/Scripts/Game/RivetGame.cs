@@ -100,7 +100,7 @@ namespace Rivet.Game
         RivetUI ui;
         Cutscenes cutscenes;
         RivetAudio audioFx;
-        const string WalletKey = "rivet-orbs-v1", RooftopKey = "rivet-rooftop-seen";
+        public const string WalletKey = "rivet-orbs-v1", RooftopKey = "rivet-rooftop-seen";
 
         void Start()
         {
@@ -151,12 +151,17 @@ namespace Rivet.Game
             LoadLevel(0, SavedWallet());
             state = State.Title;
             ui.SetRooftopAvailable(PlayerPrefs.GetInt(RooftopKey, 0) == 1);
+            WireSaveSlots();
             ui.ShowTitle();
         }
 
-        // "Start the game" resets the wallet to 0, plays the intro, then begins Level 1.
+        // "Start the game" wipes the previous game (Matt, 2026-11-04: a clean save state: wallet, power cards seen,
+        // RIVET's first sight of the eye, the rooftop unlock; the save slots stay), plays the intro, then begins Level 1.
         void NewGame()
         {
+            SaveSlots.WipeCurrent();
+            tutorial.Reload();
+            ui.SetRooftopAvailable(false);
             SaveWallet(0);
             PlayCutscene(Cutscenes.Scene.Intro, () =>
             {
@@ -200,6 +205,7 @@ namespace Rivet.Game
 
         void Play()
         {
+            if (mode == Mode.Story && !IsChallenge) SaveSlots.SetProgress(levelIndex, levelStartWallet);   // where a saved game resumes
             state = State.Playing;
             fade = 1;
             ui.ShowGame();
@@ -459,6 +465,25 @@ namespace Rivet.Game
                 // after the last level (19): "To be continued"
                 state = State.End; ui.ShowToBeContinued();
             }
+        }
+
+        // the save slots in the Options menu (OptionsMenu.SlotRow)
+        void WireSaveSlots()
+        {
+            OptionsMenu.SlotText = n => SaveSlots.Describe(n, i => Levels.Get(i).name);
+            OptionsMenu.CanSave = () => SaveSlots.InProgress;
+            OptionsMenu.CanLoad = n => SaveSlots.Get(n) != null;
+            OptionsMenu.SaveSlot = n => SaveSlots.SaveTo(n, System.DateTime.Now);
+            OptionsMenu.LoadSlot = n =>
+            {
+                var s = SaveSlots.Get(n);
+                if (s == null || s.level < 0 || s.level >= Levels.Count) return;
+                SaveSlots.Restore(s);
+                tutorial.Reload();
+                ui.SetRooftopAvailable(s.rooftop != 0);
+                ui.HideAll();
+                LoadLevel(s.level, s.wallet); Play();
+            };
         }
 
         static int SavedWallet() => PlayerPrefs.GetInt(WalletKey, 0);

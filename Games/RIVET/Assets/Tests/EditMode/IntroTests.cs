@@ -124,6 +124,28 @@ namespace Rivet.Tests
         }
 
         [Test]
+        public void IntroCable_NeverPassesThroughTheCradlesBandOrRings()
+        {
+            // Matt (2026-11-04): the cable clipped the stasis frame's top rim. Every rope point stays out of the housing's
+            // band and both emitter rings for the whole drop and swing.
+            var tl = Defaults;
+            float t = tl["cableDrop"];
+            var sim = Cutscenes.NewIntroCable(tl["cableDrop"], tl["impact"], () => t);
+            for (int f = 0; f < 60 * 6; f++)
+            {
+                t += 1f / 60; sim.Advance(1f / 60);
+                foreach (var q in sim.p)
+                {
+                    bool inBand = Mathf.Abs(q.x) < 0.74f && q.y > 2.24f && q.y < 2.36f && Mathf.Abs(q.z) < 0.54f;
+                    Assert.IsFalse(inBand, $"in the band at {q} (t {t:0.00})");
+                    float rho = new Vector2(q.x, q.z).magnitude;
+                    foreach (float ry in new[] { Cutscenes.BeamTop, Cutscenes.BeamBottom })
+                        Assert.IsFalse(rho > 0.41f && rho < 0.61f && Mathf.Abs(q.y - ry) < 0.06f, $"in a ring at {q} (t {t:0.00})");
+                }
+            }
+        }
+
+        [Test]
         public void Rope_KeepsItsLength_AndHangsFromItsAnchor()
         {
             var sim = new RopeSim(new Vector3(0, 3, 0), 2.32f);

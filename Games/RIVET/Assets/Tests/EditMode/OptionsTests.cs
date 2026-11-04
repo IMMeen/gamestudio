@@ -104,7 +104,7 @@ namespace Rivet.Tests
             Assert.IsTrue(ui.Options.Active);
             Assert.IsTrue(ui.MenuOpen);
             Assert.IsFalse(ui.TitleBox.gameObject.activeInHierarchy, "the title is hidden behind it");
-            CollectionAssert.AreEqual(new[] { "Resolution", "Display mode", "Master volume" }, Labels());
+            CollectionAssert.AreEqual(new[] { "Resolution", "Display mode", "Master volume", "Save slot 1", "Save slot 2", "Save slot 3" }, Labels());
             ui.Options.Back();
             Assert.IsFalse(ui.Options.Active);
             Assert.IsTrue(ui.TitleBox.gameObject.activeInHierarchy);
