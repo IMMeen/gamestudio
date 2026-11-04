@@ -987,7 +987,66 @@ namespace Rivet.Game
         public const float SlotW = 7.2f, SlotH = 1.3f, GlimpseLength = 4.2f, GlimpseZ = WallZ + 4.2f;
         readonly List<Rect> slots = new();   // world units
         readonly HashSet<(int, int)> slotCells = new();   // the wall panels taken out for a slot: three in one row
-        class GlimpseView { public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1, p, side = -1; public bool held, fast; public Light light; public Rect slot; }
+        class GlimpseView
+        {
+            public Vector4 def; public WatcherVisuals.WatcherRig rig; public float t = -1, p, side = -1; public bool held, fast; public Light light; public Rect slot;
+            public WatchEye eye;
+        }
+
+        // The Watcher's eye as seen through a slot or an opening (Matt, 2026-11-04: it should look like an eye, blink and
+        // move in its socket, its gaze following RIVET through the area): the monitor eye's design on the real Watcher, a
+        // dark socket, a black iris ringed in magenta that turns in the socket toward him, a hot pupil that leads it and
+        // tightens as he comes near, and a blink every few seconds (the lids squeeze it shut, the iris blades with it).
+        public class WatchEye
+        {
+            public Transform iris, pupil; public Material pupilMat; public Vector3 look; public float blink = 2.5f, near;
+            public const float SocketR = 0.6f, IrisR = 0.4f, PupilR = 0.13f, Reach = 0.2f, Z = -0.42f;
+        }
+
+        WatchEye AddEye(WatcherVisuals.WatcherRig rig)
+        {
+            var e = new WatchEye();
+            // the rig's own glowing disc and core would show through: they go dark, the new eye sits in front of them
+            rig.irisMat?.SetColor("_EmissionColor", Color.black); rig.pupilMat?.SetColor("_EmissionColor", Color.black);
+            Transform Disc(string n, Transform parent, float r, float z, Material m)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(go.GetComponent<Collider>());
+                go.name = n; go.transform.SetParent(parent, false);
+                go.transform.localPosition = new Vector3(0, 0, z); go.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                go.transform.localScale = new Vector3(r * 2, 0.004f, r * 2);
+                go.GetComponent<Renderer>().sharedMaterial = m;
+                return go.transform;
+            }
+            Disc("Eye Socket", rig.root, WatchEye.SocketR, WatchEye.Z + 0.006f, Lit("Watch Eye Socket", new Color(0.03f, 0.01f, 0.025f), 0, 0.2f, new Color(0.08f, 0.01f, 0.05f)));
+            e.iris = new GameObject("Watch Eye Iris").transform; e.iris.SetParent(rig.root, false);
+            Disc("Iris Rim", e.iris, WatchEye.IrisR * 1.07f, WatchEye.Z + 0.002f, Lit("Watch Eye Rim", Color.black, 0, 0.1f, Magenta * 3.2f));
+            Disc("Iris", e.iris, WatchEye.IrisR, WatchEye.Z, Lit("Watch Eye Iris", new Color(0.05f, 0.01f, 0.035f), 0, 0.7f, new Color(0.12f, 0.01f, 0.07f)));
+            e.pupilMat = Lit("Watch Eye Pupil", Color.black, 0, 0.1f, Magenta * 3f);
+            e.pupil = new GameObject("Watch Eye Pupil").transform; e.pupil.SetParent(rig.root, false);
+            Disc("Pupil", e.pupil, WatchEye.PupilR, WatchEye.Z - 0.004f, e.pupilMat);
+            return e;
+        }
+
+        // open 0..1 (0 = shut); toward: Rivet in the rig's parent space
+        void DriveEye(GlimpseView v, Vector3 me, float open, float dt)
+        {
+            var e = v.eye; if (e == null) return;
+            var d = me - v.rig.root.position; d.z = 0;
+            // the gaze turns in its socket toward him, the pupil a little further, deliberate rather than snapping
+            var want = d.sqrMagnitude > 1e-6f ? d.normalized * Mathf.Min(WatchEye.Reach, d.magnitude * 0.05f) : Vector3.zero;
+            e.look = Vector3.Lerp(e.look, want * open, 1 - Mathf.Exp(-dt * 3f));
+            e.near = Mathf.Clamp01(1 - d.magnitude / 7f);
+            e.blink -= dt;
+            if (e.blink < -0.16f) e.blink = 2.5f + UnityEngine.Random.value * 3.5f;
+            float lid = (e.blink < 0 ? 0.1f : 1) * Mathf.Max(open, 0.02f);
+            e.iris.localPosition = e.look;
+            e.pupil.localPosition = e.look * 1.9f;
+            e.iris.localScale = new Vector3(1, lid, 1);
+            float pr = Mathf.Lerp(1f, 0.6f, e.near);
+            e.pupil.localScale = new Vector3(pr, pr * lid, 1);
+            e.pupilMat.SetColor("_EmissionColor", Color.Lerp(Magenta, Color.white, 0.3f * e.near) * (4f + 3f * e.near) * Mathf.Max(open, 0.05f));
+            v.rig.SetIris(e.blink < 0 ? 0.15f : 0.2f + 0.75f * open);   // the blades close with the lids
+        }
         readonly List<GlimpseView> watchViews = new();   // kind 3: an opening where a monitor used to be (in monitor order)
         readonly List<Vector4> spots = new();            // every slot's glimpse: the level's glimpses, then its openings
         readonly List<GlimpseView> glimpseViews = new();
@@ -1030,6 +1089,7 @@ namespace Rivet.Game
                 hall.Build("Observation Hall", transform, Lit("Hall Dark", new Color(0.008f, 0.008f, 0.012f), 0f, 0.05f));
                 var v = new GlimpseView { def = g, slot = r, rig = WatcherVisuals.BuildRig(transform) };
                 v.rig.root.localScale = Vector3.one * 0.7f;
+                v.eye = AddEye(v.rig);
                 v.rig.root.gameObject.SetActive(false);
                 v.light = new GameObject("Glimpse Light").AddComponent<Light>();
                 v.light.transform.SetParent(transform, false); v.light.transform.localPosition = new Vector3(r.center.x, r.center.y + 0.4f, WallZ + 2.6f);
@@ -1041,10 +1101,14 @@ namespace Rivet.Game
 
         // An opening (kind 3): the Watcher glides in behind it while Rivet is near, its eye following him, and glides off
         // when he's gone. Its presence p eases 0..1; Level 1's first is held until RIVET reaches it, then comes in fast.
-        public const float WatchNearX = 650, WatchNearY = 450;
+        public const float WatchNearX = 820, WatchNearY = 450;   // about the width of the screen: it watches until he's out of sight
+        GlimpseView watching;   // the one opening the Watcher is at (there is one Watcher)
         void UpdateWatch(GlimpseView v, RivetSim s, float dt, float[] roots)
         {
-            bool near = !v.held && Mathf.Abs(s.x - v.def.y) < WatchNearX && Mathf.Abs(s.y - v.def.z) < WatchNearY && s.watcher == null;
+            bool inRange = !v.held && Mathf.Abs(s.x - v.def.y) < WatchNearX && Mathf.Abs(s.y - v.def.z) < WatchNearY && s.watcher == null;
+            // only one opening at a time: it stays where it is until he's out of its sight and it has gone
+            if (inRange && (watching == null || watching == v || watching.p <= 0)) watching = v;
+            bool near = inRange && watching == v;
             // one Watcher (Matt, 2026-11-04): it comes in from the side RIVET came from, and leaves toward the side he went
             float hisSide = s.x < v.def.y ? -1 : 1;
             if (near && v.p <= 0) v.side = hisSide;
@@ -1059,9 +1123,8 @@ namespace Rivet.Game
             float x = cx + v.side * (1 - e) * 7.5f;
             v.rig.root.localPosition = new Vector3(x, cy + 0.05f, GlimpseZ);   // still once it's there: only its eye follows him
             float look = Mathf.Clamp01((v.p - 0.8f) / 0.2f);
-            v.rig.SetIris(0.15f + 0.8f * look);
             var me = RivetSpace.ToWorld(s.x, s.y, 0);
-            v.rig.Gaze(Vector3.ClampMagnitude((me - v.rig.root.position) * 0.05f, 0.2f) * look);
+            DriveEye(v, me, look, dt);
             v.rig.SetVeins(0.35f + 0.9f * look + 0.15f * Mathf.Sin(t * 5));
             v.rig.SetLenses(Magenta * (0.4f + 2f * look));
             for (int i = 0; i < v.rig.tentacles.Count; i++)
@@ -1119,9 +1182,8 @@ namespace Rivet.Game
                     look = Mathf.Clamp01((t - 1.35f) / 0.15f) * (1 - Mathf.Clamp01((t - 2.65f) / 0.15f));
                 }
                 v.rig.root.localPosition = new Vector3(x, y, GlimpseZ);
-                v.rig.SetIris(0.15f + 0.8f * look);
                 var me = RivetSpace.ToWorld(s.x, s.y, 0);
-                v.rig.Gaze(Vector3.ClampMagnitude((me - v.rig.root.position) * 0.04f, 0.18f) * look);
+                DriveEye(v, me, kind == 1 ? 0 : look, dt);   // the rising silhouette keeps its eye shut
                 v.rig.SetVeins(0.35f + 0.9f * look + 0.15f * Mathf.Sin(t * 5));
                 v.rig.SetLenses(Magenta * (0.4f + 2f * look));
                 float vel = kind != 0 ? 0 : t < 1.4f ? -1 : t < 2.6f ? 0 : -1;   // its tentacles trail behind it
