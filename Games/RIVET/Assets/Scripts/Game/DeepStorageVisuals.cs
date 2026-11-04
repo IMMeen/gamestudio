@@ -30,7 +30,12 @@ namespace Rivet.Game
         class Beacon { public Light spot; public Material halo; public float phase; }
         readonly List<Beacon> beaconViews = new();
         const float BeaconRevPerSec = 0.4f, StripUnderBeacons = 0.6f;
-        class Monitor { public Transform pupil, iris, pivot; public Material screen, pupilMat; public Vector3 centre, irisFlat; public float seed, blink, yaw; public Light glow; }
+        class Monitor { public Transform pupil, iris, pivot; public Material screen, pupilMat; public Vector3 centre, irisFlat; public float seed, blink, yaw, wakeT = -1; public bool asleep; public Light glow; }
+
+        // Level 1's first monitor sleeps (its eye shut, the screen nearly dark) until Rivet reaches it, then snaps open on
+        // him with a flare: RIVET's first sight of the Watcher (RivetGame.ArmEyeReaction)
+        public void SleepMonitor(int i) { if (i < monitors.Count) monitors[i].asleep = true; }
+        public void WakeMonitor(int i) { if (i < monitors.Count) { monitors[i].asleep = false; monitors[i].wakeT = 0; monitors[i].blink = 6; } }
         readonly List<Monitor> monitors = new();
         // Level 1: the broken cable that fell from the ceiling in the intro, still hanging and sparking over the start
         Vector3 cableTop; float cableSparkT; Light cableLight;
@@ -762,13 +767,24 @@ namespace Rivet.Game
                 m.blink -= Time.deltaTime;
                 if (m.blink < -0.15f) m.blink = 4 + Mathf.PerlinNoise(m.seed, t * 0.1f) * 5;
                 float lid = m.blink < 0 ? 0.12f : 1;
+                float wake = 1;   // the flare as a sleeping eye snaps open
+                if (m.asleep) { lid = 0.04f; m.irisFlat = m.centre; }
+                else if (m.wakeT >= 0)
+                {
+                    m.wakeT += Time.deltaTime;
+                    lid = m.wakeT < 0.07f ? m.wakeT / 0.07f * 1.15f : 1 + 0.15f * Mathf.Exp(-(m.wakeT - 0.07f) * 9) * Mathf.Cos((m.wakeT - 0.07f) * 30);
+                    wake = 1 + 3f * Mathf.Exp(-m.wakeT * 2.5f);
+                    near = Mathf.Max(near, Mathf.Clamp01(1 - m.wakeT / 0.8f));   // it locks on: the pupil pinches tight
+                    pupil = PupilR * 2 * Mathf.Lerp(0.8f, 0.45f, near);
+                    if (m.wakeT > 3) m.wakeT = -1;
+                }
                 m.iris.localScale = new Vector3(IrisR * 2, 0.004f, IrisR * 2 * lid);
                 m.pupil.localScale = new Vector3(pupil, 0.004f, pupil * lid);
-                m.pupilMat.SetColor("_EmissionColor", Color.Lerp(Magenta, Color.white, 0.3f * near) * (2.5f + 2.5f * near));
+                m.pupilMat.SetColor("_EmissionColor", Color.Lerp(Magenta, Color.white, 0.3f * near) * (2.5f + 2.5f * near) * (m.asleep ? 0.05f : wake));
                 bool fuzz = Mathf.PerlinNoise(t * 0.5f, m.seed) > 0.85f;
-                m.screen.SetColor("_EmissionColor", new Color(0.1f, 0.012f, 0.06f) * (fuzz ? 1.8f + Mathf.Sin(t * 60) : 1));
+                m.screen.SetColor("_EmissionColor", new Color(0.1f, 0.012f, 0.06f) * (m.asleep ? 0.25f : fuzz ? 1.8f + Mathf.Sin(t * 60) : 1) * Mathf.Min(wake, 2));
                 m.screen.SetTextureOffset("_EmissionMap", new Vector2(0, t * (fuzz ? 2.5f : 0.1f)));
-                m.glow.intensity = (1.6f + 1.2f * near) * (fuzz ? 0.5f : 1);
+                m.glow.intensity = (1.6f + 1.2f * near) * (fuzz ? 0.5f : 1) * (m.asleep ? 0.12f : wake);
             }
         }
 

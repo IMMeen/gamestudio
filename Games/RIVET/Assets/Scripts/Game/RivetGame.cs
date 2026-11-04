@@ -223,8 +223,9 @@ namespace Rivet.Game
         //  0.8-2.6 low from the floor: it lowers on its cables, backlit, a silhouette before the detail comes up
         //  2.6-3.8 closer from below: the jolt and bounce; the tentacles uncoil, outer pair first, whipping out
         //  3.8-5.0 on the eye: the lenses snap on, the iris twitches twice, snaps open and locks onto him
-        //  5.0-5.6 an insert of Rivet: his lids narrow and his eye goes red, the antenna with it
-        //  5.6-6.4 back in the play frame on the shriek's peak, one heavy shake; the fight begins (the boss theme)
+        //  4.85-6.35 an insert of Rivet (Matt, 2026-11-04: his reaction): wide-eyed, he recoils and trembles as it looks at
+        //          him; at 5.75 his lids narrow and his eye goes red, the antenna with it, and he leans in
+        //  6.35-7.15 back in the play frame, one heavy shake; the fight begins (the boss theme)
         bool descentPlayed;
         float descentFov, descentPitch, descentLids;
 
@@ -260,7 +261,10 @@ namespace Rivet.Game
             Vector3 pos, look; float fov;
             // his face: tilts up at the sound from above; narrows in the insert as his eye goes red
             descentPitch = Mathf.Lerp(0, 16, Mathf.SmoothStep(0, 1, (t - 0.2f) / 0.2f));
-            descentLids = t < WatcherVisuals.InsertAt ? 0 : -6 * Mathf.SmoothStep(0, 1, (t - WatcherVisuals.InsertAt - 0.1f) / 0.2f);
+            // in the insert: wide with fright as its eye opens on him, then narrowing as his own goes red (Matt, 2026-11-04)
+            descentLids = t < WatcherVisuals.InsertAt ? 0 : t < WatcherVisuals.RedAt ? 10 * Mathf.SmoothStep(0, 1, (t - WatcherVisuals.InsertAt) / 0.08f)
+                : Mathf.Lerp(10, -6, Mathf.SmoothStep(0, 1, (t - WatcherVisuals.RedAt) / 0.18f));
+            if (t >= WatcherVisuals.InsertAt) descentPitch = t < WatcherVisuals.RedAt ? 22 : Mathf.Lerp(22, 10, Mathf.SmoothStep(0, 1, (t - WatcherVisuals.RedAt) / 0.3f));
             if (t < 0.4f)
             {
                 pos = me + new Vector3(0.45f, 0.08f, -1.05f);
@@ -299,9 +303,11 @@ namespace Rivet.Game
             }
             else if (t < WatcherVisuals.BackAt)
             {
-                // the insert: Rivet, close, his eye going red
-                pos = me + new Vector3(-0.25f, 0.1f, -0.95f);
-                look = me + new Vector3(0, 0.05f, 0);
+                // the insert: Rivet, close and a little low, looking up at it: he recoils and trembles, then his eye goes
+                // red and he leans in; a slow push in across it
+                float k = Mathf.SmoothStep(0, 1, (t - WatcherVisuals.InsertAt) / (WatcherVisuals.BackAt - WatcherVisuals.InsertAt));
+                pos = me + new Vector3(-0.25f + 0.05f * k, 0.02f, -1.05f + 0.2f * k);
+                look = me + new Vector3(0, 0.07f, 0);
                 fov = 34;
             }
             else
@@ -326,6 +332,8 @@ namespace Rivet.Game
             for (int k = 0; k < 4; k++) if (At(WatcherVisuals.LensesAt + k * 0.06f)) audioFx.Play("lensChirp", 0.8f);
             if (At(4.15f) || At(4.33f)) audioFx.Play("irisTwitch");
             if (At(WatcherVisuals.EyeOpensAt)) audioFx.Play("watcherShriek");
+            if (At(WatcherVisuals.InsertAt + 0.05f)) audioFx.Play("irisTwitch", 0.7f);   // his own lens, flinching
+            if (At(WatcherVisuals.RedAt)) audioFx.Play("lensChirp", 1.3f);               // and setting
             if (At(WatcherVisuals.BackAt)) audioFx.Play("bossTheme");
             acc = 0;
             UpdateVisuals();
@@ -508,6 +516,7 @@ namespace Rivet.Game
                 ? BuildPowerVisuals() : null;
             SetupCameraAndLights();
             vaultFx = vault ? DeepStorageVisuals.Build(def, levelRoot.transform, () => sim, fx, mode == Mode.Story ? levelIndex : -1, kit) : null;
+            ArmEyeReaction(def);
             SurfaceMatte.Apply(levelRoot.transform, rivetRoot); // after the lighting and dressing: diffuse light on the level, no mirror-like highlights
             // Corrupted Robots (sandbox section 9); after SurfaceMatte, since they keep per-robot sensor materials
             loaderFx = def.loaders.Count > 0 ? LoaderVisuals.Build(levelRoot.transform, () => sim, fx) : null;
@@ -1097,6 +1106,73 @@ namespace Rivet.Game
 
         float bodyBaseScale = 0.36f;
 
+        // ---- RIVET's reactions to the Watcher (Matt, 2026-11-04) ----
+        // The first time he rolls under a monitor in Level 1 its eye, dark until then, snaps open on him: he skids to a
+        // stop, hops back, stares up wide-eyed and trembling, then his lids set and he goes on (1.6 s; input held for the
+        // first 1.35; once per save). In every other vault level he glances up warily the first time he passes each
+        // monitor (no input held). In the Watcher's descent the insert of him is longer: he recoils and trembles as its
+        // eye opens, then leans in as his own goes red (UpdateDescent, WatcherVisuals.InsertAt..BackAt).
+        public const string EyeSeenKey = "rivet.eyeSeen.v1";
+        public const float EyeReactLength = 1.6f, EyeReactHold = 1.35f, EyeReactSettle = 1.05f, EyeReactReach = 230;
+        float eyeReactT = -1, glanceT, glanceAt; bool eyeReactArmed; Vector2 eyeReactAt;
+        readonly List<bool> glanced = new();
+        float DescentClock => watcherFx && watcherFx.Descending ? watcherFx.descentT : -1;
+
+        void ArmEyeReaction(LevelDef def)
+        {
+            eyeReactT = -1; glanceT = 0; glanced.Clear();
+            foreach (var _ in def.monitors) glanced.Add(false);
+            eyeReactArmed = vaultFx && mode == Mode.Story && !IsChallenge && levelIndex == Levels.VaultLevel && def.monitors.Count > 0 && PlayerPrefs.GetInt(EyeSeenKey, 0) == 0;
+            if (eyeReactArmed) { eyeReactAt = def.monitors[0]; vaultFx.SleepMonitor(0); glanced[0] = true; }
+        }
+
+        // true while the reaction holds Rivet still
+        bool UpdateEyeReaction(float dt)
+        {
+            if (!vaultFx || state != State.Playing) return false;
+            glanceT = Mathf.Max(0, glanceT - dt);
+            if (eyeReactArmed && introRollT <= 0 && Mathf.Abs(sim.x - eyeReactAt.x) < EyeReactReach && sim.y > eyeReactAt.y)
+            {
+                eyeReactArmed = false; eyeReactT = 0;
+                PlayerPrefs.SetInt(EyeSeenKey, 1); PlayerPrefs.Save();
+                vaultFx.WakeMonitor(0);
+                audioFx.Play("irisTwitch"); audioFx.Play("lensChirp", 1.2f);
+                shake = Mathf.Max(shake, 2.5f);
+            }
+            for (int i = 0; i < glanced.Count && sim.watcher == null; i++)
+                if (!glanced[i] && Mathf.Abs(sim.x - sim.level.monitors[i].x) < 160 && sim.y > sim.level.monitors[i].y && sim.y - sim.level.monitors[i].y < 600)
+                { glanced[i] = true; glanceT = 0.9f; glanceAt = sim.level.monitors[i].x; }
+            if (eyeReactT < 0) return false;
+            eyeReactT += dt;
+            bool hold = eyeReactT < EyeReactHold;
+            if (eyeReactT >= EyeReactLength) eyeReactT = -1;
+            return hold;
+        }
+
+        // the hop back from the monitor's eye, and the recoil and lean in the descent insert (world units)
+        Vector3 ReactionOffset()
+        {
+            var o = Vector3.zero;
+            float away = -Mathf.Sign(eyeReactAt.x - sim.x);
+            if (eyeReactT >= 0.2f && eyeReactT < 0.62f)
+            {
+                float k = (eyeReactT - 0.2f) / 0.42f;
+                o += new Vector3(away * 0.1f * Mathf.SmoothStep(0, 1, k), 0.13f * Mathf.Sin(k * Mathf.PI), 0);
+            }
+            else if (eyeReactT >= 0.62f && eyeReactT < EyeReactSettle) o.x = away * 0.1f;
+            else if (eyeReactT >= EyeReactSettle) o.x = away * 0.1f * (1 - Mathf.SmoothStep(0, 1, (eyeReactT - EyeReactSettle) / 0.3f));
+            float d = DescentClock;
+            if (d >= WatcherVisuals.InsertAt && d < WatcherVisuals.BackAt)
+            {
+                float back = Mathf.SmoothStep(0, 1, (d - WatcherVisuals.InsertAt) / 0.22f);              // recoils from it
+                float lean = Mathf.SmoothStep(0, 1, (d - WatcherVisuals.RedAt) / 0.3f);                  // then plants and leans in
+                o.x += -0.14f * back + 0.19f * lean;
+                o.y += 0.05f * Mathf.Sin(Mathf.Clamp01((d - WatcherVisuals.InsertAt) / 0.3f) * Mathf.PI);   // a little jump of fright
+                if (d < WatcherVisuals.RedAt) o.x += Random.Range(-0.004f, 0.004f);
+            }
+            return o;
+        }
+
         // ---- face: eyelid shutters and gaze (model sheet expressions) ----
         Transform lidTop, lidBottom;
         Quaternion coreBaseRot = Quaternion.identity, lidTopBase, lidBottomBase;
@@ -1117,6 +1193,16 @@ namespace Rivet.Game
             else if (!sim.grounded && sim.vy > 420) { top = 9; bottom = 7; pitch = -8; }       // alarmed
             else if (!sim.grounded && sim.vy < -150) { top = 6; bottom = 2; pitch = 8; tilt = -6 * facing; } // curious
             else if (glow < 0.2f) { top = -6; bottom = -3; pitch = -4; }                       // low power
+            float yawTo = 0, jitter = 0;
+            if (eyeReactT >= 0)
+            {
+                // RIVET sees the eye: wide-eyed and looking up at it, trembling; then his lids set and he goes on
+                yawTo = -16 * Mathf.Sign(eyeReactAt.x - sim.x);
+                if (eyeReactT < EyeReactSettle) { top = 11; bottom = 9; pitch = 16; jitter = eyeReactT > 0.35f ? 2.2f : 0; }
+                else { top = -6; bottom = 1; pitch = 7; tilt = 9 * facing; }
+            }
+            else if (glanceT > 0) { top = 5; bottom = 3; pitch = 11; yawTo = -10 * Mathf.Sign(glanceAt - sim.x); }   // a wary look up at a monitor
+            if (DescentClock >= WatcherVisuals.InsertAt && DescentClock < WatcherVisuals.RedAt) jitter = 2.6f;   // the descent insert: he trembles
             // blink
             blinkIn -= dt;
             if (blinkIn <= 0) { blinkT = 0.14f; blinkIn = Random.Range(2.5f, 6f); }
@@ -1124,9 +1210,10 @@ namespace Rivet.Game
             float k = 1 - Mathf.Exp(-dt * (blinkT > 0 ? 40 : 10));
             lidTopOpen = Mathf.Lerp(lidTopOpen, top, k); lidBottomOpen = Mathf.Lerp(lidBottomOpen, bottom, k);
             lidTilt = Mathf.Lerp(lidTilt, tilt, k);
-            gazeYaw = Mathf.Lerp(gazeYaw, -16 * facing * Mathf.Clamp01(Mathf.Abs(sim.vx) / 250f), 1 - Mathf.Exp(-dt * 6));
-            gazePitch = Mathf.Lerp(gazePitch, pitch, 1 - Mathf.Exp(-dt * 6));
-            rivetCore.localRotation = Quaternion.Euler(gazePitch + descentPitch, gazeYaw, -8 * Anticipation) * coreBaseRot;
+            gazeYaw = Mathf.Lerp(gazeYaw, yawTo != 0 ? yawTo : -16 * facing * Mathf.Clamp01(Mathf.Abs(sim.vx) / 250f), 1 - Mathf.Exp(-dt * (yawTo != 0 ? 14 : 6)));
+            gazePitch = Mathf.Lerp(gazePitch, pitch, 1 - Mathf.Exp(-dt * (yawTo != 0 ? 14 : 6)));
+            var shiver = jitter > 0 ? new Vector3(Random.Range(-jitter, jitter), Random.Range(-jitter, jitter), 0) : Vector3.zero;
+            rivetCore.localRotation = Quaternion.Euler(gazePitch + descentPitch + shiver.x, gazeYaw + shiver.y, -8 * Anticipation) * coreBaseRot;
             if (lidTop) lidTop.localRotation = lidTopBase * Quaternion.Euler(lidTopOpen + descentLids, 0, lidTilt);
             if (lidBottom) lidBottom.localRotation = lidBottomBase * Quaternion.Euler(-lidBottomOpen - descentLids * 0.6f, 0, 0);
         }
@@ -1261,6 +1348,7 @@ namespace Rivet.Game
                 introRollT -= Time.deltaTime; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = jumpDown = false; jumpKey = upKey = magKey = false;
                 if (introRollT <= 0) { ui.ShowGame(); ui.Banner(sim.level.name.ToUpper(), levelLabel, 3f); }
             }
+            if (UpdateEyeReaction(Time.deltaTime)) { move = 0; jumpKeyDown = upKeyDown = padADown = magDown = burstDown = jumpDown = false; jumpKey = upKey = magKey = false; }
             if (kb != null)
                 for (int n = 0; n < Mathf.Min(Levels.Count, 10); n++)
                     if (kb[Key.Digit1 + n].wasPressedThisFrame) { SelectLevel(n); Play(); return; }
@@ -1579,7 +1667,16 @@ namespace Rivet.Game
             if (state == State.Playing) shake = Mathf.Max(shake, 3.5f * sim.TremorStrength);   // tremors rattle the screen
             float sx = (Random.value - 0.5f) * shake * 2, sy = (Random.value - 0.5f) * shake * 2;
             float dist = (H / 2 / RivetSpace.PxPerUnit) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            cam.transform.position = RivetSpace.ToWorld(camX + W / 2 + sx, camY + H / 2 + sy, -dist);
+            // RIVET's first sight of the eye: the camera eases in on him and the monitor, then back out (no letterbox)
+            float push = eyeReactT < 0 ? 0 : Mathf.SmoothStep(0, 1, eyeReactT / 0.3f) * (1 - Mathf.SmoothStep(0, 1, (eyeReactT - (EyeReactLength - 0.45f)) / 0.45f));
+            float cxp = camX + W / 2, cyp = camY + H / 2;
+            if (push > 0)
+            {
+                cxp = Mathf.Lerp(cxp, (sim.x + eyeReactAt.x) / 2, push * 0.8f);
+                cyp = Mathf.Lerp(cyp, (sim.y + eyeReactAt.y) / 2 - 10, push * 0.8f);
+                dist *= 1 - 0.3f * push;
+            }
+            cam.transform.position = RivetSpace.ToWorld(cxp + sx, cyp + sy, -dist);
             cam.transform.rotation = Quaternion.identity;
         }
 
@@ -1594,6 +1691,7 @@ namespace Rivet.Game
             // teleporting out: Rivet shrinks into the beam, then blinks out at the halfway pop
             float tk = sim.exiting > 0 ? 1 - sim.exiting / RivetSim.EXIT_T : 0;
             rivetRoot.localScale = Vector3.one * (tk <= 0 ? 1 : tk < 0.5f ? Mathf.Lerp(1f, 0.6f, tk * 2) : 0.0001f);
+            rivetRoot.localPosition += ReactionOffset();
             if (fx) fx.UpdateTeleport(sim.exiting > 0, tk, RivetSpace.ToWorld(x, y));
             float sq = sim.squash * 0.18f;
             rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);

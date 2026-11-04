@@ -12,14 +12,15 @@ namespace Rivet.Tests
         [Test]
         public void Descent_RunsItsBeatsInOrder_InAbout6_4s()
         {
-            Assert.AreEqual(6.4f, WatcherVisuals.DescentLength, 1e-4f);
+            Assert.AreEqual(7.15f, WatcherVisuals.DescentLength, 1e-4f);
             float[] order = { 0.4f, WatcherVisuals.LowerAt, WatcherVisuals.JoltAt, WatcherVisuals.LensesAt, WatcherVisuals.EyeOpensAt,
                               WatcherVisuals.InsertAt, WatcherVisuals.RedAt, WatcherVisuals.BackAt, WatcherVisuals.DescentLength };
             for (int i = 1; i < order.Length; i++) Assert.Greater(order[i], order[i - 1], $"beat {i}");
             Assert.AreEqual(0.8f, WatcherVisuals.LowerAt, 1e-4f); Assert.AreEqual(2.6f, WatcherVisuals.JoltAt, 1e-4f);
-            Assert.AreEqual(5.6f, WatcherVisuals.BackAt, 1e-4f, "back in the play frame for the last 0.8 s");
+            Assert.AreEqual(WatcherVisuals.DescentLength - 0.8f, WatcherVisuals.BackAt, 1e-4f, "back in the play frame for the last 0.8 s");
             Assert.Less(WatcherVisuals.LensesAt + 3 * 0.06f, WatcherVisuals.EyeOpensAt - 0.3f, "the four lenses are on (60 ms apart) before the twitches and the pause");
-            Assert.AreEqual(0.6f, WatcherVisuals.BackAt - WatcherVisuals.InsertAt, 1e-4f, "a 0.6 s insert of Rivet");
+            Assert.AreEqual(1.5f, WatcherVisuals.BackAt - WatcherVisuals.InsertAt, 1e-4f, "a 1.5 s insert of Rivet: fright, then resolve (2026-11-04)");
+            Assert.Greater(WatcherVisuals.RedAt - WatcherVisuals.InsertAt, 0.6f, "long enough to read his fright");
         }
 
         [Test]

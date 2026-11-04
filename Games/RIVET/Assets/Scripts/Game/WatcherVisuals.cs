@@ -462,7 +462,7 @@ namespace Rivet.Game
         //  3.8-5.6 the four small lenses snap on 60 ms apart, the iris shutter twitches twice, a pause, then it snaps open
         //          in a flood of magenta and drifts onto Rivet, locking with a slight overshoot (an insert of Rivet 5.0-5.6)
         //  5.6-6.4 back in the play frame, the tentacles in their first attack pose
-        public const float DescentLength = 6.4f, JoltAt = 2.6f, LensesAt = 3.85f, EyeOpensAt = 4.65f, InsertAt = 5.0f, RedAt = 5.2f, BackAt = 5.6f, LowerAt = 0.8f;
+        public const float DescentLength = 7.15f, JoltAt = 2.6f, LensesAt = 3.85f, EyeOpensAt = 4.65f, InsertAt = 4.85f, RedAt = 5.75f, BackAt = 6.35f, LowerAt = 0.8f;   // a 1.5 s insert since 2026-11-04 (RIVET reacts)
         public float descentT = -1;
         public bool Descending => descentT >= 0;
         public bool hidden = true;
