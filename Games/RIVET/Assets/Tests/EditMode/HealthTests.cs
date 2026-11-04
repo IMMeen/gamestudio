@@ -45,7 +45,9 @@ namespace Rivet.Tests
         {
             Assert.AreEqual(3, Yard().health);
             Assert.AreEqual(3, Levels.HexagonsFor(0));
-            Assert.AreEqual(3, Levels.HexagonsFor(Levels.WarehouseStart - 1));
+            Assert.AreEqual(3, Levels.HexagonsFor(Levels.HexBayLevel));
+            Assert.AreEqual(4, Levels.HexagonsFor(Levels.HexBayLevel + 1), "the Threshold's free bay");
+            Assert.AreEqual(4, Levels.HexagonsFor(Levels.WarehouseStart - 1));
             Assert.AreEqual(4, Levels.HexagonsFor(Levels.WarehouseStart));
             Assert.AreEqual(5, Levels.HexagonsFor(Levels.CityStart));
             Assert.AreEqual(5, Levels.NewSim(Levels.CityStart).health);

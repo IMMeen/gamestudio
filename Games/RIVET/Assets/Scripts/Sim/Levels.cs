@@ -23,6 +23,9 @@ namespace Rivet.Sim
 
         // Deep Storage's five original levels (build v0.9.8 numbering 1-5) in the fifteen-level act
         public const int VaultLevel = 0, CorridorLevel = 2, HallsLevel = 6, ShaftLevel = 9, WellLevel = 14;
+        // The Ventilation Spine (Level 12, the first of the Threshold) opens on a free bay that gives Rivet a fourth
+        // hexagon (Matt, 2026-11-04: called out with its own look, not just happening)
+        public const int HexBayLevel = 11;
 
         public static LevelDef Get(int i) => i switch
         {
@@ -105,7 +108,7 @@ namespace Rivet.Sim
         public static bool BurstFrom(int i) => i >= CityStart;
 
         // Rivet's health hexagons: three in Deep Storage, one more for each act he reaches (warehouse four, city five).
-        public static float HexagonsFor(int i) => i >= CityStart ? 5 : i >= WarehouseStart ? 4 : 3;
+        public static float HexagonsFor(int i) => i >= CityStart ? 5 : i >= WarehouseStart || i > HexBayLevel ? 4 : 3;
 
         // Glide is bought in the city (the Level 17 Upgrade Chamber).
         public static bool GlideBefore(int i)

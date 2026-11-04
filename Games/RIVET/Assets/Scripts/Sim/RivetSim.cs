@@ -150,7 +150,7 @@ namespace Rivet.Sim
                 }
         }
 
-        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, "glide" => canGlide, "slam" => canSlam, "watcher" => WatcherDead, _ => true };
+        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, "glide" => canGlide, "slam" => canSlam, "watcher" => WatcherDead, "hexagon" => HexMax >= 4, _ => true };
         public bool ExitLocked => !string.IsNullOrEmpty(level.requires) && !HasSkill(level.requires);
 
         public void SpawnAt(Checkpoint c)
@@ -223,7 +223,7 @@ namespace Rivet.Sim
                 if (infuse <= 0)
                 {
                     infuse = 0;
-                    switch (cubby.grants) { case "magnet": canMagnet = true; break; case "double": canDouble = true; break; case "glide": canGlide = true; break; case "slam": canSlam = true; break; default: canJump = true; break; }
+                    switch (cubby.grants) { case "magnet": canMagnet = true; break; case "double": canDouble = true; break; case "glide": canGlide = true; break; case "slam": canSlam = true; break; case "hexagon": HexMax += 1; break; default: canJump = true; break; }   // hexagon: the Threshold's free bay adds a fourth (and heals him)
                     skillName = cubby.grants; cubbyUsed = true; skillMsg = 4.5f; events.Add(SimEvent.SkillUnlocked);
                 }
             }

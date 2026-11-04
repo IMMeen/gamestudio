@@ -83,8 +83,9 @@ namespace Rivet.Game
         static readonly Dictionary<string, Color> PowerColors = new()
         {
             ["jump"] = new Color(0.45f, 0.9f, 1f), ["magnet"] = new Color(0.65f, 0.5f, 1f), ["double"] = new Color(1f, 0.8f, 0.3f), ["glide"] = new Color(0.55f, 1f, 0.75f),
-            ["slam"] = new Color(1f, 0.48f, 0.18f),
+            ["slam"] = new Color(1f, 0.48f, 0.18f), ["hexagon"] = HexBayGreen,
         };
+        public static readonly Color HexBayGreen = new(0.3f, 1f, 0.45f);   // the HUD hexagons' green
 
         enum State { Title, Playing, Cleared, End, Cutscene, Editor, GameOver }
         int levelStartWallet;                         // what the wallet held when the level began (Restart level)
@@ -919,6 +920,37 @@ namespace Rivet.Game
             arrivalLight.intensity = 6 * k;
         }
 
+        // The fourth-hexagon bay's own look: a big glowing hexagon outline over the opening, the HUD's green, breathing
+        // until he takes it (Matt, 2026-11-04: called out, not just happening)
+        Transform hexEmblem; Material hexEmblemMat; Light hexEmblemLight;
+        void HexBayEmblem(Cubby cb, Transform props)
+        {
+            hexEmblem = new GameObject("Hexagon Bay Emblem").transform; hexEmblem.SetParent(props, false);
+            hexEmblem.localPosition = RivetSpace.ToWorld((cb.x0 + cb.x1) / 2 - 20, cb.top - 90, -0.9f);
+            hexEmblemMat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = Color.black };
+            hexEmblemMat.EnableKeyword("_EMISSION"); hexEmblemMat.SetColor("_EmissionColor", HexBayGreen * 3f);
+            const float r = 0.42f;
+            for (int k = 0; k < 6; k++)
+            {
+                float a0 = (90 + k * 60) * Mathf.Deg2Rad, a1 = (90 + (k + 1) * 60) * Mathf.Deg2Rad;
+                var p0 = new Vector3(Mathf.Cos(a0), Mathf.Sin(a0)) * r; var p1 = new Vector3(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
+                var edge = Prim(PrimitiveType.Cube, "Edge", hexEmblem, (p0 + p1) / 2, new Vector3(r, 0.06f, 0.06f), hexEmblemMat).transform;
+                edge.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(p1.y - p0.y, p1.x - p0.x) * Mathf.Rad2Deg);
+            }
+            var core = Prim(PrimitiveType.Cylinder, "Core", hexEmblem, Vector3.zero, new Vector3(0.36f, 0.01f, 0.36f), hexEmblemMat).transform;
+            core.localRotation = Quaternion.Euler(90, 0, 30);
+            hexEmblemLight = PointLight("Hexagon Bay Light", hexEmblem, new Vector3(0, 0, -0.6f), HexBayGreen, 3.5f, 4f);
+        }
+
+        void UpdateHexEmblem()
+        {
+            if (!hexEmblem) return;
+            bool taken = sim.cubbyUsed;
+            float k = taken ? 0.15f : 0.7f + 0.3f * Mathf.Sin(Time.time * 2.4f);
+            hexEmblemMat.SetColor("_EmissionColor", HexBayGreen * 3.5f * k);
+            hexEmblemLight.intensity = 4f * k;
+        }
+
         void BuildBay(Cubby cb, Transform props)
         {
             var color = PowerColors.TryGetValue(cb.grants, out var c) ? c : Color.white;
@@ -932,6 +964,7 @@ namespace Rivet.Game
             bayPlate.name = "Bay Plate";
             bayPlate.gameObject.SetActive(!RivetUI.NoText);
             bayMeter = BayMeter.Build(props, cb);
+            if (cb.grants == "hexagon") HexBayEmblem(cb, props);
             bayLight = PointLight("Bay Light", props, RivetSpace.ToWorld((cb.x0 + cb.x1) / 2, (cb.top + cb.floor) / 2, -1.2f), color, 3f, 0);
         }
 
@@ -1107,13 +1140,13 @@ namespace Rivet.Game
         float bodyBaseScale = 0.36f;
 
         // ---- RIVET's reactions to the Watcher (Matt, 2026-11-04) ----
-        // The first time he rolls under a monitor in Level 1 its eye, dark until then, snaps open on him: he skids to a
-        // stop, hops back, stares up wide-eyed and trembling, then his lids set and he goes on (1.6 s; input held for the
-        // first 1.35; once per save). In every other vault level he glances up warily the first time he passes each
+        // The first time he nears a monitor in Level 1 (Matt, 2026-11-04): it powers on as he approaches and the Watcher's
+        // eye appears; he's held a moment, his face tilting up to see it, then control comes back (2.3 s; input held for
+        // the first 2.0; once per save). In every other vault level he glances up warily the first time he passes each
         // monitor (no input held). In the Watcher's descent the insert of him is longer: he recoils and trembles as its
         // eye opens, then leans in as his own goes red (UpdateDescent, WatcherVisuals.InsertAt..BackAt).
         public const string EyeSeenKey = "rivet.eyeSeen.v1";
-        public const float EyeReactLength = 1.6f, EyeReactHold = 1.35f, EyeReactSettle = 1.05f, EyeReactReach = 230;
+        public const float EyeReactLength = 2.3f, EyeReactHold = 2.0f, EyeReactSettle = 1.85f, EyeReactReach = 300;
         float eyeReactT = -1, glanceT, glanceAt; bool eyeReactArmed; Vector2 eyeReactAt;
         readonly List<bool> glanced = new();
         float DescentClock => watcherFx && watcherFx.Descending ? watcherFx.descentT : -1;
@@ -1136,14 +1169,15 @@ namespace Rivet.Game
                 eyeReactArmed = false; eyeReactT = 0;
                 PlayerPrefs.SetInt(EyeSeenKey, 1); PlayerPrefs.Save();
                 vaultFx.WakeMonitor(0);
-                audioFx.Play("irisTwitch"); audioFx.Play("lensChirp", 1.2f);
-                shake = Mathf.Max(shake, 2.5f);
+                audioFx.Play("lensChirp", 0.9f);   // the screen clicking on
             }
             for (int i = 0; i < glanced.Count && sim.watcher == null; i++)
                 if (!glanced[i] && Mathf.Abs(sim.x - sim.level.monitors[i].x) < 160 && sim.y > sim.level.monitors[i].y && sim.y - sim.level.monitors[i].y < 600)
                 { glanced[i] = true; glanceT = 0.9f; glanceAt = sim.level.monitors[i].x; }
             if (eyeReactT < 0) return false;
+            float was = eyeReactT;
             eyeReactT += dt;
+            if (was < DeepStorageVisuals.MonitorPowerOn && eyeReactT >= DeepStorageVisuals.MonitorPowerOn) audioFx.Play("irisTwitch");   // the eye opening
             bool hold = eyeReactT < EyeReactHold;
             if (eyeReactT >= EyeReactLength) eyeReactT = -1;
             return hold;
@@ -1153,14 +1187,6 @@ namespace Rivet.Game
         Vector3 ReactionOffset()
         {
             var o = Vector3.zero;
-            float away = -Mathf.Sign(eyeReactAt.x - sim.x);
-            if (eyeReactT >= 0.2f && eyeReactT < 0.62f)
-            {
-                float k = (eyeReactT - 0.2f) / 0.42f;
-                o += new Vector3(away * 0.1f * Mathf.SmoothStep(0, 1, k), 0.13f * Mathf.Sin(k * Mathf.PI), 0);
-            }
-            else if (eyeReactT >= 0.62f && eyeReactT < EyeReactSettle) o.x = away * 0.1f;
-            else if (eyeReactT >= EyeReactSettle) o.x = away * 0.1f * (1 - Mathf.SmoothStep(0, 1, (eyeReactT - EyeReactSettle) / 0.3f));
             float d = DescentClock;
             if (d >= WatcherVisuals.InsertAt && d < WatcherVisuals.BackAt)
             {
@@ -1196,10 +1222,12 @@ namespace Rivet.Game
             float yawTo = 0, jitter = 0;
             if (eyeReactT >= 0)
             {
-                // RIVET sees the eye: wide-eyed and looking up at it, trembling; then his lids set and he goes on
-                yawTo = -16 * Mathf.Sign(eyeReactAt.x - sim.x);
-                if (eyeReactT < EyeReactSettle) { top = 11; bottom = 9; pitch = 16; jitter = eyeReactT > 0.35f ? 2.2f : 0; }
-                else { top = -6; bottom = 1; pitch = 7; tilt = 9 * facing; }
+                // the screen flickering on catches his eye; his face tilts up to it, and widens as the Watcher's eye opens
+                yawTo = -14 * Mathf.Sign(eyeReactAt.x - sim.x);
+                float up = Mathf.SmoothStep(0, 1, (eyeReactT - 0.15f) / 0.5f);
+                bool eyeOpen = eyeReactT > DeepStorageVisuals.MonitorPowerOn;
+                if (eyeReactT < EyeReactSettle) { top = eyeOpen ? 10 : 4; bottom = eyeOpen ? 7 : 2; pitch = 20 * up; }
+                else { top = -5; bottom = 1; pitch = 6; tilt = 8 * facing; }
             }
             else if (glanceT > 0) { top = 5; bottom = 3; pitch = 11; yawTo = -10 * Mathf.Sign(glanceAt - sim.x); }   // a wary look up at a monitor
             if (DescentClock >= WatcherVisuals.InsertAt && DescentClock < WatcherVisuals.RedAt) jitter = 2.6f;   // the descent insert: he trembles
@@ -1461,6 +1489,7 @@ namespace Rivet.Game
                             "double" => ("DOUBLE JUMP ONLINE", "Jump again in mid-air"),
                             "glide" => ("GLIDE ONLINE", "After a jump, hold G / right trigger to glide"),
                             "slam" => ("SLAM ONLINE", "Jump, then F / (Y) in mid-air"),
+                            "hexagon" => ("+1 HEXAGON", "Four hexagons from here on"),
                             _ => (sim.skillName.ToUpper() + " ONLINE", ""),
                         };
                         ui.Banner(title, how, 4.5f);
@@ -1668,7 +1697,7 @@ namespace Rivet.Game
             float sx = (Random.value - 0.5f) * shake * 2, sy = (Random.value - 0.5f) * shake * 2;
             float dist = (H / 2 / RivetSpace.PxPerUnit) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             // RIVET's first sight of the eye: the camera eases in on him and the monitor, then back out (no letterbox)
-            float push = eyeReactT < 0 ? 0 : Mathf.SmoothStep(0, 1, eyeReactT / 0.3f) * (1 - Mathf.SmoothStep(0, 1, (eyeReactT - (EyeReactLength - 0.45f)) / 0.45f));
+            float push = eyeReactT < 0 ? 0 : 0.75f * Mathf.SmoothStep(0, 1, eyeReactT / 0.6f) * (1 - Mathf.SmoothStep(0, 1, (eyeReactT - (EyeReactLength - 0.45f)) / 0.45f));
             float cxp = camX + W / 2, cyp = camY + H / 2;
             if (push > 0)
             {
@@ -1692,6 +1721,7 @@ namespace Rivet.Game
             float tk = sim.exiting > 0 ? 1 - sim.exiting / RivetSim.EXIT_T : 0;
             rivetRoot.localScale = Vector3.one * (tk <= 0 ? 1 : tk < 0.5f ? Mathf.Lerp(1f, 0.6f, tk * 2) : 0.0001f);
             rivetRoot.localPosition += ReactionOffset();
+            UpdateHexEmblem();
             if (fx) fx.UpdateTeleport(sim.exiting > 0, tk, RivetSpace.ToWorld(x, y));
             float sq = sim.squash * 0.18f;
             rivetBody.localScale = new Vector3(bodyBaseScale * (1 + sq), bodyBaseScale * (1 - sq), bodyBaseScale);

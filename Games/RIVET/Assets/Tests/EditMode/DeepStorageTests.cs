@@ -165,6 +165,7 @@ namespace Rivet.Tests
                 if (i == Levels.VaultLevel) { Assert.AreEqual("jump", c.grants); Assert.AreEqual(6, c.cost); }
                 else if (i == Levels.HallsLevel) { Assert.AreEqual("double", c.grants); Assert.AreEqual(30, c.cost, "Matt 2026-11-04: raised with the act"); }
                 else if (i == Levels.ShaftLevel) { Assert.AreEqual("slam", c.grants); Assert.AreEqual(30, c.cost); }
+                else if (i == Levels.HexBayLevel) { Assert.AreEqual("hexagon", c.grants); Assert.AreEqual(0, c.cost, "free (Matt)"); }
                 else Assert.IsNull(c, $"Level {i + 1}");
             }
             for (int i = Levels.WarehouseStart; i < Levels.Count; i++)
@@ -211,7 +212,7 @@ namespace Rivet.Tests
                 Assert.IsTrue(s.canJump && s.canDouble && s.canSlam, $"Level {i + 1}: Jump, Double Jump and Slam from Deep Storage");
                 Assert.AreEqual(i >= Levels.CityStart ? 5 : 4, s.HexMax, $"Level {i + 1}");
             }
-            for (int i = 0; i < Levels.WarehouseStart; i++) Assert.AreEqual(3, Levels.NewSim(i).HexMax);
+            for (int i = 0; i < Levels.WarehouseStart; i++) Assert.AreEqual(i > Levels.HexBayLevel ? 4 : 3, Levels.NewSim(i).HexMax, $"Level {i + 1}");
         }
 
         [Test]
@@ -610,7 +611,7 @@ namespace Rivet.Tests
             Assert.IsNotNull(sim.watcher);
             Assert.AreEqual(6, sim.watcher.tentacles.Count);
             Assert.AreEqual(6, sim.watcher.hp);
-            Assert.AreEqual(3, sim.health, "Rivet arrives with three green hexagons");
+            Assert.AreEqual(4, sim.health, "Rivet arrives with four green hexagons (the Threshold's free bay)");
             Assert.IsTrue(sim.ExitLocked);
             Assert.Less(sim.level.checkpoints[^1].x, sim.level.watcher.doorX, "a checkpoint at the arena door");
             Place(sim, sim.level.watcher.doorX + 40, 460);

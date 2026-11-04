@@ -48,7 +48,8 @@ namespace Rivet.Tests
         {
             var def = Levels.Get(i);
             Assert.AreEqual("vault", def.backdrop);
-            Assert.IsNull(def.cubby, "the bays stay in Levels 1, 7 and 10");
+            if (i == Levels.HexBayLevel) Assert.AreEqual("hexagon", def.cubby.grants);
+            else Assert.IsNull(def.cubby, "the power bays stay in Levels 1, 7 and 10");
             Assert.IsNull(def.requires);
             Assert.IsNull(def.watcher);
             Assert.That(def.cells.Count, Is.InRange(14, 20), "orbs: enough to pay for the bays, at most 20");
@@ -154,6 +155,22 @@ namespace Rivet.Tests
         }
 
         // ---------------- Level 12, the Ventilation Spine ----------------
+        [Test]
+        public void VentilationSpine_TheFreeBay_GivesAFourthHexagon_AndHeals()
+        {
+            var sim = Levels.NewSim(Levels.HexBayLevel); sim.hurtT = 999;
+            Assert.AreEqual(3, sim.HexMax);
+            Assert.IsFalse(sim.ExitLocked, "taking it is optional");
+            sim.health = 1;
+            var c = sim.level.cubby;
+            Place(sim, c.x0 - 80, c.floor);
+            bool got = false;
+            for (int k = 0; k < 8 / Dt && !got; k++) { sim.Step(Dt, new SimInput { move = 1 }); got = sim.HexMax >= 4; }
+            Assert.IsTrue(got, "rolling in fills it: no orbs needed");
+            Assert.AreEqual(4f, sim.health, "and he's healed to four");
+            Assert.AreEqual(4, Levels.NewSim(Levels.HexBayLevel + 1).HexMax);
+        }
+
         [Test]
         public void VentilationSpine_IsTallerThanTheDroneShaft_AndEveryStepNeedsTheDoubleJump()
         {

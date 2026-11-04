@@ -244,17 +244,18 @@ namespace Rivet.Sim
             emergency = Pts(600,210, 2600,200, 4500,200, 5600,200),
         };
 
-        // Level 12: the second shaft, taller than the Drone Shaft (2,700 px). Gantries 170 px apart, five Sparker docks
+        // Level 12: the second shaft, taller than the Drone Shaft (2,700 px). At its foot, a free bay with its own look
+        // gives Rivet a fourth hexagon for the Threshold. Gantries 170 px apart, five Sparker docks
         // up the walls, a Roller on the wide ledge at the first landing, a field across the second, and at the top a
         // hatch to Slam through into the exit room (as in Level 10).
         static LevelDef VentilationSpine() => new LevelDef
         {
             name = "The Ventilation Spine",
             backdrop = "vault",
-            vertical = true, roof = -2650, xMax = 1100,
+            vertical = true, roof = -2650, xMax = 1180,
             polys = new List<Vector2[]>
             {
-                P(-300,FB, -300,-3000, -60,-3000, -60,460, 1100,460, 1100,-3000, 1400,-3000, 1400,FB),
+                P(-300,FB, -300,-3000, -60,-3000, -60,460, 1180,460, 1180,392, 1100,392, 1100,-3000, 1400,-3000, 1400,FB),
                 P(-60,-560, 640,-560, 640,-540, -60,-540),                  // the first landing
                 P(500,-1240, 1100,-1240, 1100,-1220, 500,-1220),            // the second
                 P(260,-2240, 260,-2260, 820,-2260, 820,-2240),              // the top floor, left of the hatch
@@ -262,6 +263,7 @@ namespace Rivet.Sim
                 P(680,-2080, 680,-2240, 700,-2240, 700,-2100, 1100,-2100, 1100,-2080),   // the exit room's wall and floor
             },
             hatches = new List<Rect> { new(820, -2260, 120, 20) },
+            cubby = new Cubby { x0 = 1100, x1 = 1180, top = 392, floor = 460, grants = "hexagon", cost = 0 },   // free: the fourth hexagon, at the foot of the shaft
             catwalks = Gantries(80,290,300,0, 430,120,300,0, 780,-50,300,0, 430,-220,300,0, 80,-390,300,0,
                                 700,-730,300,0, 350,-900,300,0, 0,-1070,300,0,
                                 150,-1410,300,0, 550,-1580,300,0, 800,-1750,300,0, 400,-1920,300,0, -40,-2090,300,0),

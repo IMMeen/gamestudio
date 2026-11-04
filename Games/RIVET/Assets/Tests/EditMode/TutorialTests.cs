@@ -35,7 +35,7 @@ namespace Rivet.Tests
         public void EveryPowerRivetGains_HasACard_WithItsPicture()
         {
             var ids = new HashSet<string> { "move", "burst" };   // rolling, and the Static Burst he has from Level 17
-            for (int i = 0; i < Levels.Count; i++) if (Levels.Get(i).cubby?.grants is string g) ids.Add(g);
+            for (int i = 0; i < Levels.Count; i++) if (Levels.Get(i).cubby?.grants is string g && g != "hexagon") ids.Add(g);   // the fourth hexagon is not a power
             CollectionAssert.IsSubsetOf(new[] { "jump", "double", "slam", "magnet", "glide" }, ids, "the story's bays");
             foreach (var id in ids)
             {
