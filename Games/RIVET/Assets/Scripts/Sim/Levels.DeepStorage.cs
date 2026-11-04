@@ -4,9 +4,10 @@ using UnityEngine;
 namespace Rivet.Sim
 {
     // Act One, Deep Storage (spec v1.13 section 21): the buried vault under the warehouse, run by the Watcher. Corridors
-    // of faulty security, each level teaching one thing on the way up: rolling and buying Jump (1), timing energy fields
-    // and the first Roller (2), Rollers, cover and buying Double Jump (3), climbing past Sparkers and buying Slam (4),
-    // and The Watcher (5). Backdrop "vault": hexagonal vault panels, strip lights (many stuttering or dead) and red
+    // of faulty security, each level teaching one thing on the way up. This file holds the five original levels, now
+    // 1, 3, 7, 10 and 15 of fifteen (Matt, 2026-11-04): rolling and buying Jump (1), timing energy fields and the first
+    // Roller (3), Rollers, cover and buying Double Jump (7), climbing past Sparkers and buying Slam (10), and The
+    // Watcher (15). The ten between them are in Levels.DeepStorageClimb.cs. Backdrop "vault": hexagonal vault panels, strip lights (many stuttering or dead) and red
     // emergency lamps. Every number is a starting value checked by DeepStorageTests.
     public static partial class Levels
     {
@@ -57,9 +58,9 @@ namespace Rivet.Sim
             emergency = new List<Vector2> { new(760, 200), new(2900, 210), new(4300, 200), new(5600, 190) },
         };
 
-        // Level 2: low corridors laced with energy fields. One alone under WAIT FOR THE FLICKER, then fields on steps,
+        // Level 3: low corridors laced with energy fields. One alone under WAIT FOR THE FLICKER, then fields on steps,
         // then a run of three with offset rhythms (a wave to follow), then one that faults. A single Roller waits at the
-        // end behind cover, so its beam and pursuit are met once before Level 3. Jumping in use: the steps and the Roller.
+        // end behind cover, so its beam and pursuit are met once before the Sentry Galleries. Jumping in use: the steps and the Roller.
         static LevelDef SecurityCorridor() => new LevelDef
         {
             name = "The Security Corridor",
@@ -101,8 +102,8 @@ namespace Rivet.Sim
             emergency = new List<Vector2> { new(600, 230), new(2550, 200), new(3950, 230), new(5450, 330) },
         };
 
-        // Level 3: wide halls patrolled by Rollers, blast barriers to hide behind, pits, and live fields to lure them into.
-        // The Double Jump bay (15) opens the high exit ledge, 190 px up: out of single-jump reach.
+        // Level 7: wide halls patrolled by Rollers, blast barriers to hide behind, pits, and live fields to lure them into.
+        // The Double Jump bay (30) opens the high exit ledge, 190 px up: out of single-jump reach.
         static LevelDef SentryHalls() => new LevelDef
         {
             name = "The Sentry Halls",
@@ -126,7 +127,7 @@ namespace Rivet.Sim
                 new(3800, 460, 3600, 4040, -1),
                 new(4500, 460, 4220, 4760, -1),
             },
-            cubby = new Cubby { x0 = 6020, x1 = 6100, top = 392, floor = 460, grants = "double", cost = 15 },
+            cubby = new Cubby { x0 = 6020, x1 = 6100, top = 392, floor = 460, grants = "double", cost = 30 },   // 30 since 2026-11-04 (Matt): five levels of orbs come before it
             signs = new List<Sign>
             {
                 new(300, 300, "HIDE BEHIND THE BARRIERS"),
@@ -146,7 +147,7 @@ namespace Rivet.Sim
             emergency = new List<Vector2> { new(200, 220), new(1610, 200), new(3120, 200), new(5300, 210) },
         };
 
-        // Level 4: a vertical maintenance shaft. Double-jump up zig-zag gantries 170 px apart (a single jump rises about
+        // Level 10: a vertical maintenance shaft. Double-jump up zig-zag gantries 170 px apart (a single jump rises about
         // 129) while Sparkers drop from wall docks. The Slam bay is halfway up; above it a Roller patrols a gantry and a
         // sign shows jump, then F / (Y), to crush it. At the top the exit room sits under a hatch only a Slam breaks.
         static LevelDef DroneShaft() => new LevelDef
@@ -166,7 +167,7 @@ namespace Rivet.Sim
             hatches = new List<Rect> { new(820, -1410, 120, 20) },
             catwalks = Gantries(80,290,300,0, 430,120,300,0, 780,-50,300,0, 430,-220,300,0, 80,-390,300,0,
                                 150,-730,500,0, 700,-900,300,0, 300,-1070,300,0, -40,-1240,300,0),
-            cubby = new Cubby { x0 = 1100, x1 = 1180, top = -628, floor = -560, grants = "slam", cost = 20 },
+            cubby = new Cubby { x0 = 1100, x1 = 1180, top = -628, floor = -560, grants = "slam", cost = 30 },   // 30 since 2026-11-04 (Matt)
             rollers = new List<RollerDef> { new(500, -730, 190, 610, 1) },
             docks = new List<DockDef>
             {
@@ -188,7 +189,7 @@ namespace Rivet.Sim
             emergency = new List<Vector2> { new(1040, 200), new(-10, -300), new(1040, -820), new(-10, -1150), new(1040, -1500) },
         };
 
-        // Level 5: a short corridor with a checkpoint at the arena door, then The Watcher's well: 1,600 px of floor with two
+        // Level 15: a short corridor with a checkpoint at the arena door, then The Watcher's well: 1,600 px of floor with two
         // blast shields, the Watcher hanging over the middle and the teleporter pad dark at the far side until it's destroyed.
         // Two late fields flicker on in the last phase.
         static LevelDef WatchersWell() => new LevelDef

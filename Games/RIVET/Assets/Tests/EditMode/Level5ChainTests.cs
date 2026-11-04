@@ -14,7 +14,7 @@ namespace Rivet.Tests
         [Test]
         public void AcidHall_StartsWithMagnetism_FromTheChemicalVatsBay()
         {
-            var sim = Load(10);
+            var sim = Load(Levels.WarehouseStart + 5);
             Assert.IsTrue(sim.canMagnet);
             Assert.IsTrue(sim.canDouble, "Double Jump comes from Deep Storage now");
             Assert.AreEqual(12, sim.chains.Count);
@@ -23,7 +23,7 @@ namespace Rivet.Tests
         [Test]
         public void MagnetizeNearAHook_Latches_AndClimbingRespectsLimits()
         {
-            var sim = Load(10);
+            var sim = Load(Levels.WarehouseStart + 5);
             var ch = sim.chains[0];
             var end = ch.End;
             sim.x = end.x - 20; sim.y = end.y - 10; sim.vx = 100; sim.vy = 0; sim.grounded = false;
@@ -40,7 +40,7 @@ namespace Rivet.Tests
         [Test]
         public void Pumping_BuildsSwing_CappedNearSixtyDegrees()
         {
-            var sim = Load(10);
+            var sim = Load(Levels.WarehouseStart + 5);
             var ch = sim.chains[0];
             var end = ch.End;
             sim.x = end.x; sim.y = end.y; sim.vx = sim.vy = 0; sim.grounded = false;
@@ -64,7 +64,7 @@ namespace Rivet.Tests
         [Test]
         public void LettingGo_PreventsRegrabbingTheSameChainBriefly()
         {
-            var sim = Load(10);
+            var sim = Load(Levels.WarehouseStart + 5);
             var ch = sim.chains[0];
             sim.x = ch.End.x; sim.y = ch.End.y; sim.grounded = false;
             sim.PressMagnet();
@@ -80,7 +80,7 @@ namespace Rivet.Tests
         [Test]
         public void Bot_CrossesTheAcidHall()
         {
-            var sim = Load(10);
+            var sim = Load(Levels.WarehouseStart + 5);
             float[] ledges = { 420, 2560 }; // edges to jump from: start floor, rest pillar
             float exitMid = sim.level.exit.x + RivetSim.EXIT_W / 2;
             float lastChainX = -1000;

@@ -48,7 +48,7 @@ namespace Rivet.Tests
             Assert.AreEqual(3, Levels.HexagonsFor(Levels.WarehouseStart - 1));
             Assert.AreEqual(4, Levels.HexagonsFor(Levels.WarehouseStart));
             Assert.AreEqual(5, Levels.HexagonsFor(Levels.CityStart));
-            Assert.AreEqual(5, Levels.NewSim(16).health);
+            Assert.AreEqual(5, Levels.NewSim(Levels.CityStart).health);
         }
 
         [Test]

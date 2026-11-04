@@ -10,7 +10,7 @@ namespace Rivet.Tests
     public class SpillwayTests
     {
         const float Dt = RivetSim.STEP;
-        const int Index = 6;
+        const int Index = Levels.WarehouseStart + 1;
 
         static RivetSim Load()
         => Levels.NewSim(Index, 0);
@@ -63,8 +63,8 @@ namespace Rivet.Tests
         {
             var def = Levels.Get(Index);
             Assert.AreEqual("The Spillway", def.name);
-            Assert.AreEqual("The Loading Floor", Levels.Get(5).name);
-            Assert.AreEqual("The Abandoned Warehouse", Levels.Get(7).name, "the old Level 3 is now Level 8");
+            Assert.AreEqual("The Loading Floor", Levels.Get(Levels.WarehouseStart).name);
+            Assert.AreEqual("The Abandoned Warehouse", Levels.Get(Levels.WarehouseStart + 2).name, "the old Level 3");
             Assert.IsNull(def.backdrop, "the warehouse backdrop");
             Assert.Less(Index, Levels.CityStart);
             Assert.GreaterOrEqual(Index, Levels.WarehouseStart);

@@ -1167,8 +1167,8 @@ namespace Rivet.Game
         {
             // lighting plan (Matt approved 2026-11-03): fields flash onto the floor and wall in Levels 2, 3 and the Well, where
             // the late fields flash softer and briefer so they don't fight the Watcher's magenta
-            PowerVisuals.FieldFlashes = mode == Mode.Story && levelIndex is 1 or 2 or 4;
-            PowerVisuals.SoftFlashes = mode == Mode.Story && levelIndex == 4;
+            PowerVisuals.FieldFlashes = mode == Mode.Story && Levels.IsDeepStorage(levelIndex) && levelIndex != Levels.VaultLevel;   // every vault level with fields (approved in the Corridor, the Halls and the Well)
+            PowerVisuals.SoftFlashes = mode == Mode.Story && levelIndex == Levels.WellLevel;
             return PowerVisuals.Build(levelRoot.transform, () => sim, rivetRoot, fx);
         }
 

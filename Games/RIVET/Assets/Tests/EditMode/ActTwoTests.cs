@@ -64,7 +64,7 @@ namespace Rivet.Tests
         [Test]
         public void Level13_RunsThroughToTheExit()
         {
-            var sim = RunLevel(17, out int deaths, glide: false);   // laid out to be done without Glide
+            var sim = RunLevel(Levels.CityStart + 1, out int deaths, glide: false);   // laid out to be done without Glide
             Assert.IsTrue(sim.exiting > 0 || sim.gone, $"reached x={sim.x:0} y={sim.y:0}");
             Assert.AreEqual(0, deaths, "no falls on the way" + DeathLog);
         }
@@ -72,7 +72,7 @@ namespace Rivet.Tests
         [Test]
         public void Level14_RunsThroughToTheExit_WithGlide()
         {
-            var sim = RunLevel(18, out int deaths);
+            var sim = RunLevel(Levels.CityStart + 2, out int deaths);
             Assert.IsTrue(sim.canGlide, "Glide carries over from Level 12");
             Assert.IsTrue(sim.exiting > 0 || sim.gone, $"reached x={sim.x:0} y={sim.y:0}");
             Assert.AreEqual(0, deaths, "no falls on the way" + DeathLog);
@@ -81,7 +81,7 @@ namespace Rivet.Tests
         [Test]
         public void Level14_FirstCrevasseNeedsGlide()
         {
-            var sim = Level(18); sim.canGlide = false; sim.debrisOff = true; sim.scampers.Clear();
+            var sim = Level(Levels.CityStart + 2); sim.canGlide = false; sim.debrisOff = true; sim.scampers.Clear();
             var runner = new Runner();
             for (int k = 0; k < 8 / Dt && sim.deaths == 0 && sim.x < 1720; k++) sim.Step(Dt, runner.Step(sim));
             Assert.AreEqual(1, sim.deaths, "a 700 px crevasse is beyond a double jump");
@@ -90,7 +90,7 @@ namespace Rivet.Tests
         [Test]
         public void Level12_RunsToTheUpgradeChamber_AndGlideUnlocks()
         {
-            var sim = RunLevel(16, out int deaths, 60);
+            var sim = RunLevel(Levels.CityStart, out int deaths, 60);
             Assert.AreEqual(0, deaths, DeathLog);
             Assert.IsTrue(sim.canGlide, $"bought Glide (stopped at x={sim.x:0} y={sim.y:0})");
             Assert.IsTrue(sim.ExitLocked == false);
@@ -105,7 +105,7 @@ namespace Rivet.Tests
             // every take-off point from the roof down the slope, so no line without Glide gets there
             for (float x0 = 5900; x0 >= 5150 && !reached; x0 -= 50)
             {
-                var sim = Level(16, 40); sim.canGlide = glide; sim.debrisOff = true; sim.scampers.Clear();
+                var sim = Level(Levels.CityStart, 40); sim.canGlide = glide; sim.debrisOff = true; sim.scampers.Clear();
                 Place(sim, x0, sim.FloorBelow(x0, 0));
                 bool jumped = false, doubled = false;
                 for (int k = 0; k < 8 / Dt; k++)
@@ -125,7 +125,7 @@ namespace Rivet.Tests
         {
             for (float x0 = 3600; x0 <= 4180; x0 += 40)
             {
-                var sim = Level(16); sim.debrisOff = true; sim.scampers.Clear();
+                var sim = Level(Levels.CityStart); sim.debrisOff = true; sim.scampers.Clear();
                 Place(sim, x0, 460);
                 bool jumped = false, doubled = false;
                 for (int k = 0; k < 3 / Dt; k++)
@@ -141,18 +141,18 @@ namespace Rivet.Tests
         [Test]
         public void Level12_ExitNeedsGlide_AndTheChamberSellsIt()
         {
-            var def = Levels.Get(16);
+            var def = Levels.Get(Levels.CityStart);
             Assert.AreEqual("glide", def.requires);
             Assert.AreEqual("glide", def.cubby.grants);
-            Assert.IsTrue(Level(16).ExitLocked);
-            Assert.IsFalse(Levels.GlideBefore(16));
-            Assert.IsTrue(Levels.GlideBefore(17));
+            Assert.IsTrue(Level(Levels.CityStart).ExitLocked);
+            Assert.IsFalse(Levels.GlideBefore(Levels.CityStart));
+            Assert.IsTrue(Levels.GlideBefore(Levels.CityStart + 1));
         }
 
         [Test]
         public void Level12_JumpingAboutInTheChamberStaysInside()
         {
-            var sim = Level(16, 40); sim.debrisOff = true; sim.scampers.Clear(); sim.bayOpen = true; sim.canGlide = true;
+            var sim = Level(Levels.CityStart, 40); sim.debrisOff = true; sim.scampers.Clear(); sim.bayOpen = true; sim.canGlide = true;
             Place(sim, 6260, 160);
             for (int k = 0; k < 6 / Dt; k++)
             {
@@ -188,7 +188,7 @@ namespace Rivet.Tests
         [Test]
         public void ActTwo_TheGlideChamberLeavesOrbsToSpare()
         {
-            var l11 = Levels.Get(16);
+            var l11 = Levels.Get(Levels.CityStart);
             int before = 0;
             foreach (var o in l11.cells) if (!(o.y < 200 && o.x > 3850 && o.x < 4650)) before++;   // the deck's orbs come after Glide
             int spare = before - l11.cubby.cost;
@@ -586,7 +586,7 @@ namespace Rivet.Tests
         [Test]
         public void Scamper_RespawnGrace_AndBurstReady()
         {
-            var sim = Level(17);
+            var sim = Level(Levels.CityStart + 1);
             sim.debrisOff = true;
             sim.cp = sim.checkpoints[3]; sim.burstCool = 1.5f;
             sim.Restart();
@@ -603,7 +603,7 @@ namespace Rivet.Tests
         [Test]
         public void Tremor_FirstOneStartsWhereTheLevelSays()
         {
-            var sim = Level(17); sim.scampers.Clear();
+            var sim = Level(Levels.CityStart + 1); sim.scampers.Clear();
             for (int k = 0; k < 10 / Dt; k++) { sim.Step(Dt, new SimInput()); Assert.IsFalse(sim.Tremor, "none before the van roof"); sim.x = 600; }
             sim.x = sim.level.tremorFromX + 10; sim.y = 190;
             sim.Step(Dt, new SimInput());
@@ -654,7 +654,7 @@ namespace Rivet.Tests
         [Test]
         public void Scamper_FlungIntoACrack_IsGone()
         {
-            var sim = Level(17);
+            var sim = Level(Levels.CityStart + 1);
             var s = sim.scampers[0];
             s.state = RivetSim.ScamperState.Thrown; s.x = 1380; s.y = 440; s.vx = 0; s.vy = 0;
             for (int k = 0; k < 2 / Dt; k++) sim.Step(Dt, new SimInput());
@@ -678,7 +678,7 @@ namespace Rivet.Tests
         [Test]
         public void Scampers_LurkOutOfSight_ThenDropInFromAboveTheViewAsRivetComesNear()
         {
-            var sim = Level(17);   // The Broken Streets: a pack of four on 2150-2650
+            var sim = Level(Levels.CityStart + 1);   // The Broken Streets: a pack of four on 2150-2650
             Place(sim, 1400, 460);
             var pack = sim.scampers.FindAll(s => s.def.x0 == 2150);
             Assert.AreEqual(4, pack.Count, "a bigger pack");
@@ -702,7 +702,7 @@ namespace Rivet.Tests
         [Test]
         public void Scampers_OneThatDropsOntoRivet_GrabsOn()
         {
-            var sim = Level(17);
+            var sim = Level(Levels.CityStart + 1);
             var s0 = sim.scampers.Find(s => s.def.x0 == 2150);
             Place(sim, s0.def.x, 460);
             for (int k = 0; k < 3f / Dt && sim.clingers.Count == 0; k++) { sim.Step(Dt, new SimInput()); Place(sim, s0.def.x, 460); }
@@ -714,7 +714,7 @@ namespace Rivet.Tests
         [Test]
         public void Tremor_DebrisFallsAroundRivet_AndKillsIfHeStandsUnderIt()
         {
-            var sim = Level(17); sim.scampers.Clear();
+            var sim = Level(Levels.CityStart + 1); sim.scampers.Clear();
             Place(sim, 3700, 460);
             int loose = 0;
             for (int k = 0; k < 14 / Dt && sim.hurts == 0; k++)
@@ -730,7 +730,7 @@ namespace Rivet.Tests
         [Test]
         public void Tremor_EachChunkHangsAsAWarningBeforeItFalls()
         {
-            var sim = Level(17); sim.scampers.Clear();
+            var sim = Level(Levels.CityStart + 1); sim.scampers.Clear();
             Place(sim, 3700, 460);
             for (int k = 0; k < 14 / Dt && sim.chunks.Count == 0; k++) { sim.Step(Dt, new SimInput()); sim.x = 3700; }
             var c = sim.chunks[0];
@@ -744,7 +744,7 @@ namespace Rivet.Tests
         [Test]
         public void Tremor_UnderTheOverpassDeck_DebrisBreaksOffItsUnderside()
         {
-            var sim = Level(16); sim.scampers.Clear();
+            var sim = Level(Levels.CityStart); sim.scampers.Clear();
             Place(sim, 4250, 460);
             int under = 0;
             for (int k = 0; k < 14 / Dt; k++)
@@ -766,7 +766,7 @@ namespace Rivet.Tests
         {
             float Run()
             {
-                var sim = Level(17); sim.scampers.Clear(); Place(sim, 3500, 460);
+                var sim = Level(Levels.CityStart + 1); sim.scampers.Clear(); Place(sim, 3500, 460);
                 float sum = 0;
                 for (int k = 0; k < 14 / Dt; k++) { sim.Step(Dt, new SimInput { move = k % 400 < 200 ? 1 : -1 }); foreach (var c in sim.chunks) sum += c.x; }
                 return sum;

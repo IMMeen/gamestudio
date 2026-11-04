@@ -25,7 +25,9 @@ namespace Rivet.Tests
                 Assert.AreEqual(a.exit, b.exit); Assert.AreEqual(a.requires, b.requires);
                 Assert.AreEqual(a.noJump, b.noJump); Assert.AreEqual(a.vertical, b.vertical);
                 Assert.AreEqual(a.cubby?.cost, b.cubby?.cost);
-                // same simulation: 4 seconds of holding right end in the same place
+                // same simulation: 4 seconds of holding right end in the same place. Deep Storage levels are built in code
+                // (the document carries no sentries or hatches, and the editor locks them), so only their geometry is compared.
+                if (Levels.IsDeepStorage(i)) continue;
                 for (int k = 0; k < 4 / Dt; k++) { sa.Step(Dt, new SimInput { move = 1 }); sb.Step(Dt, new SimInput { move = 1 }); }
                 Assert.That(sb.x, Is.EqualTo(sa.x).Within(0.01f), $"Level {i + 1} plays the same after the round trip");
             }
@@ -83,6 +85,30 @@ namespace Rivet.Tests
                 Assert.IsTrue(t.Custom[0].vertical);
                 t.ResetEdit(0);
                 Assert.AreEqual(Levels.Get(0).cells.Count, new LevelStore(dir).LevelFor(0).cells.Count);
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        // A file saved by builds v0.8.0-v0.9.8 ("layout":2) had five Deep Storage levels and the Sandbox in slot 19: with
+        // fifteen Deep Storage levels its warehouse and city edits move up ten slots.
+        [Test]
+        public void Store_MovesLayout2EditsUpPastTheTenNewDeepStorageLevels()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "rivet-test-" + System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var floor = LevelDoc.FromLevel(Levels.Get(Levels.WarehouseStart)).ToJson();
+                var sandbox = LevelDoc.FromLevel(Sandbox.Level()).ToJson();
+                File.WriteAllText(Path.Combine(dir, "rivet-levels-v1.json"), "{\"layout\":2,\"edits\":{\"5\":" + floor + ",\"19\":" + sandbox + "},\"custom\":[]}");
+                var s = new LevelStore(dir);
+                Assert.IsFalse(s.IsEdited(5), "slot 5 is Deep Storage now");
+                Assert.IsTrue(s.IsEdited(Levels.WarehouseStart), "the Loading Floor edit, now Level 16");
+                Assert.IsTrue(s.IsEdited(LevelStore.SandboxSlot));
+                s.Save();
+                var again = new LevelStore(dir);
+                Assert.IsTrue(again.IsEdited(Levels.WarehouseStart), "saved as layout 3, it isn't moved again");
+                Assert.IsTrue(again.IsEdited(LevelStore.SandboxSlot));
             }
             finally { Directory.Delete(dir, true); }
         }

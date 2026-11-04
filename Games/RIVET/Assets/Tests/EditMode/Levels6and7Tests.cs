@@ -19,7 +19,7 @@ namespace Rivet.Tests
         [Test]
         public void Level6_RidingASinkingLiftDown_IsADeath()
         {
-            var sim = Load(11);
+            var sim = Load(Levels.WarehouseStart + 6);
             var lift = sim.lifts[0]; // 440 -> 610, below the acid surface at 545
             Assert.IsTrue(lift.Dips);
             PlaceOn(sim, lift.x + lift.w / 2, lift.y);
@@ -31,7 +31,7 @@ namespace Rivet.Tests
         [Test]
         public void Level6_LiftPhaseOffsets_StaggerTheWave()
         {
-            var sim = Load(11);
+            var sim = Load(Levels.WarehouseStart + 6);
             sim.Step(Dt, new SimInput());
             // y = y0 + (y1 - y0) * (1 - cos(2*pi*(t/T + ph))) / 2, sampled just after t = 0
             Assert.That(sim.lifts[1].y, Is.EqualTo(330 + (600 - 330) * 0.5f).Within(2f), "ph 0.25 starts halfway");
@@ -41,7 +41,7 @@ namespace Rivet.Tests
         [Test]
         public void Level13_StartsWithJumpMagnetismAndDoubleJump_AndHasNoBay()
         {
-            var sim = Load(12);
+            var sim = Load(Levels.WarehouseStart + 7);
             Assert.IsTrue(sim.canJump && sim.canMagnet && sim.canDouble, "Double Jump is bought in Deep Storage now");
             Assert.IsNull(sim.level.cubby, "its Double Jump bay is removed (spec v1.13 section 23)");
             Assert.IsFalse(sim.ExitLocked);
@@ -72,11 +72,11 @@ namespace Rivet.Tests
         [Test]
         public void Level13_ExitLedge_NeedsDoubleJump()
         {
-            var without = Load(12); without.canDouble = false;
+            var without = Load(Levels.WarehouseStart + 7); without.canDouble = false;
             PlaceOn(without, 5900, 460);
             Assert.IsFalse(TryReachExitLedge(without), "A single jump must not reach the exit ledge");
 
-            var with = Load(12);
+            var with = Load(Levels.WarehouseStart + 7);
             PlaceOn(with, 5900, 460);
             Assert.IsTrue(TryReachExitLedge(with), "With Double Jump the exit ledge is reachable");
         }
@@ -84,7 +84,7 @@ namespace Rivet.Tests
         [Test]
         public void DoubleJump_ReachesAbout217px()
         {
-            var sim = Load(12);
+            var sim = Load(Levels.WarehouseStart + 7);
             sim.canDouble = true;
             PlaceOn(sim, 200, 460);
             for (int i = 0; i < 0.5f / Dt; i++) sim.Step(Dt, new SimInput());

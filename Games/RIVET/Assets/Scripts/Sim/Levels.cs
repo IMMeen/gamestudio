@@ -3,8 +3,9 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    // Built-in levels. Act One, Deep Storage, is Levels 1-5 (Levels.DeepStorage.cs); the warehouse levels (Act Two,
-    // transcribed from Docs/Rivet_ The Abandoned Warehouse.html, LEVELS array) are 6-16; the city (Act Three) 17-19.
+    // Built-in levels. Act One, Deep Storage, is Levels 1-15 (Levels.DeepStorage.cs and Levels.DeepStorageClimb.cs,
+    // Matt 2026-11-04: fifteen levels climbing to The Watcher); the warehouse levels (Act Two, transcribed from
+    // Docs/Rivet_ The Abandoned Warehouse.html, LEVELS array) are 16-26; the city (Act Three) 27-29.
     public static partial class Levels
     {
         public const float FB = 1100f; // floor-bottom: polygon vertices this low are off-screen fill
@@ -16,31 +17,46 @@ namespace Rivet.Sim
             return pts;
         }
 
-        public static int Count => 19;
-        public const int WarehouseStart = 5;   // Levels 6-16: Act Two, The Abandoned Warehouse
-        public const int CityStart = 16;       // Levels 17-19: Act Three, The Devastation
+        public static int Count => 29;
+        public const int WarehouseStart = 15;  // Levels 16-26: Act Two, The Abandoned Warehouse
+        public const int CityStart = 26;       // Levels 27-29: Act Three, The Devastation
+
+        // Deep Storage's five original levels (build v0.9.8 numbering 1-5) in the fifteen-level act
+        public const int VaultLevel = 0, CorridorLevel = 2, HallsLevel = 6, ShaftLevel = 9, WellLevel = 14;
 
         public static LevelDef Get(int i) => i switch
         {
+            // Act One, Deep Storage: the Cradle Deck (1-3), the Sentry Galleries (4-7), the Drone Works (8-11), the
+            // Threshold (12-14) and The Watcher's Well (15)
             0 => StasisVault(),
-            1 => SecurityCorridor(),
-            2 => SentryHalls(),
-            3 => DroneShaft(),
-            4 => WatchersWell(),
-            5 => LoadingFloor(),      // redesigned for jumps (spec v1.13 section 23)
-            6 => Spillway(),          // Matt (2026-10-24): a new warehouse level straight after the Loading Floor
-            7 => AbandonedWarehouse(),
-            8 => FreightLifts(),
-            9 => ChemicalVats(),
-            10 => AcidHall(),
-            11 => SinkingLifts(),
-            12 => RottingGantries(),
-            13 => StairwellShaft(),
-            14 => RustedStack(),
-            15 => ChainTower(),
-            16 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in the city
-            17 => BrokenStreets(),
-            18 => BurningBlocks(),
+            1 => CableTrenches(),
+            2 => SecurityCorridor(),
+            3 => CoolantLocks(),
+            4 => PatrolRing(),
+            5 => CrossfireGallery(),
+            6 => SentryHalls(),
+            7 => CargoStacks(),
+            8 => SparkerNest(),
+            9 => DroneShaft(),
+            10 => HatchFloors(),
+            11 => VentilationSpine(),
+            12 => BlackoutHalls(),
+            13 => Threshold(),
+            14 => WatchersWell(),
+            15 => LoadingFloor(),     // redesigned for jumps (spec v1.13 section 23)
+            16 => Spillway(),         // Matt (2026-10-24): a new warehouse level straight after the Loading Floor
+            17 => AbandonedWarehouse(),
+            18 => FreightLifts(),
+            19 => ChemicalVats(),
+            20 => AcidHall(),
+            21 => SinkingLifts(),
+            22 => RottingGantries(),
+            23 => StairwellShaft(),
+            24 => RustedStack(),
+            25 => ChainTower(),
+            26 => FallenOverpass(),   // Matt (2026-10-16): the Glide chamber comes first in the city
+            27 => BrokenStreets(),
+            28 => BurningBlocks(),
             _ => throw new System.ArgumentOutOfRangeException(nameof(i)),
         };
 
@@ -75,9 +91,12 @@ namespace Rivet.Sim
 
         // Backdrops are dressed with a random seed per level. The warehouse and city levels keep the seeds they had
         // before Deep Storage (and before that The Spillway) went in, so they look exactly as they did.
+        // the five original vault levels keep seeds 30-34; the ten that joined them in 2026-11 take 35-44
+        static readonly int[] DeepSeeds = { 30, 35, 31, 36, 37, 38, 32, 39, 40, 33, 41, 42, 43, 44, 34 };
+
         public static int BackdropSeed(int i)
         {
-            if (i < WarehouseStart) return 30 + i;
+            if (i < WarehouseStart) return DeepSeeds[i];
             int o = i - WarehouseStart;   // the build v0.7.0 index
             return o <= 0 ? o : o == 1 ? 20 : o - 1;
         }

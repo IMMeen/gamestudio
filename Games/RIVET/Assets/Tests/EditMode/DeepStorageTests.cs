@@ -26,6 +26,7 @@ namespace Rivet.Tests
             readonly RivetSim s;
             public int dir = 1;
             public bool avoidRollers = true, waitForFields = true;
+            public bool slamHatches;   // stop on an unbroken hatch, hop and Slam through it (the Hatch Floors, the Threshold)
             public string log = "";
             public Bot(RivetSim sim) { s = sim; }
 
@@ -59,6 +60,21 @@ namespace Rivet.Tests
             {
                 var inp = new SimInput { move = dir, jumpHeld = true };
                 float feet = s.y + RivetSim.R, speed = Mathf.Abs(s.vx);
+                if (slamHatches && s.SlamAvailable)
+                    foreach (var h in s.hatches)
+                    {
+                        if (h.broken || s.x < h.r.x - 80 || s.x > h.r.xMax + 10 || feet > h.r.y + 6) continue;
+                        float cx = h.r.center.x;
+                        if (s.grounded && Mathf.Abs(feet - h.r.y) < 6)   // on it, or rolling up to it (no jumping the "gap")
+                        {
+                            inp.move = Mathf.Abs(cx - s.x) > 14 ? (int)Mathf.Sign(cx - s.x) : 0;
+                            if (Mathf.Abs(cx - s.x) < 40 && Mathf.Abs(s.vx) < 40) s.PressJump();
+                            return inp;
+                        }
+                        if (s.x < h.r.x - 10) continue;
+                        if (!s.grounded && !s.slamming && s.x > h.r.x + 6 && s.x < h.r.xMax - 6 && feet < h.r.y - 6) { s.PressAction(); inp.move = 0; return inp; }
+                        if (!s.grounded) { inp.move = s.x < cx ? 1 : -1; return inp; }
+                    }
                 // energy fields: only roll into one that will stay dark until he's through
                 if (waitForFields)
                     foreach (var z in s.level.zappers)
@@ -114,45 +130,81 @@ namespace Rivet.Tests
 
         // ---------------- the level order and the powers ----------------
         [Test]
-        public void TheGame_HasNineteenLevels_InThreeActs()
+        public void TheGame_HasTwentyNineLevels_InThreeActs()
         {
-            Assert.AreEqual(19, Levels.Count);
-            string[] deep = { "The Stasis Vault", "The Security Corridor", "The Sentry Halls", "The Drone Shaft", "The Watcher's Well" };
-            for (int i = 0; i < 5; i++) { Assert.AreEqual(deep[i], Levels.Get(i).name); Assert.AreEqual("vault", Levels.Get(i).backdrop); Assert.IsTrue(Levels.IsDeepStorage(i)); }
-            Assert.AreEqual(5, Levels.WarehouseStart);
-            Assert.AreEqual("The Loading Floor", Levels.Get(5).name);
-            Assert.AreEqual("The Spillway", Levels.Get(6).name);
-            Assert.AreEqual("The Chain Tower", Levels.Get(15).name);
-            Assert.AreEqual(16, Levels.CityStart);
-            Assert.AreEqual("The Fallen Overpass", Levels.Get(16).name);
-            Assert.AreEqual("The Burning Blocks", Levels.Get(18).name);
+            Assert.AreEqual(29, Levels.Count);
+            string[] deep =
+            {
+                "The Stasis Vault", "The Cable Trenches", "The Security Corridor", "The Coolant Locks", "The Patrol Ring",
+                "The Crossfire Gallery", "The Sentry Halls", "The Cargo Stacks", "The Sparker Nest", "The Drone Shaft",
+                "The Hatch Floors", "The Ventilation Spine", "The Blackout Halls", "The Threshold", "The Watcher's Well",
+            };
+            for (int i = 0; i < 15; i++) { Assert.AreEqual(deep[i], Levels.Get(i).name); Assert.AreEqual("vault", Levels.Get(i).backdrop); Assert.IsTrue(Levels.IsDeepStorage(i)); }
+            Assert.AreEqual(15, Levels.WarehouseStart);
+            Assert.AreEqual("The Stasis Vault", Levels.Get(Levels.VaultLevel).name);
+            Assert.AreEqual("The Security Corridor", Levels.Get(Levels.CorridorLevel).name);
+            Assert.AreEqual("The Sentry Halls", Levels.Get(Levels.HallsLevel).name);
+            Assert.AreEqual("The Drone Shaft", Levels.Get(Levels.ShaftLevel).name);
+            Assert.AreEqual("The Watcher's Well", Levels.Get(Levels.WellLevel).name);
+            Assert.AreEqual("The Loading Floor", Levels.Get(15).name);
+            Assert.AreEqual("The Spillway", Levels.Get(16).name);
+            Assert.AreEqual("The Chain Tower", Levels.Get(25).name);
+            Assert.AreEqual(26, Levels.CityStart);
+            Assert.AreEqual("The Fallen Overpass", Levels.Get(26).name);
+            Assert.AreEqual("The Burning Blocks", Levels.Get(28).name);
             for (int i = 0; i < Levels.Count; i++) Assert.LessOrEqual(Levels.Get(i).cells.Count, 20, $"Level {i + 1}: at most 20 orbs");
+            for (int i = 0; i < Levels.WarehouseStart; i++) Assert.AreEqual(i == Levels.WellLevel, Levels.Get(i).watcher != null, $"Level {i + 1}: The Watcher is fought only in the last");
         }
 
         [Test]
         public void DeepStorageBays_SellJumpDoubleJumpAndSlam_AndTheWarehouseSellsNeither()
         {
-            Assert.AreEqual("jump", Levels.Get(0).cubby.grants); Assert.AreEqual(6, Levels.Get(0).cubby.cost);
-            Assert.IsNull(Levels.Get(1).cubby);
-            Assert.AreEqual("double", Levels.Get(2).cubby.grants); Assert.AreEqual(15, Levels.Get(2).cubby.cost);
-            Assert.AreEqual("slam", Levels.Get(3).cubby.grants); Assert.AreEqual(20, Levels.Get(3).cubby.cost);
-            Assert.IsNull(Levels.Get(4).cubby);
+            for (int i = 0; i < Levels.WarehouseStart; i++)
+            {
+                var c = Levels.Get(i).cubby;
+                if (i == Levels.VaultLevel) { Assert.AreEqual("jump", c.grants); Assert.AreEqual(6, c.cost); }
+                else if (i == Levels.HallsLevel) { Assert.AreEqual("double", c.grants); Assert.AreEqual(30, c.cost, "Matt 2026-11-04: raised with the act"); }
+                else if (i == Levels.ShaftLevel) { Assert.AreEqual("slam", c.grants); Assert.AreEqual(30, c.cost); }
+                else Assert.IsNull(c, $"Level {i + 1}");
+            }
             for (int i = Levels.WarehouseStart; i < Levels.Count; i++)
             {
                 var g = Levels.Get(i).cubby?.grants;
                 Assert.IsTrue(g == null || g == "magnet" || g == "glide", $"Level {i + 1} sells {g}");
             }
-            Assert.AreEqual("magnet", Levels.Get(9).cubby.grants, "Magnetism stays in the Chemical Vats (Level 10)");
+            Assert.AreEqual("magnet", Levels.Get(Levels.WarehouseStart + 4).cubby.grants, "Magnetism stays in the Chemical Vats");
+        }
+
+        [Test]
+        public void DeepStorageBays_OfferHalfAgainTheirPriceInOrbs_SinceTheBayBefore()
+        {
+            // Matt (2026-11-04): raise the prices, allowing for enough orbs to pay them. Counting only the orbs from the
+            // levels since the previous bay (nothing carried from before it), each bay is offered at least half again its price.
+            int prev = 0;
+            for (int i = 0; i < Levels.WarehouseStart; i++)
+            {
+                var c = Levels.Get(i).cubby;
+                if (c == null) continue;
+                int orbs = 0;
+                for (int k = prev; k <= i; k++) orbs += Levels.Get(k).cells.Count;
+                Assert.GreaterOrEqual(orbs, 1.5f * c.cost, $"the {c.grants} bay in Level {i + 1}: {orbs} orbs since the last bay");
+                prev = i + 1;
+            }
         }
 
         [Test]
         public void EachLevel_StartsWithThePowersBoughtBeforeIt()
         {
-            var l1 = Levels.NewSim(0); Assert.IsFalse(l1.canJump || l1.canDouble || l1.SlamAvailable);
-            var l2 = Levels.NewSim(1); Assert.IsTrue(l2.canJump); Assert.IsFalse(l2.canDouble || l2.SlamAvailable);
-            var l3 = Levels.NewSim(2); Assert.IsTrue(l3.canJump); Assert.IsFalse(l3.canDouble || l3.SlamAvailable); Assert.IsTrue(l3.ExitLocked);
-            var l4 = Levels.NewSim(3); Assert.IsTrue(l4.canJump && l4.canDouble); Assert.IsFalse(l4.SlamAvailable); Assert.IsTrue(l4.ExitLocked);
-            var l5 = Levels.NewSim(4); Assert.IsTrue(l5.canJump && l5.canDouble && l5.canSlam); Assert.IsTrue(l5.ExitLocked, "the teleporter is dark until The Watcher is destroyed");
+            for (int i = 0; i < Levels.WarehouseStart; i++)
+            {
+                var s = Levels.NewSim(i);
+                Assert.AreEqual(i > Levels.VaultLevel, s.canJump, $"Level {i + 1}: jump");
+                Assert.AreEqual(i > Levels.HallsLevel, s.canDouble, $"Level {i + 1}: double jump");
+                Assert.AreEqual(i > Levels.ShaftLevel, s.SlamAvailable, $"Level {i + 1}: slam");
+            }
+            Assert.IsTrue(Levels.NewSim(Levels.HallsLevel).ExitLocked);
+            Assert.IsTrue(Levels.NewSim(Levels.ShaftLevel).ExitLocked);
+            Assert.IsTrue(Levels.NewSim(Levels.WellLevel).ExitLocked, "the teleporter is dark until The Watcher is destroyed");
             for (int i = Levels.WarehouseStart; i < Levels.Count; i++)
             {
                 var s = Levels.NewSim(i);
@@ -163,9 +215,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void BuyingSlam_AtTheLevel4Bay_UnlocksItsExit()
+        public void BuyingSlam_AtTheDroneShaftBay_UnlocksItsExit()
         {
-            var sim = Levels.NewSim(3, 20);
+            var sim = Levels.NewSim(Levels.ShaftLevel, 30);
             var c = sim.level.cubby;
             Place(sim, c.x0 - 60, c.floor);
             for (int k = 0; k < 8 / Dt && !sim.canSlam; k++) sim.Step(Dt, new SimInput { move = 1 });
@@ -177,9 +229,9 @@ namespace Rivet.Tests
 
         // ---------------- Level 6, the Loading Floor, redesigned for jumps ----------------
         [Test]
-        public void Level6_HasNoBay_AndHoldingRightWithoutJumping_FailsAtTheFirstPit()
+        public void LoadingFloor_HasNoBay_AndHoldingRightWithoutJumping_FailsAtTheFirstPit()
         {
-            var sim = Levels.NewSim(5);
+            var sim = Levels.NewSim(Levels.WarehouseStart);
             Assert.IsNull(sim.level.cubby, "the Jump bay is gone");
             Assert.IsFalse(sim.level.noJump);
             Assert.IsFalse(sim.ExitLocked);
@@ -189,12 +241,12 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level6_RampsAlone_FallShort_EvenAtFullSpeed()
+        public void LoadingFloor_RampsAlone_FallShort_EvenAtFullSpeed()
         {
-            foreach (var pit in Levels.Get(5).pits)
+            foreach (var pit in Levels.Get(Levels.WarehouseStart).pits)
             {
-                if (!Levels.Get(5).ramps.Exists(r => Mathf.Approximately(r.x1, pit.x))) continue;
-                var sim = Levels.NewSim(5);
+                if (!Levels.Get(Levels.WarehouseStart).ramps.Exists(r => Mathf.Approximately(r.x1, pit.x))) continue;
+                var sim = Levels.NewSim(Levels.WarehouseStart);
                 Place(sim, pit.x - 1500, 460);
                 sim.x = Mathf.Max(sim.x, -40);
                 bool fell = false;
@@ -204,9 +256,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level6_TheBot_JumpsItsWayToTheExit()
+        public void LoadingFloor_TheBot_JumpsItsWayToTheExit()
         {
-            var sim = Levels.NewSim(5);
+            var sim = Levels.NewSim(Levels.WarehouseStart);
             var bot = new Bot(sim);
             Assert.IsTrue(Run(sim, bot, 60, s => s.exiting > 0 || s.deaths > 0), Where(sim));
             Assert.AreEqual(0, sim.deaths, Where(sim));
@@ -214,9 +266,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level6_PalletStack_NeedsTheDoubleJump()
+        public void LoadingFloor_PalletStack_NeedsTheDoubleJump()
         {
-            var sim = Levels.NewSim(5); sim.canDouble = false;
+            var sim = Levels.NewSim(Levels.WarehouseStart); sim.canDouble = false;
             Place(sim, 3320, 460);
             var bot = new Bot(sim);
             Run(sim, bot, 6, s => s.x > 3620);
@@ -227,7 +279,7 @@ namespace Rivet.Tests
         [Test]
         public void Fields_FollowTheirRhythm_AndAFaultyOneIsTheSameEveryRun()
         {
-            var a = Levels.NewSim(1); var b = Levels.NewSim(1);
+            var a = Levels.NewSim(Levels.CorridorLevel); var b = Levels.NewSim(Levels.CorridorLevel);
             var plain = a.level.zappers[0];
             int on = 0, n = 0;
             for (float t = 0; t < 30; t += 0.01f) { a.hazardClock = t; if (a.ZapperOn(plain)) on++; n++; }
@@ -249,7 +301,7 @@ namespace Rivet.Tests
         [Test]
         public void TouchingALiveField_CostsAHexagon_WithKnockback()
         {
-            var sim = Levels.NewSim(1);
+            var sim = Levels.NewSim(Levels.CorridorLevel);
             var z = sim.level.zappers[0];
             while (!sim.ZapperOn(z)) sim.hazardClock += 0.01f;
             sim.hazardClock -= Dt;
@@ -353,13 +405,13 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level3_TheSecondRoller_CanBeLuredIntoTheField()
+        public void Halls_TheSecondRoller_CanBeLuredIntoTheField()
         {
             // Matt (v0.8.0): luring didn't work. Now a live field between them blocks its shot, so it drives forward to get
             // past and shorts out: Rivet only has to wait on the far side of the field
             foreach (float off in new[] { 70f, 160f, 220f })   // anywhere it can see him from (within 420 px of its patrol)
             {
-                var sim = Levels.NewSim(2);
+                var sim = Levels.NewSim(Levels.HallsLevel);
                 var r = sim.rollers[1];
                 var z = sim.level.zappers[0];
                 Place(sim, z.x - off, 460);
@@ -423,9 +475,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level4_Docks_ReleaseSparkers_WhileRivetIsNear_AtMostTwoEach()
+        public void Shaft_Docks_ReleaseSparkers_WhileRivetIsNear_AtMostTwoEach()
         {
-            var sim = Levels.NewSim(3);
+            var sim = Levels.NewSim(Levels.ShaftLevel);
             sim.hurtT = 999;
             int most = 0;
             for (int k = 0; k < 40 / Dt; k++)
@@ -440,9 +492,9 @@ namespace Rivet.Tests
 
         // ---------------- hatches ----------------
         [Test]
-        public void Level4_TheHatch_HoldsRivet_UntilHeSlamsThroughIt()
+        public void Shaft_TheHatch_HoldsRivet_UntilHeSlamsThroughIt()
         {
-            var sim = Levels.NewSim(3); sim.canSlam = true; sim.hurtT = 999;
+            var sim = Levels.NewSim(Levels.ShaftLevel); sim.canSlam = true; sim.hurtT = 999;
             var h = sim.hatches[0];
             Place(sim, h.r.center.x, h.r.y);
             for (int k = 0; k < 1 / Dt; k++) sim.Step(Dt, new SimInput());
@@ -477,9 +529,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level2_TheBot_WaitsOutTheFields_JumpsTheRoller_AndLeaves()
+        public void Corridor_TheBot_WaitsOutTheFields_JumpsTheRoller_AndLeaves()
         {
-            var sim = Levels.NewSim(1);
+            var sim = Levels.NewSim(Levels.CorridorLevel);
             var bot = new Bot(sim);
             Assert.IsTrue(Run(sim, bot, 120, s => s.exiting > 0), Where(sim));
             Assert.AreEqual(0, sim.deaths, Where(sim));
@@ -487,19 +539,19 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level2_RollingStraightIntoTheFields_Hurts()
+        public void Corridor_RollingStraightIntoTheFields_Hurts()
         {
-            var sim = Levels.NewSim(1);
+            var sim = Levels.NewSim(Levels.CorridorLevel);
             var bot = new Bot(sim) { waitForFields = false };
             Run(sim, bot, 60, s => s.exiting > 0);
             Assert.Greater(sim.hurts + sim.deaths, 1, "the fields have to be timed");
         }
 
         [Test]
-        public void Level3_TheBot_ReachesTheBay_ThenDoubleJumpsToTheHighExit()
+        public void Halls_TheBot_ReachesTheBay_ThenDoubleJumpsToTheHighExit()
         {
-            // the bay is paid from the level's own orbs plus what's carried from Levels 1 and 2 (a careful run carries 20)
-            var sim = Levels.NewSim(2, 10);
+            // the bay (30) is paid from the level's own 13 orbs plus what's carried from Levels 1-6 (a careful run carries 80)
+            var sim = Levels.NewSim(Levels.HallsLevel, 30);
             var bot = new Bot(sim);
             Assert.IsTrue(Run(sim, bot, 300, s => s.canDouble), Where(sim));
             Assert.AreEqual(0, sim.deaths, Where(sim));
@@ -508,9 +560,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level3_TheHighExit_IsOutOfSingleJumpReach()
+        public void Halls_TheHighExit_IsOutOfSingleJumpReach()
         {
-            var sim = Levels.NewSim(2, 0);
+            var sim = Levels.NewSim(Levels.HallsLevel, 0);
             Place(sim, 5700, 460);
             Assert.IsFalse(ReachLedgeExit(sim, sim.level.exit.x - 300), "a single jump can't reach the 190 px ledge");
         }
@@ -536,9 +588,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level4_EveryGantryStep_NeedsTheDoubleJump()
+        public void Shaft_EveryGantryStep_NeedsTheDoubleJump()
         {
-            var def = Levels.Get(3);
+            var def = Levels.Get(Levels.ShaftLevel);
             var ys = new List<float> { 460, -560, -1410 };   // the floor, the bay ledge and the top floor
             foreach (var c in def.catwalks) ys.Add(c.y);
             ys.Sort((a, b) => b.CompareTo(a));
@@ -552,9 +604,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_TheWatcher_HasSixTentacles_AndWakesAtTheArenaDoor()
+        public void Well_TheWatcher_HasSixTentacles_AndWakesAtTheArenaDoor()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             Assert.IsNotNull(sim.watcher);
             Assert.AreEqual(6, sim.watcher.tentacles.Count);
             Assert.AreEqual(6, sim.watcher.hp);
@@ -710,9 +762,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_ABot_CanDestroyTheWatcher_AndThenTheTeleporterOpens()
+        public void Well_ABot_CanDestroyTheWatcher_AndThenTheTeleporterOpens()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             Place(sim, sim.level.watcher.doorX + 120, 460);
             FightBot(sim, 240, out int snaps);
             Assert.AreEqual(6, snaps, $"tentacles snapped; {Where(sim)}{fightLog}");
@@ -724,9 +776,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_ASlamAnywhereOnAPinnedTentacle_DamagesIt_AndASecondBreaksIt()
+        public void Well_ASlamAnywhereOnAPinnedTentacle_DamagesIt_AndASecondBreaksIt()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var w = sim.watcher;
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             var tn = w.tentacles[2];
@@ -752,9 +804,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_APinnedTentacle_KnocksRivetOffTowardItsNearerEnd()
+        public void Well_APinnedTentacle_KnocksRivetOffTowardItsNearerEnd()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var w = sim.watcher;
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             var tn = w.tentacles[2];
@@ -769,9 +821,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_EyeBlast_IsJumped_OrBlockedByAShield()
+        public void Well_EyeBlast_IsJumped_OrBlockedByAShield()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var w = sim.watcher;
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             // standing in the open: hit
@@ -779,7 +831,7 @@ namespace Rivet.Tests
             for (int k = 0; k < 1 / Dt && sim.hurts == 0; k++) sim.Step(Dt, new SimInput());
             Assert.AreEqual(1, sim.hurts, "in the open");
             // tucked behind the right shield (away from the eye): safe
-            var s2 = Levels.NewSim(4); var w2 = s2.watcher;
+            var s2 = Levels.NewSim(Levels.WellLevel); var w2 = s2.watcher;
             Place(s2, w2.def.doorX + 40, 460); s2.Step(Dt, new SimInput());
             var shield = s2.level.crates[1];
             Place(s2, shield.xMax + 22, 460); w2.rest = 99; w2.blast = RivetSim.BlastState.Sweep; w2.blastDir = 1; w2.blastX = shield.xMax - 100; w2.blastLegs = 1;
@@ -787,7 +839,7 @@ namespace Rivet.Tests
             Assert.AreEqual(0, s2.hurts, "the shield blocks it");
             // and the ray never passes through: sweeping across the shield it ends on it
             bool blocked = false;
-            var s3 = Levels.NewSim(4); var w3 = s3.watcher;
+            var s3 = Levels.NewSim(Levels.WellLevel); var w3 = s3.watcher;
             Place(s3, w3.def.doorX + 40, 460); s3.Step(Dt, new SimInput());
             Place(s3, 1000, 460); w3.rest = 99; w3.blast = RivetSim.BlastState.Sweep; w3.blastDir = 1; w3.blastX = shield.x - 200; w3.blastLegs = 1;
             for (int k = 0; k < 1 / Dt; k++) { s3.Step(Dt, new SimInput()); if (w3.blastBlocked) { blocked = true; Assert.LessOrEqual(w3.blastEnd.y, shield.yMax + 0.5f); Assert.That(w3.blastEnd.x, Is.InRange(shield.x - 0.5f, shield.xMax + 0.5f)); } }
@@ -795,9 +847,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_TheRightDoor_IsShutFloorToCeiling_WhenTheFightStarts()
+        public void Well_TheRightDoor_IsShutFloorToCeiling_WhenTheFightStarts()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var gl = sim.leftGate; var gr = sim.rightGate;
             Assert.IsNotNull(gl); Assert.IsNotNull(gr);
             Assert.Less(gl.slot.x, gr.slot.x);
@@ -823,9 +875,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_AfterTheFirstTentacle_TheRightDoorCyclesDownIntoTheFloorAndBackUp()
+        public void Well_AfterTheFirstTentacle_TheRightDoorCyclesDownIntoTheFloorAndBackUp()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var gr = sim.rightGate;
             Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
             BreakTentacles(sim, 1); sim.watcher.rest = 999;
@@ -844,7 +896,7 @@ namespace Rivet.Tests
             Assert.GreaterOrEqual(downs, 3, "down into its slot, again and again" + trace);
             Assert.GreaterOrEqual(ups, 2, "and back up to the ceiling");
             // when it's down Rivet rolls straight across its slot
-            var s2 = Levels.NewSim(4); var g2 = s2.rightGate;
+            var s2 = Levels.NewSim(Levels.WellLevel); var g2 = s2.rightGate;
             Place(s2, s2.level.watcher.doorX + 40, 460); s2.Step(Dt, new SimInput());
             BreakTentacles(s2, 1);
             for (int k = 0; k < 1 / Dt && g2.cycle != 2; k++) { s2.watcher.rest = 999; s2.Step(Dt, new SimInput()); }
@@ -855,9 +907,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_TheCyclingDoor_ComingUpUnderRivet_CostsAHexagon_AndShovesHimOut()
+        public void Well_TheCyclingDoor_ComingUpUnderRivet_CostsAHexagon_AndShovesHimOut()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var gr = sim.rightGate;
             Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
             BreakTentacles(sim, 1);
@@ -873,9 +925,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_AfterTheThirdTentacle_TheLeftDoorSlamsUp_AndTheRightDoorSettlesLow()
+        public void Well_AfterTheThirdTentacle_TheLeftDoorSlamsUp_AndTheRightDoorSettlesLow()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var gl = sim.leftGate; var gr = sim.rightGate;
             Place(sim, sim.level.watcher.doorX + 40, 460); sim.Step(Dt, new SimInput());
             BreakTentacles(sim, 3);
@@ -899,11 +951,11 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_TheEyeBlast_IsAimedBeforeItsFirstFrame()
+        public void Well_TheEyeBlast_IsAimedBeforeItsFirstFrame()
         {
             // the pink flicker by the left shield (Matt, v0.9.0): the sweep's first step drew the ray to wherever the
             // last blast had ended
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var w = sim.watcher;
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             Place(sim, 1700, 460);
@@ -915,9 +967,9 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level5_ThePhases_PairUpTheLashes_ThenLightTheLateFields()
+        public void Well_ThePhases_PairUpTheLashes_ThenLightTheLateFields()
         {
-            var sim = Levels.NewSim(4);
+            var sim = Levels.NewSim(Levels.WellLevel);
             var w = sim.watcher;
             Place(sim, w.def.doorX + 40, 460); sim.Step(Dt, new SimInput());
             Assert.AreEqual(1, w.Phase); Assert.IsFalse(sim.lateFields);

@@ -181,7 +181,7 @@ namespace Rivet.Tests
             Assert.IsFalse(tut.Queued("jump"), "Level 1 starts without the jump");
 
             tut.Show("double"); tut.Close();
-            tut.QueueLevel(true, 4, Levels.NewSim(4));   // Level 5: jump, double and slam from the bays before it
+            tut.QueueLevel(true, Levels.WellLevel, Levels.NewSim(Levels.WellLevel));   // the Well: jump, double and slam from the bays before it
             Assert.IsFalse(tut.Queued("move"), "roll only in Level 1");
             Assert.IsTrue(tut.Queued("jump") && tut.Queued("slam"), "cards he never saw come back");
             Assert.IsFalse(tut.Queued("double"), "seen: not again");
@@ -191,7 +191,7 @@ namespace Rivet.Tests
             tut.QueueLevel(true, Levels.CityStart, city);
             Assert.IsTrue(tut.Queued("burst"), "Act Three brings the Static Burst's card");
 
-            tut.QueueLevel(false, 4, Levels.NewSim(4));
+            tut.QueueLevel(false, Levels.WellLevel, Levels.NewSim(Levels.WellLevel));
             Assert.IsFalse(tut.Tick(5f, false), "challenges, custom levels and the sandbox show none, and drop any waiting");
         }
 

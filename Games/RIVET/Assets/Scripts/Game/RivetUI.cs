@@ -134,7 +134,7 @@ namespace Rivet.Game
             var wash = Img("Wash", tp, new Color(0, 0, 0, 0.55f)); Stretch(wash.rectTransform);
 
             var panel = SteelPanel("Panel", tp);
-            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(560, 520));
+            Anchor(panel, new Vector2(0.5f, 0.5f), new Vector2(700, 520));   // 700 wide since v0.10.0: ten levels a row
             TitleBox = panel;
             var v = Vertical(panel, 6, new RectOffset(28, 28, 18, 18));
 
@@ -152,8 +152,8 @@ namespace Rivet.Game
             var grid = new GameObject("Levels", typeof(RectTransform)).GetComponent<RectTransform>();
             grid.SetParent(v, false);
             var gl = grid.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
-            // six across: Levels 1-13 (Act 1, then Act Two), then the Sandbox (a test level where Rivet has every power)
-            gl.cellSize = new Vector2(74, 46); gl.spacing = new Vector2(4, 4);
+            // ten across: Levels 1-29 (Deep Storage, the warehouse, the city), then the Sandbox (every power)
+            gl.cellSize = new Vector2(60, 46); gl.spacing = new Vector2(4, 4);
             gl.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = GridCols;
             gl.childAlignment = TextAnchor.UpperCenter;
             int rows = (levelCount + 1 + GridCols - 1) / GridCols;
@@ -200,7 +200,7 @@ namespace Rivet.Game
             Label(v, $"Build v{Application.version}", 9, Dim, FontStyles.Normal, 12); // so testers can say which build they played
         }
 
-        const int GridCols = 7;   // 19 levels and the Sandbox in three rows
+        const int GridCols = 10;   // 29 levels and the Sandbox in three rows (Deep Storage alone fills the first and half the second)
 
         // Explicit navigation so the stick/arrows move predictably: Start, then the 7-wide level grid, then Controls.
         void WireTitleNavigation(List<UnityEngine.UI.Button> levels, UnityEngine.UI.Button controls)
