@@ -24,6 +24,12 @@ namespace Rivet.Game
         class Strip { public Light light; public Material mat, cone, pool; public int state; public float seed, x; public bool volume; }
         bool lightPlan, beacons, hatchShaft, magentaKey;
         readonly List<(Light light, Material halo, float x)> lamps = new();
+        // The emergency lamps turn the Watcher's colour as Rivet climbs (prototype for Matt, 2026-11-04): from Level 6 a
+        // few stutter between red and magenta, more each level, and from Level 12 they all burn steady magenta
+        public static System.Collections.Generic.HashSet<int> LampLevels = new() { 5, 9, 12 };   // prototype levels until approved
+        public static float LampMagenta(int levelIndex) =>
+            !LampLevels.Contains(levelIndex) || levelIndex < 5 || levelIndex >= Levels.WarehouseStart ? 0 : levelIndex >= 11 ? 1 : 0.25f + 0.1f * (levelIndex - 5);
+        readonly List<float> lampMag = new(); float lampMagenta; bool lampSteady;
         float arenaK = 1;   // the Well's arena lights: 1 on, 0 out while the Watcher fights
         Light shaftSpot; Material shaftCone; RivetSim.Hatch shaftHatch;
         const float StripInShaft = 0.4f;
@@ -76,6 +82,7 @@ namespace Rivet.Game
             v.HazardEdges(def);
             if (!well) v.Monitors(def, swivelFirst: levelIndex == 0);
             v.StripLights(def);
+            v.lampMagenta = LampMagenta(levelIndex); v.lampSteady = levelIndex >= 11;
             v.EmergencyLamps(def);
             if (v.kit != null) v.Scorch(def);
             if (v.hatchShaft) v.HatchShaft(def);
@@ -85,6 +92,7 @@ namespace Rivet.Game
             v.Glimpses(def);
             v.Veins(def, VeinLevel(levelIndex), levelIndex);
             if (def.requires == "watcher") v.TeleporterPad(def);
+            if (def.watcher != null && WellStagingOn) v.WellStaging(def);
             return v;
         }
 
@@ -418,6 +426,22 @@ namespace Rivet.Game
             }
         }
 
+        // whether lamp i has turned: the ones furthest along (nearest the way out) go first, so the colour is ahead of him
+        float LampPick(int i) => lampMagenta >= 1 ? 1 : i >= Mathf.CeilToInt(def.emergency.Count * (1 - lampMagenta)) - 0.01f ? 1 : 0;
+
+        void UpdateLampColours(float t)
+        {
+            for (int i = 0; i < lamps.Count && i < lampMag.Count; i++)
+            {
+                if (lampMag[i] <= 0) continue;
+                var (l, halo, _) = lamps[i];
+                float k = lampSteady ? 1 : Mathf.PerlinNoise(t * 3f, i * 7.1f) > 0.45f ? 1 : 0;   // stuttering between the two
+                var c = Color.Lerp(Emergency, Magenta, k);
+                if (l) l.color = c;
+                var hc = halo.GetColor("_BaseColor"); halo.SetColor("_BaseColor", new Color(c.r, c.g * 1.1f + 0.02f, c.b, hc.a));
+            }
+        }
+
         void EmergencyLamps(LevelDef def)
         {
             var housings = new Boxes();
@@ -435,7 +459,7 @@ namespace Rivet.Game
                     cl.type = LightType.Point; cl.color = Emergency; cl.range = 5.5f; cl.intensity = 6f;
                     var hm = Halo(new Vector3(p.x / 100f, -460 / 100f + 2.6f, ColumnBackZ - 0.55f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
                     if (beacons) AddBeacon(p, hm, i);
-                    lamps.Add((cl, hm, p.x));
+                    lamps.Add((cl, hm, p.x)); lampMag.Add(LampPick(i));
                     if (lightPlan) { cl.range = 7.5f; cl.intensity = 7f; }
                     continue;
                 }
@@ -447,7 +471,7 @@ namespace Rivet.Game
                 l.type = LightType.Point; l.color = Emergency; l.range = 5.5f; l.intensity = 6f;
                 var wh = Halo(RivetSpace.ToWorld(p.x, p.y + 2, WallZ - 0.2f), lightPlan ? HaloPlan : 0.9f, new Color(1f, 0.22f, 0.06f, lightPlan ? 0.3f : 0.35f));
                 if (beacons) AddBeacon(p, wh, i);
-                lamps.Add((l, wh, p.x));
+                lamps.Add((l, wh, p.x)); lampMag.Add(LampPick(i));
             }
             housings.Build("Emergency Lamp Housings", transform, graphite);
             lens.Build("Emergency Lamps", transform, glow);
@@ -510,6 +534,8 @@ namespace Rivet.Game
             UpdateMonitors(s, t);
             UpdateGlimpses(s, Time.deltaTime);
             UpdateVeins(t);
+            UpdateLampColours(t);
+            UpdateWellStaging(s, t);
             UpdateDoors(s);
             UpdateCable(t);
             foreach (var (plate, h) in hatchViews)
@@ -826,6 +852,61 @@ namespace Rivet.Game
             void Slab(float ax, float bx, float ay, float by) { if (bx > ax && ay > by) baseWall.Box(new Vector3((ax + bx) / 2, (ay + by) / 2, z), new Vector3(bx - ax, ay - by, 0.1f)); }
             Slab(wx0, r.xMin, wTop, wBot); Slab(r.xMax, wx1, wTop, wBot);
             Slab(r.xMin, r.xMax, wTop, r.yMax); Slab(r.xMin, r.xMax, r.yMin, wBot);
+        }
+
+        // ---------------- the Well, staged as the climax (prototype for Matt, 2026-11-04) ----------------
+        // The Well is the top of the facility, just under the warehouse floor: a grate high over the teleporter lets the
+        // act's only daylight fall through dust onto the way out, and the arena's back wall holds a bank of dead
+        // monitors, their screens cracked and dark, the odd one stuttering magenta. Neither changes the fight.
+        public static bool WellStagingOn = true;   // prototype until approved
+        static readonly Color Daylight = new(1f, 0.93f, 0.8f);
+        Light daySpot; Material dayCone; readonly List<Material> bankScreens = new();
+
+        void WellStaging(LevelDef def)
+        {
+            var w = def.watcher;
+            // the daylight: a grate at the top of the view over the pad, a warm dusty shaft down onto it
+            float gx = def.exit.x - 40, gy = -30;
+            var grate = new Boxes();
+            for (int k = -3; k <= 3; k++) grate.Box(RivetSpace.ToWorld(gx + k * 34, gy, 0.3f), new Vector3(0.06f, 0.12f, 1.4f));
+            grate.Box(RivetSpace.ToWorld(gx, gy - 10, 0.3f), new Vector3(2.6f, 0.08f, 1.6f));
+            grate.Build("Daylight Grate", transform, graphite);
+            float drop = (460 - gy) / 100f;
+            dayCone = VolumeCone(RivetSpace.ToWorld(gx, gy, 0.4f), 1.6f, 4.2f, drop);
+            dayCone.SetColor("_Color", Daylight); dayCone.SetFloat("_Falloff", 0.55f); dayCone.SetFloat("_Intensity", 0.28f);
+            daySpot = new GameObject("Daylight").AddComponent<Light>();
+            daySpot.transform.SetParent(transform, false); daySpot.transform.localPosition = RivetSpace.ToWorld(gx, gy - 150, -0.8f);
+            daySpot.transform.localRotation = Quaternion.LookRotation(new Vector3(-0.05f, -1, 0.15f));
+            daySpot.type = LightType.Spot; daySpot.color = Daylight; daySpot.range = drop + 5; daySpot.intensity = 90; daySpot.spotAngle = 38; daySpot.innerSpotAngle = 14;
+            // the bank of dead monitors: two rows of four on the arena's back wall, left of the Watcher
+            var frames = new Boxes(); var tex = Scanlines();
+            for (int row = 0; row < 2; row++)
+                for (int col = 0; col < 4; col++)
+                {
+                    var c = new Vector3((w.x0 + 120) / 100f + col * (ScreenW * 0.62f + 0.12f), -(90 + row * 115) / 100f, WallZ - 0.12f);
+                    frames.Box(c, new Vector3(ScreenW * 0.62f + 0.1f, ScreenH * 0.62f + 0.1f, 0.14f));
+                    var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
+                    q.name = "Dead Monitor"; q.transform.SetParent(transform, false);
+                    q.transform.localPosition = c + new Vector3(0, 0, -0.075f); q.transform.localScale = new Vector3(ScreenW * 0.62f, ScreenH * 0.62f, 1);
+                    q.transform.localRotation = Quaternion.Euler(0, 0, (row * 4 + col) % 3 == 1 ? 3 : (row * 4 + col) % 3 == 2 ? -2 : 0);   // hung crooked by the tremors
+                    var m = Lit("Dead Screen", Color.black, 0, 0.6f, Color.black); m.SetTexture("_EmissionMap", tex); m.EnableKeyword("_EMISSION");
+                    q.GetComponent<Renderer>().sharedMaterial = m; bankScreens.Add(m);
+                }
+            frames.Build("Monitor Bank", transform, graphite);
+        }
+
+        void UpdateWellStaging(RivetSim s, float t)
+        {
+            if (!daySpot) return;
+            float dust = 0.9f + 0.1f * Mathf.PerlinNoise(t * 0.5f, 3);
+            daySpot.intensity = 90 * dust;   // the daylight never dies: the Watcher's power isn't in it
+            dayCone.SetFloat("_Intensity", 0.28f * dust);
+            for (int i = 0; i < bankScreens.Count; i++)
+            {
+                bool stutter = Mathf.PerlinNoise(t * 2.2f, i * 3.3f) > 0.82f;
+                bankScreens[i].SetColor("_EmissionColor", stutter ? Magenta * 0.35f : Color.black);
+                bankScreens[i].SetTextureOffset("_EmissionMap", new Vector2(0, t * 3f));
+            }
         }
 
         // ---------------- the Watcher's veins (prototype for Matt, 2026-11-04) ----------------
