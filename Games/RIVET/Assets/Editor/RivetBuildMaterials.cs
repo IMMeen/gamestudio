@@ -23,6 +23,11 @@ namespace Rivet.EditorTools
             var add = new Material(particles); Transparent(add, additive: true); Save(add, "ParticlesAdditive");
             var alpha = new Material(particles); Transparent(alpha, additive: false); Save(alpha, "ParticlesAlpha");
             Save(new Material(unlit), "UnlitOpaque");
+            // Lit keyword combinations the art pass enables at runtime (concrete normal + gloss maps, emissive signs)
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            var ln = new Material(lit); ln.EnableKeyword("_NORMALMAP"); Save(ln, "LitNormal");
+            var lng = new Material(lit); lng.EnableKeyword("_NORMALMAP"); lng.EnableKeyword("_METALLICSPECGLOSSMAP"); Save(lng, "LitNormalGloss");
+            var le = new Material(lit); le.EnableKeyword("_EMISSION"); le.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive; Save(le, "LitEmission");
             AssetDatabase.SaveAssets();
             Debug.Log("RIVET: runtime material templates written to " + Dir);
         }

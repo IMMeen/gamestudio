@@ -4,7 +4,15 @@ using UnityEngine;
 
 namespace Rivet.Sim
 {
-    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop }
+    public enum SimEvent { Jump, DoubleJump, Land, HardLand, Bonk, Orb, Checkpoint, Die, AcidDeath, Dud, InfuseStart, SkillUnlocked, NotEnoughOrbs, ExitLockedBuzz, ExitStart, LevelDone, CatwalkCreak, CatwalkCollapse, LiftClank, Magnetize, Latch, Release, ChainBonk, ExitPop, BayDrain, BayOpen,
+        WallJump, GlideStart, ShieldOn, ShieldOff, ShieldBlock, Burst, BotDown, BotUp, TurretFire,
+        LoaderSense, LoaderSmash, LoaderDown, LoaderUp, OrbSmashed,
+        ScamperSense, ScamperLeap, ScamperCling, ScamperShaken, ScamperStomp, ScamperFlee, Overwhelmed, TremorStart, TremorEnd, DebrisLoose, DebrisCrash,
+        Hurt, GameOver, Slam, SlamLand, LoaderDestroyed, ScamperDestroyed, ScamperDrop, ScamperAlert, LookoutLock, LookoutAlarm, ScamperWarn,
+        SentrySense, RollerCharge, RollerFire, SparkerLaunch, SparkerLock, SparkerDive, SparkerBurst, SentryDestroyed, HatchBreak,
+        WatcherWakes, LashRear, LashStrike, EyeBlastCharge, EyeBlastFire, TentacleHit, TentacleSnap, WatcherDestroyed, WatcherCrash, TeleporterOn, GateSink, GateRise,
+        FlingerSense, FlingerWindup, FlingerThrow, RubbleBurst, FlingerDestroyed,
+        MegaSpinWind, MegaSpinRush, MegaRecal, MegaHit, MegaDeflect }
 
     public enum JumpSource { Key, Up, PadA }
 
@@ -17,12 +25,14 @@ namespace Rivet.Sim
         public bool padAHeld;
         public bool magKeyHeld;   // X / Shift
         public bool padXHeld;
+        public bool glideHeld;    // G / right trigger (Glide)
+        public bool shieldHeld;   // C / left trigger (Shield)
     }
 
     // Deterministic port of the prototype's player physics (Docs/Rivet_ The Abandoned Warehouse.html, update/collide).
     // Units are prototype pixels, y down, fixed 1/120 s steps, so every tuned number in the design spec applies as-is.
     // Not yet ported: chains/magnetism.
-    public class RivetSim
+    public partial class RivetSim
     {
         public const float R = 18, G = 1900, JUMP = 700, ACC = 1500, AIR = 950, MAXV = 380, FRIC = 900, STEP = 1f / 120f;
         public const float ACC_START = 1000, ACC_CREEP = 110, MAXV_HELD = 520, HOLD_FULL = 3f;
@@ -31,7 +41,7 @@ namespace Rivet.Sim
 
         public struct Seg { public float ax, ay, bx, by, minx, maxx, miny, maxy; }
 
-        public class Orb { public Vector2 pos; public bool got; }
+        public class Orb { public Vector2 pos; public bool got, smashed; }   // smashed: destroyed by a Corrupted Robot
         public class Checkpoint { public Vector2 pos; public bool active; }
 
         public enum CatwalkState { Ok, Shaking, Falling, Gone }
@@ -79,6 +89,14 @@ namespace Rivet.Sim
         public int deaths;
         public float runTime, liftClock, chainClock;
         public bool cubbyUsed;
+        // The charging bay starts dormant and open (Matt, v0.8.8). While Rivet is inside it his orbs drain one at a
+        // time into the meter beside it and the bay powers up with the meter; if he runs out, it keeps what it has
+        // until he comes back with more. When the meter is full the bay is fully active (bayOpen) and charges him.
+        public bool bayOpen, bayDraining, inBay;
+        public int bayDrained;
+        float bayDrainT;
+        public float BayFill => level.cubby == null || level.cubby.cost <= 0 ? 1 : (float)bayDrained / level.cubby.cost;
+        public float BayDrainInterval => level.cubby == null ? 0 : Mathf.Clamp(1.8f / Mathf.Max(1, level.cubby.cost), 0.05f, 0.3f);
         public Checkpoint cp;
         public float bayMsg, skillMsg;
         public string skillName = "jump";
@@ -86,7 +104,7 @@ namespace Rivet.Sim
         int holdDir; float holdT, dudCool, bayMsgCool;
         bool contactGround; float contactNx, contactNy = -1, contactImpact, contactBonk; Lift contactElev;
 
-        public RivetSim(LevelDef def, int startingWallet, bool canMagnet = false, bool canDouble = false)
+        public RivetSim(LevelDef def, int startingWallet, bool canMagnet = false, bool canDouble = false, bool canGlide = false)
         {
             level = def;
             wallet = startingWallet;
@@ -101,8 +119,14 @@ namespace Rivet.Sim
             canJump = !def.noJump;
             this.canMagnet = canMagnet;
             this.canDouble = canDouble;
+            this.canGlide = canGlide;
             cp = checkpoints[0]; cp.active = true;
             SpawnAt(cp);
+            // nothing to pay for: no bay, a free one, or a power Rivet already has
+            bayOpen = def.cubby == null || def.cubby.cost <= 0 || HasSkill(def.cubby.grants);
+            InitPowers(def);
+            mortal = !def.challenge;   // Challenge Mode is timed, not survived
+            resetAll = false;
         }
 
         static float Frac(float v) => v - Mathf.Floor(v);
@@ -111,8 +135,9 @@ namespace Rivet.Sim
         {
             var polys = new List<Vector2[]>(level.polys);
             foreach (var r in level.ramps) polys.Add(r.Points);
+            foreach (var v in level.vehicles) polys.Add(v.Points);
             foreach (var c in level.crates)
-                polys.Add(new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) });
+                if (!IsGateSlot(level, c)) polys.Add(new[] { new Vector2(c.x, c.y + c.height), new Vector2(c.x, c.y), new Vector2(c.x + c.width, c.y), new Vector2(c.x + c.width, c.y + c.height) });
             foreach (var pts in polys)
                 for (int k = 0; k < pts.Length; k++)
                 {
@@ -127,14 +152,36 @@ namespace Rivet.Sim
                 }
         }
 
-        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, _ => true };
+        public bool HasSkill(string k) => k switch { "jump" => canJump, "magnet" => canMagnet, "double" => canDouble, "glide" => canGlide, "slam" => canSlam, "watcher" => WatcherDead, "megaloader" => MegaDead, "hexagon" => HexMax >= 4, "hexagon6" => HexMax >= 6, "glide5" => GlideMax >= 5, _ => true };
         public bool ExitLocked => !string.IsNullOrEmpty(level.requires) && !HasSkill(level.requires);
 
         public void SpawnAt(Checkpoint c)
         {
-            x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false;
+            x = c.pos.x; y = c.pos.y - R - 1; vx = vy = 0; spin = 0; grounded = false; jumping = false; spawnGrace = SCAMPER_GRACE;
+            // a checkpoint left below a floor that was raised or moved (Matt's saved Level 6 edit put the start floor 28 px
+            // above its checkpoint, v0.9.7): he'd start inside it and drop through, every respawn. Lift him onto it instead.
+            for (int k = 0; k < 150 && InSolid(x, y + R - 1); k++) y -= 2;
             coyote = 0; jumpBuf = 0; onElev = null; power = 0.3f; usedDouble = false; exiting = 0; gone = false;
             chain = null; magnetT = 0; magHeld = false; releaseReq = false; regrab = 0; magReq = 0;
+            ResetPowers();
+        }
+
+        // Whether a point lies inside the level's solid ground (its polygons, ramps and crates).
+        public bool InSolid(float px, float py)
+        {
+            foreach (var pts in level.polys) if (InPoly(pts, px, py)) return true;
+            foreach (var r in level.ramps) if (InPoly(r.Points, px, py)) return true;
+            foreach (var c in level.crates) if (!IsGateSlot(level, c) && c.Contains(new Vector2(px, py))) return true;
+            return false;
+        }
+
+        static bool InPoly(Vector2[] pts, float px, float py)
+        {
+            bool inside = false;
+            for (int i = 0, j = pts.Length - 1; i < pts.Length; j = i++)
+                if ((pts[i].y > py) != (pts[j].y > py) && px < (pts[j].x - pts[i].x) * (py - pts[i].y) / (pts[j].y - pts[i].y) + pts[i].x)
+                    inside = !inside;
+            return inside;
         }
 
         // Called on the frame a jump button goes down (the prototype sets this from the keydown event).
@@ -155,9 +202,12 @@ namespace Rivet.Sim
         public void Step(float dt, SimInput inp)
         {
             if (exiting > 0) { ExitStep(dt); return; }
-            if (gone) return;
+            if (gone || defeated) return;
             runTime += dt;
+            hurtT = Mathf.Max(0, hurtT - dt);
+            spawnGrace = Mathf.Max(0, spawnGrace - dt);
             UpdateLifts(dt);
+            PowerInput(dt, inp);
             if (onElev != null) y += onElev.dy; // ride the lift
 
             int input = inp.move;
@@ -175,14 +225,36 @@ namespace Rivet.Sim
                 if (infuse <= 0)
                 {
                     infuse = 0;
-                    if (cubby.grants == "magnet") canMagnet = true; else if (cubby.grants == "double") canDouble = true; else canJump = true;
+                    switch (cubby.grants) { case "magnet": canMagnet = true; break; case "double": canDouble = true; break; case "glide": canGlide = true; break; case "slam": canSlam = true; break; case "hexagon": HexMax += 1; break; case "hexagon6": HexMax += 1; break; case "glide5": GlideMax = 5; break; default: canJump = true; break; }   // hexagon: the Threshold's free bay adds a fourth (and heals him)
                     skillName = cubby.grants; cubbyUsed = true; skillMsg = 4.5f; events.Add(SimEvent.SkillUnlocked);
                 }
             }
-            else if (cubby != null && !cubbyUsed && !HasSkill(cubby.grants) && x > cubby.x0 + 22 && y > cubby.top)
+            else if (cubby != null && !cubbyUsed && !HasSkill(cubby.grants))
             {
-                if (wallet >= cubby.cost) { wallet -= cubby.cost; infuse = 2.3f; bayMsg = 0; events.Add(SimEvent.InfuseStart); }
-                else if (bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
+                inBay = x > cubby.x0 + 22 && x < cubby.x1 + R && y > cubby.top && y - R < cubby.floor;
+                if (bayOpen)
+                {
+                    if (inBay) { infuse = 2.3f; bayMsg = 0; events.Add(SimEvent.InfuseStart); }
+                }
+                else if (inBay && wallet > 0)
+                {
+                    // a steady stream of orbs into the meter while he stays inside
+                    if (!bayDraining) { bayDraining = true; bayDrainT = 0; bayMsg = 0; }
+                    bayDrainT += dt;
+                    float every = BayDrainInterval;
+                    while (bayDrainT >= every && bayDrained < cubby.cost && wallet > 0)
+                    {
+                        bayDrainT -= every; wallet--; bayDrained++;
+                        events.Add(SimEvent.BayDrain);
+                    }
+                    if (bayDrained >= cubby.cost) { bayOpen = true; bayDraining = false; events.Add(SimEvent.BayOpen); }
+                }
+                else
+                {
+                    bayDraining = false;
+                    // inside with nothing left to give: it stays part-charged until he brings more
+                    if (inBay && bayMsgCool <= 0) { bayMsg = 3; bayMsgCool = 1.2f; events.Add(SimEvent.NotEnoughOrbs); }
+                }
             }
             bayMsgCool = Mathf.Max(0, bayMsgCool - dt);
             regrab = Mathf.Max(0, regrab - dt);
@@ -195,6 +267,12 @@ namespace Rivet.Sim
                 jumpBuf = 0;
                 if (dudCool <= 0) { events.Add(SimEvent.Dud); dudCool = 0.4f; }
             }
+            if (!CanJumpFree && jumpBuf > 0 && infuse <= 0)
+            {
+                // a Scamper on him: no jump of any kind (Matt); the press fizzles
+                jumpBuf = 0;
+                if (dudCool <= 0) { events.Add(SimEvent.Dud); dudCool = 0.4f; }
+            }
             jumpBuf -= dt;
             coyote = grounded ? 0.1f : coyote - dt;
             if (canJump && jumpBuf > 0 && coyote > 0)
@@ -202,11 +280,13 @@ namespace Rivet.Sim
                 float lift = onElev != null ? Mathf.Min(0, onElev.dy / dt) : 0;
                 vy = Mathf.Min(vy, 0) - JUMP + lift * 0.6f; vx += nx * 120;
                 grounded = false; coyote = 0; jumpBuf = 0; jumping = true; onElev = null; power = 1.4f;
-                events.Add(SimEvent.Jump);
+                events.Add(SimEvent.Jump); glideArmed = true; gliding = false;
             }
+            TryWallJump();
+            SlamStart();
             if (jumpBuf > 0 && coyote <= 0 && canDouble && !usedDouble && infuse <= 0)
             {
-                usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f;
+                usedDouble = true; jumpBuf = 0; vy = -JUMP * 0.85f; jumping = true; power = 1.6f; squash = 0.5f; glideArmed = true; gliding = false;
                 events.Add(SimEvent.DoubleJump);
             }
             // magnetism: a magnet press (or, before Double Jump, a jump press) in mid-air energises the field
@@ -226,11 +306,13 @@ namespace Rivet.Sim
             if (grounded)
             {
                 float tx = -ny, ty = nx; float vt = vx * tx + (onElev != null ? 0 : vy * ty);
+                float slow = ScamperSpeedMul;   // Scampers on the pile weigh Rivet down
                 if (input != 0)
                 {
-                    float cap = MAXV + (MAXV_HELD - MAXV) * Mathf.Min(1, holdT / HOLD_FULL);
+                    float cap = (MAXV + (MAXV_HELD - MAXV) * Mathf.Min(1, holdT / HOLD_FULL)) * slow;
                     float sp = input * vt;
-                    float a = sp < 0 ? ACC * 1.8f : sp < MAXV ? ACC_START : sp < cap ? ACC_CREEP : 0;
+                    float a = sp < 0 ? ACC * 1.8f : sp < MAXV * slow ? ACC_START : sp < cap ? ACC_CREEP : 0;
+                    if (slow < 1 && sp > cap) a = -FRIC;
                     float uphill = -ty * input; if (uphill > 0 && sp >= 0 && sp < cap) a += G * uphill * 0.95f;
                     vx += tx * input * a * dt; vy += ty * input * a * dt;
                 }
@@ -240,9 +322,11 @@ namespace Rivet.Sim
                     vx += tx * dv; vy += ty * dv;
                 }
             }
-            else if (input != 0 && input * vx < MAXV) vx += input * AIR * dt;
+            else if (input != 0 && input * vx < MAXV * ScamperSpeedMul && wallLock <= 0) vx += input * AIR * dt;
 
             vy = Mathf.Min(vy + G * dt, 1150);
+            GlideAndSlide(dt, input, inp);
+            if (Stuck) vx = 0;   // pinned under three or more Scampers
             prevY = y;
             x += vx * dt; y += vy * dt;
             // chain levels have a roof truss Rivet can bonk on
@@ -256,6 +340,8 @@ namespace Rivet.Sim
             Collide();
             grounded = contactGround; nx = contactNx; ny = contactNy;
             onElev = contactGround ? contactElev : null;
+            AfterContact();
+            SlamStep();
             lastImpact = contactImpact;
             if (onElev != null) vy = 0;
             if (grounded)
@@ -288,9 +374,10 @@ namespace Rivet.Sim
             UpdateCatwalks(dt);
 
             foreach (var o in orbs)
-                if (!o.got && Vector2.Distance(new Vector2(x, y), o.pos) < R + 10) { o.got = true; wallet++; events.Add(SimEvent.Orb); }
+                if (!o.got && !o.smashed && Vector2.Distance(new Vector2(x, y), o.pos) < R + 10) { o.got = true; wallet++; events.Add(SimEvent.Orb); }
+            if (edgeReset && grounded && onElev == null && chain == null && !InToxicSpan(x) && y < DEATH_Y - 200) { safeX = x; safeY = y + R; haveSafe = true; }
             foreach (var c in checkpoints)
-                if (!c.active && Mathf.Abs(x - c.pos.x) < 36 && Mathf.Abs(y - (c.pos.y - 30)) < 70) { c.active = true; cp = c; events.Add(SimEvent.Checkpoint); }
+                if (!c.active && Mathf.Abs(x - c.pos.x) < 36 && Mathf.Abs(y - (c.pos.y - 30)) < 70) { c.active = true; cp = c; cpHealth = health; events.Add(SimEvent.Checkpoint); }
 
             float ex = level.exit.x, ey = level.exit.y;
             if (ExitLocked && x > ex - R && x < ex + EXIT_W + R && y > ey - EXIT_H && y < ey)
@@ -301,9 +388,10 @@ namespace Rivet.Sim
             {
                 exiting = EXIT_T; chain = null; events.Add(SimEvent.ExitStart); return;
             }
+            if (UpdateThreats(dt) || UpdateLoaders(dt) || UpdateFlingers(dt) || UpdateScampers(dt) || UpdateTremors(dt) || UpdateSentries(dt) || UpdateWatcher(dt)) return;
             foreach (var t in level.toxic)
-                if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Die(true); return; }
-            if (y > DEATH_Y) Die(false);
+                if (x > t.x && x < t.y && y + R * 0.3f > t.z) { Fall(true); return; }
+            if (y > DEATH_Y) Fall(false);
         }
 
         void UpdateLifts(float dt)
@@ -375,7 +463,7 @@ namespace Rivet.Sim
             if (releaseReq)
             {
                 releaseReq = false; chain = null; lastChain = ch; regrab = 0.35f;
-                vy -= 160; jumping = false; grounded = false; power = 1.4f;
+                vy -= 160; jumping = false; grounded = false; power = 1.4f; glideArmed = true;
                 events.Add(SimEvent.Release);
             }
         }
@@ -427,6 +515,8 @@ namespace Rivet.Sim
             if (exiting <= 0) { exiting = 0; gone = true; events.Add(SimEvent.LevelDone); }
         }
 
+        bool InToxicSpan(float px) { foreach (var t in level.toxic) if (px > t.x - 40 && px < t.y + 40) return true; return false; }
+
         public void Die(bool acid = false)
         {
             if (exiting > 0) return;
@@ -465,6 +555,7 @@ namespace Rivet.Sim
                 vx -= cnx * vn * (1 + e); vy -= cny * vn * (1 + e);
                 if (wall && vn < -160) contactBonk = Mathf.Max(contactBonk, -vn); else contactImpact = Mathf.Max(contactImpact, -vn);
             }
+            if (Mathf.Abs(cny) < 0.5f && elev == null) contactWall = cnx > 0 ? 1 : -1;
             if (cny < -0.5f) { contactGround = true; contactNx = cnx; contactNy = cny; if (elev != null) contactElev = elev; }
         }
 
@@ -479,7 +570,7 @@ namespace Rivet.Sim
 
         void Collide()
         {
-            contactGround = false; contactNx = 0; contactNy = -1; contactImpact = 0; contactBonk = 0; contactElev = null;
+            contactGround = false; contactNx = 0; contactNy = -1; contactImpact = 0; contactBonk = 0; contactElev = null; contactWall = 0;
             for (int it = 0; it < 2; it++)
             {
                 for (int i = 0; i < segs.Count; i++)
@@ -488,6 +579,8 @@ namespace Rivet.Sim
                     if (x < s.minx || x > s.maxx || y < s.miny || y > s.maxy) continue;
                     if (CircleSeg(s.ax, s.ay, s.bx, s.by, out float cnx, out float cny, out float pen)) ApplyContact(cnx, cny, pen, null);
                 }
+                CollideHatches();
+                CollideGates();
                 foreach (var cw in catwalks)
                 {
                     if (cw.state != CatwalkState.Ok && cw.state != CatwalkState.Shaking) continue;

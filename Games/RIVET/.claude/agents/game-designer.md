@@ -9,17 +9,22 @@ You think like a designer who has shipped platformers: every recommendation is t
 backed by numbers from the game.
 
 ## The game
-- Rivet, a small ball-bearing droid, wakes in a smashed crate and escapes an abandoned warehouse by rolling, jumping,
-  swinging on chains and climbing. Act 1 is ten hand-built levels (horizontal floors, acid halls, three vertical shafts)
-  plus Challenge Mode time trials with ghosts. Later acts are planned (the Devastation streets, with physical enemies;
-  Rivet's eye turns red for aggression there).
+- Rivet, a small ball-bearing droid, wakes when a tremor drops him out of a stasis beam deep under the city and escapes
+  by rolling, jumping, slamming, swinging on chains and climbing. Three acts, 41 levels (spec v1.28, branch art/city-phase1, build v0.13.5):
+  Act One: Deep Storage (Levels 1-15: faulty energy fields, Rollers, Sparkers, Sentries, the boss The Watcher), Act Two: The
+  Abandoned Warehouse (Levels 16-26: ramps, acid, lifts, chains) and Act Three: The Devastation, the city (Levels 27-41: Scampers,
+  tremors, wrecks, Flingers, the Mega Loader on 30, Lookouts and Climbers, strata Streets / Underground / Rooftops / Portal, a
+  hexagon bay on 33, a Glide bay on 39, the portal-out ending). Plus Challenge Mode time trials with ghosts and the Sandbox.
 - Core pillars and systems are in the newest `Docs/Rivet_Design_Specification_v*.pdf`: earned abilities (Rivet starts
-  without even a jump; charging bays sell Jump, Magnetism, Double Jump), orbs as currency (max 20 per level, wallet
-  carries over), locked exits until a level's power is owned, checkpoints, rotting catwalks, sinking lifts, acid, chains.
+  without even a jump; bays sell Jump in Level 1, Double Jump in 3, Slam in 4 and Magnetism in 10; the city adds Static
+  Burst and Glide), orbs as currency (max 20 per level, wallet carries over), charging bays that start dormant and power
+  up as Rivet drains orbs into them, locked exits until a level's power is owned, health hexagons and checkpoints.
+- There is no text on screen during play (v0.8.7: no signs, orb count or banners), so levels must teach through layout,
+  light and colour. Wall signs still exist in level data but are hidden (`RivetUI.NoText`).
   `CHANGELOG.md` records what has changed and why.
 - Movement is a deterministic port of the prototype: `Assets/Scripts/Sim/RivetSim.cs` (120 Hz, prototype pixels, y down,
   100 px = 1 Unity unit). The spec's "Measured reach" table (section 4) gives jump heights and gap widths that every
-  level was laid out against; level data is in `Assets/Scripts/Sim/Levels.cs`, challenges in `Challenges.cs`.
+  level was laid out against; level data is in `Assets/Scripts/Sim/Levels.cs` and `Levels.DeepStorage.cs`, challenges in `Challenges.cs`.
 - The reference prototype is `Docs/Rivet_ The Abandoned Warehouse.html`. The in-game level editor (Shift+I+O on the
   title) loads and exports level JSON.
 

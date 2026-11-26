@@ -11,10 +11,7 @@ namespace Rivet.Tests
         const float Dt = RivetSim.STEP;
 
         static RivetSim Load(int i)
-        {
-            var (magnet, dbl) = Levels.PowersBefore(i);
-            return new RivetSim(Levels.Get(i), 0, magnet, dbl);
-        }
+        => Levels.NewSim(i, 0);
 
         struct Plat { public float x0, x1, y; public Plat(float x0, float x1, float y) { this.x0 = x0; this.x1 = x1; this.y = y; } }
 
@@ -77,7 +74,7 @@ namespace Rivet.Tests
         [Test]
         public void Level8_StairwellShaft_BotClimbsWithNoFalls()
         {
-            var sim = Load(7);
+            var sim = Load(Levels.WarehouseStart + 8);
             Assert.IsTrue(sim.level.vertical);
             string log = ClimbBot(sim, new Plat(800, 1100, -1600), 90);
             Assert.Greater(sim.exiting, 0f, $"Bot should reach the exit; stopped at ({sim.x:0},{sim.y:0}). {log}");
@@ -87,7 +84,7 @@ namespace Rivet.Tests
         [Test]
         public void Level9_RustedStack_BotClimbsWithNoFalls()
         {
-            var sim = Load(8);
+            var sim = Load(Levels.WarehouseStart + 9);
             Assert.IsTrue(sim.canDouble, "Double Jump carries over from the Level 7 bay");
             string log = ClimbBot(sim, new Plat(800, 1100, -2000), 120);
             Assert.Greater(sim.exiting, 0f, $"Bot should reach the exit; stopped at ({sim.x:0},{sim.y:0}). {log}");
@@ -98,7 +95,7 @@ namespace Rivet.Tests
         public void Level9_SomeGapsNeedADoubleJump()
         {
             // Spec: "every fifth gap needs a double jump" - i.e. some rises exceed the 126 px single-jump reach.
-            var def = Levels.Get(8);
+            var def = Levels.Get(Levels.WarehouseStart + 9);
             var ys = new List<float>(); foreach (var c in def.catwalks) ys.Add(c.y);
             ys.Sort((a, b) => b.CompareTo(a));
             int tall = 0; float prev = 460;
@@ -109,12 +106,12 @@ namespace Rivet.Tests
         [Test]
         public void Level10_ChainsHangFromMidShaftAnchors_AndAreLatchable()
         {
-            var sim = Load(9);
+            var sim = Load(Levels.WarehouseStart + 10);
             Assert.AreEqual(4, sim.chains.Count);
             Assert.IsTrue(sim.canMagnet && sim.canDouble);
             foreach (var ch in sim.chains)
             {
-                var s = Load(9);
+                var s = Load(Levels.WarehouseStart + 10);
                 var c = s.chains[sim.chains.IndexOf(ch)];
                 s.x = c.End.x - 10; s.y = c.End.y; s.vx = 0; s.vy = 0; s.grounded = false;
                 s.PressMagnet();
@@ -129,7 +126,7 @@ namespace Rivet.Tests
             // "latch, climb, let go and double-jump up through the gantry above" - chain 1 (x 660, anchor -1000,
             // hook at -660) hangs just right of the gantry at x 410-600, y -910. Climbing to the top and letting
             // go puts Rivet onto that gantry, 250 px above where it latched.
-            var sim = Load(9);
+            var sim = Load(Levels.WarehouseStart + 10);
             var ch = sim.chains[1];
             sim.x = ch.End.x; sim.y = ch.End.y; sim.grounded = false;
             sim.PressMagnet();

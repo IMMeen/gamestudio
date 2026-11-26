@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f74d95026fa68f54abbad1593e85b5cd, type: 3}
+  m_Name: LoaderArt
+  m_EditorClassIdentifier: Rivet::Rivet.Game.LoaderArt
+  model: {fileID: 919132149155446097, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}
+  wander: {fileID: -480941608344768418, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}
+  idle: {fileID: 8926429020269049937, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}
+  sense: {fileID: -7531100666748605593, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}
+  attack: {fileID: 3594555015347725392, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}
+  spin: {fileID: 6208818460328398656, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}
+  recal: {fileID: -5860961358479196682, guid: c39f26c5af4923043ac91aecfa932bee, type: 3}

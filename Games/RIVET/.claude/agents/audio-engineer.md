@@ -17,7 +17,10 @@ how the game sounds and make sure every gameplay event has clear, well-balanced 
   - ambient wind: brown noise looped through a low-pass that sweeps 380 Hz +/- 180, volume 0.168;
   - the magnetic hum is generated live (`HumVoice`, OnAudioFilterRead) and follows the swing;
   - M mutes (PlayerPrefs `rivet-muted`); gamepad rumble on chain latches, hard landings, falls and power unlocks.
-  - Events reach audio through `RivetGame.PlaySound(SimEvent)`.
+  - Events reach audio through `RivetGame.PlaySound(SimEvent)`. Every sentry, hatch and Watcher event, each cutscene
+    and the Watcher's descent have their own synthesized sounds (v0.8.0 onward).
+  - With no text on screen (v0.8.7), sound carries more of the feedback: bay draining and opening, "not enough orbs",
+    sentries sensing Rivet. The Sound button shows only on the menus; M still mutes in play.
 - The original browser prototype (`Docs/Rivet_ The Abandoned Warehouse.html`) holds the reference sfx recipes.
 
 ## How you work

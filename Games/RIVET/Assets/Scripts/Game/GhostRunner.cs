@@ -69,6 +69,7 @@ namespace Rivet.Game
             label = lgo.AddComponent<TextMeshPro>();
             if (RivetUI.BodyFont) label.font = RivetUI.BodyFont;
             label.text = "BEST"; label.fontSize = 1.1f; label.alignment = TextAlignmentOptions.Center; label.color = Pale;
+            lgo.SetActive(!RivetUI.NoText);
             label.rectTransform.sizeDelta = new Vector2(1, 0.3f);
 
             tether = new GameObject("Tether").AddComponent<LineRenderer>();

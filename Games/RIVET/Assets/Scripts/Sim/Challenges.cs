@@ -31,7 +31,7 @@ namespace Rivet.Sim
         // The Acid Hall, twice as long: Level 5's crossing repeated after its old exit platform, which becomes a rest stop.
         static LevelDef AcidHallTrial()
         {
-            var a = Levels.Get(4);
+            var a = Levels.Get(Levels.WarehouseStart + 5);   // The Acid Hall
             const float S = 4620;
             var def = new LevelDef
             {

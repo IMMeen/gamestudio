@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4db4836bbbe5c1a419db81c828f91c62, type: 3}
+  m_Name: ScamperArt
+  m_EditorClassIdentifier: Rivet::Rivet.Game.ScamperArt
+  model: {fileID: 919132149155446097, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}
+  run: {fileID: -4491576242644882519, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}
+  idle: {fileID: -5467678259930864930, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}
+  leap: {fileID: 5307551983586820758, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}
+  cling: {fileID: 6324627428939010208, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}
+  tumble: {fileID: 176088186658128127, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}
+  flung: {fileID: -765659613950468509, guid: 2e2ba0e8dcfda81458b778e353a21cb5, type: 3}

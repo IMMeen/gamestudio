@@ -45,3 +45,16 @@ Thumbs.db
 
 # source music as delivered (the game uses the copy in Assets/Resources/Audio)
 /Music/
+
+# third-party packs and plugins, imported separately (never committed): on a clean clone re-import the
+# Post-Apocalyptic Buildings pack, Aura 2 and the Articy importer from their own sources.
+# CityRuinArt falls back to the Blender kit's ruins without the buildings pack.
+/Assets/PostApocalypticBuildings/
+/Assets/PostApocalypticBuildings.meta
+/Assets/Aura 2/
+/Assets/Aura 2.meta
+/Assets/ArticyImporter/
+/Assets/ArticyImporter.meta
+# Unity crash-recovery scenes
+/Assets/_Recovery/
+/Assets/_Recovery.meta

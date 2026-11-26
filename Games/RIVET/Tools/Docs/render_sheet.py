@@ -87,6 +87,26 @@ for name, col, s in (("c_blue", BLUE, 1.0), ("c_green", GREEN, 1.0), ("c_red", R
 set_glow(BLUE, 1.0)
 # details
 shoot("d_lens", -12, 6, 0, lens=85, dist=0.5, target=(0, -0.17, 0.0), res=(600, 600))
+# the lens aperture (model sheet v3.2): six blades, closed while he's dormant, opening like a camera's
+from mathutils import Matrix
+L = Vector((0, -1, 0))
+
+
+def aperture(shut):
+    """shut 0 = open (the modelled pose), 1 = closed over the lens; mirrors RivetRig's close."""
+    for k in range(6):
+        ob = bpy.data.objects.get(f"Rivet_Aperture{k}")
+        if not ob:
+            continue
+        mid = math.radians(60 * k + 30 + 34.0 * 0.6 + 30.0)          # the open blade's centre line (TWIST 34, spin 30)
+        radial = Vector((math.cos(mid), 0, math.sin(mid)))
+        ob.matrix_world = Matrix.Rotation(math.radians(-30.0 * shut), 4, L) @ Matrix.Rotation(math.radians(-19.0 * shut), 4, L.cross(radial))
+
+
+for name, shut in (("d_aperture", 0.55), ("d_aperture_shut", 1.0)):
+    aperture(shut); set_glow(BLUE, 1.0)
+    shoot(name, -8, 4, 0, lens=85, dist=0.42, target=(0, -0.17, 0.0), res=(600, 600))
+aperture(0)
 shoot("d_magnet", 180, 4, 0, lens=85, dist=0.55, target=(0, 0.17, 0.0), res=(600, 600))
 shoot("d_port", 70, -12, 0, lens=85, dist=0.5, target=(0.165, 0, -0.06), res=(600, 600))
 shoot("d_antenna", 25, 20, 0, lens=85, dist=0.6, target=(-0.01, 0, 0.23), res=(600, 600))

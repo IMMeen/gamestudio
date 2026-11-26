@@ -22,10 +22,22 @@ namespace Rivet.Game
             {
                 if (!File.Exists(path)) return;
                 if (MiniJson.Parse(File.ReadAllText(path)) is not Dictionary<string, object> root) return;
+                // before build v0.8.0 (no "layout"), slots 0-13 were the warehouse and city levels and 14 the Sandbox:
+                // Deep Storage went in front of them as Levels 1-5, so old edits move up five slots. Layout 2 (builds
+                // v0.8.0-v0.9.8) had five Deep Storage levels and the Sandbox in slot 19: since Deep Storage grew to
+                // fifteen (layout 3) the warehouse and city edits move up ten more. Deep Storage slots are never saved.
+                bool old = !root.ContainsKey("layout");
+                int layout = old ? 1 : root["layout"] is double d ? (int)d : root["layout"] is long l ? (int)l : 4;
                 if (root.TryGetValue("edits", out var e) && e is Dictionary<string, object> ed)
                     foreach (var kv in ed)
-                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc && i >= 0 && i < Levels.Count)
-                            edits[i] = LevelDoc.FromObject(doc);
+                        if (int.TryParse(kv.Key, out int i) && kv.Value is Dictionary<string, object> doc)
+                        {
+                            if (layout == 1) i = i == 14 ? Layout3Sandbox : i + Levels.WarehouseStart;
+                            else if (layout == 2) i = i == 19 ? Layout3Sandbox : i >= 5 ? i + 10 : -1;
+                            // layout 3 had 29 levels (the Burning Blocks at 28, the Sandbox at 29); layout 4 has 41 (Burning Blocks 35, Sandbox 41)
+                            if (layout <= 3) i = i == Layout3Sandbox ? SandboxSlot : i == SaveSlots.OldBurningBlocks ? Rivet.Sim.Levels.BurningBlocksLevel : i;
+                            if (i >= 0 && i <= SandboxSlot) edits[i] = LevelDoc.FromObject(doc);
+                        }
                 if (root.TryGetValue("custom", out var c) && c is List<object> cl)
                     foreach (var doc in cl) if (doc is Dictionary<string, object> dd) Custom.Add(LevelDoc.FromObject(dd));
             }
@@ -37,7 +49,7 @@ namespace Rivet.Game
             try
             {
                 // documents are written as JSON text and spliced in, so the file is one readable JSON object
-                var sb = new System.Text.StringBuilder("{\"edits\":{");
+                var sb = new System.Text.StringBuilder("{\"layout\":4,\"edits\":{");
                 bool first = true;
                 foreach (var kv in edits) { if (!first) sb.Append(','); first = false; sb.Append('"').Append(kv.Key).Append("\":").Append(kv.Value.ToJson()); }
                 sb.Append("},\"custom\":[");
@@ -48,13 +60,18 @@ namespace Rivet.Game
             catch (Exception ex) { Debug.LogWarning($"RIVET: couldn't save levels: {ex.Message}"); }
         }
 
+        // Built-in slots 0-28 are the story levels (Levels.Get); the slot after them is the Sandbox.
+        public static int SandboxSlot => Levels.Count;
+        const int Layout3Sandbox = 29;
+        public static LevelDef Original(int i) => i == SandboxSlot ? Sandbox.Level() : Levels.Get(i);
+
         public bool IsEdited(int i) => edits.ContainsKey(i);
 
         // The level to play for built-in slot i: the saved edit if there is one, otherwise the original.
-        public LevelDef LevelFor(int i) => edits.TryGetValue(i, out var d) ? d.ToLevel() : Levels.Get(i);
+        public LevelDef LevelFor(int i) => edits.TryGetValue(i, out var d) ? d.ToLevel() : Original(i);
 
         // A working copy of a built-in level's document (the edit if there is one).
-        public LevelDoc DocFor(int i) => edits.TryGetValue(i, out var d) ? d.Clone() : LevelDoc.FromLevel(Levels.Get(i));
+        public LevelDoc DocFor(int i) => edits.TryGetValue(i, out var d) ? d.Clone() : LevelDoc.FromLevel(Original(i));
 
         public void SetEdit(int i, LevelDoc d) { edits[i] = d.Clone(); Save(); }
         public void ResetEdit(int i) { if (edits.Remove(i)) Save(); }

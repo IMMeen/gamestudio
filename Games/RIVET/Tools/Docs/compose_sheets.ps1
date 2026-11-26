@@ -1,4 +1,4 @@
-﻿param([string]$Out = "C:\Users\RedGhost\RIVET\Docs", [string]$Src = (Join-Path $PSScriptRoot "sheet"), [string]$SheetVersion = "3.1", [string]$TurnVersion = "3.0")
+﻿param([string]$Out = "C:\Users\RedGhost\RIVET\Docs", [string]$Src = (Join-Path $PSScriptRoot "sheet"), [string]$SheetVersion = "3.2", [string]$TurnVersion = "3.1")
 # Composes Docs/Rivet_Model_Sheet_v<ver>.png and Docs/Rivet_Turnaround_v<ver>.png from the renders made by render_sheet.py.
 # Bump -SheetVersion / -TurnVersion for a new version and move the old file to Docs/Archive (see CHANGELOG.md).
 Add-Type -AssemblyName System.Drawing
@@ -46,8 +46,8 @@ $b, $g = Canvas $W $H
 Text $g "RIVET" (Font "Segoe UI" 108 "Bold") $ORANGE 54 28
 Text $g "Character model sheet  ·  3D concept v3  ·  sheet v$SheetVersion" (Font "Segoe UI" 34) $WHITE 60 160
 Text $g ("A steel ball-bearing droid that woke up inside a smashed crate. Small, battered and stubbornly curious: it rolls " +
-    "everywhere and speaks only through its eye, whose colour shows its state. v3 matches the game model: a steel face plate " +
-    "flush with the shell, the hazard band carried across it to the lens ring, and a blue eye with a matching antenna light.") (Font "Segoe UI" 20) $GREY 60 214 820
+    "everywhere and speaks only through its eye, whose colour shows its state. v3.2: a steel face plate flush with the " +
+    "shell, the band carried across to the lens, a blue eye behind a six-blade aperture that opens like a camera's, a sprung antenna.") (Font "Segoe UI" 20) $GREY 60 214 820
 
 Img $g "hero" 90 330 760 720
 Text $g "HERO VIEW  ·  3/4 front, looking up and to the right" (Font "Segoe UI" 19 "Bold") $GREY 90 1062 760 "Center"
@@ -65,7 +65,7 @@ $specs = @(
     @("Diameter", "36 cm  (0.36 Unity units)"), @("Scale rule", "100 game px = 1 Unity unit"),
     @("Shell", "brushed steel, 4 panels; rolls"), @("Hazard band", "yellow/black chevron, chipped"),
     @("Face plate", "brushed steel, flush with the shell"), @("", "band runs across it to the lens"),
-    @("", "8 hex rivets; stays upright"), @("Eye", "blue glowing lens, 6-blade iris"),
+    @("", "8 hex rivets; stays upright"), @("Eye", "blue lens behind a 6-blade aperture"),
     @("Eyelids", "2 articulated shutters"), @("Antenna", "bent; light matches the eye"),
     @("Eye colour", "shows Rivet's state"), @("Back", "magnet emitter, copper coils"),
     @("Side", "charging port hatch"), @("Wear", "chipped paint on the band"), @("States", "blue default, green purpose, red aggression"))
@@ -109,8 +109,8 @@ for ($k = 0; $k -lt 3; $k++) {
 Text $g "The eye and the antenna light always share one colour. Brightness still tracks power (dim when still, bright when moving)." (Font "Segoe UI" 15 "Italic") $GREY 760 1640 420
 
 Text $g "DETAILS" (Font "Segoe UI" 22 "Bold") $ORANGE 1300 1580
-$dt = @(@("d_lens", "Lens", "blue glow behind a 6-blade iris"), @("d_magnet", "Magnet emitter", "copper coils, vent slots"),
-    @("d_port", "Charging port", "where bays pour power in"), @("d_antenna", "Antenna", "bent; light matches the eye"))
+$dt = @(@("d_aperture_shut", "Aperture shut", "dormant: six blades close the lens"), @("d_aperture", "Aperture opening", "blades swing back like a camera's"),
+    @("d_magnet", "Magnet emitter", "copper coils, vent slots"), @("d_antenna", "Antenna", "sprung on its mount; light matches the eye"))
 for ($k = 0; $k -lt 4; $k++) {
     $x = 1300 + $k * 265
     Tile $g $dt[$k][0] $x 1622 245
@@ -146,7 +146,7 @@ for ($k = 0; $k -lt 6; $k++) {
 $g.DrawLine((New-Object System.Drawing.Pen((C "454B54"), 1)), 60, 760, $W - 60, 760)
 $notes = @("•  Front: steel face plate flush with the shell, band carried across to the lens ring, blue lens with eyelid shutters.",
     "•  Right side: charging port hatch, where bays pour power in.          •  Back: magnet emitter with copper coils and vent slots.",
-    "•  Antenna: bent on purpose; its light always matches the eye colour, which shows Rivet's state.")
+    "•  Antenna: bent, on its own pivot so it springs when he moves; its light always matches the eye colour.  •  Lens: six-blade aperture, open in play.")
 for ($k = 0; $k -lt 3; $k++) { Text $g $notes[$k] (Font "Segoe UI" 17) $GREY 70 (774 + $k * 26) }
 $b.Save((Join-Path $Out "Rivet_Turnaround_v$TurnVersion.png"), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()
 "composed"

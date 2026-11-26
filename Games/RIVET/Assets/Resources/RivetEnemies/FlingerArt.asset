@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43d4a51fa375a9b49acad97de9987dcd, type: 3}
+  m_Name: FlingerArt
+  m_EditorClassIdentifier: Rivet::Rivet.Game.FlingerArt
+  model: {fileID: 919132149155446097, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}
+  idle: {fileID: -6166108905407654339, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}
+  roll: {fileID: 5300633466784036789, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}
+  windup: {fileID: -4851576271957809903, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}
+  throwClip: {fileID: 2110883845746364686, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}
+  reload: {fileID: -3967290862159897337, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}
+  disabled: {fileID: -6990398106274909466, guid: 7a1cb30bafc96be489c1dddfeb9578d2, type: 3}

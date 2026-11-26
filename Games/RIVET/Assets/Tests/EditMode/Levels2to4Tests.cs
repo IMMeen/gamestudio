@@ -11,10 +11,7 @@ namespace Rivet.Tests
         const float Dt = RivetSim.STEP;
 
         static RivetSim Load(int i, int wallet = 0)
-        {
-            var (magnet, dbl) = Levels.PowersBefore(i);
-            return new RivetSim(Levels.Get(i), wallet, magnet, dbl);
-        }
+        => Levels.NewSim(i, wallet);
 
         static void StepFor(RivetSim sim, float seconds, SimInput inp = default)
         {
@@ -26,21 +23,21 @@ namespace Rivet.Tests
             sim.x = x; sim.y = surfaceY - RivetSim.R - 1; sim.vx = sim.vy = 0; sim.prevY = sim.y;
         }
 
-        [TestCase(0), TestCase(1), TestCase(2), TestCase(3), TestCase(4), TestCase(5), TestCase(6)]
-        public void EveryLevel_SpawnsSafely_AndHasJumpFromLevel2(int i)
+        [TestCase(5), TestCase(6), TestCase(7), TestCase(8), TestCase(9), TestCase(10), TestCase(11), TestCase(12)]
+        public void EveryWarehouseLevel_SpawnsSafely_WithTheJump(int i)
         {
             var sim = Load(i);
             StepFor(sim, 5);
             Assert.AreEqual(0, sim.deaths, "Standing still at the first checkpoint must be safe");
             Assert.IsTrue(sim.grounded);
-            Assert.AreEqual(i > 0, sim.canJump, "Only Level 1 starts without the jump");
+            Assert.IsTrue(sim.canJump, "Rivet arrives from Deep Storage with the jump");
             Assert.LessOrEqual(sim.orbs.Count, 20, "Spec: at most 20 orbs per level");
         }
 
         [Test]
         public void RottingCatwalk_CollapsesAfterLanding_AndReturns()
         {
-            var sim = Load(1);
+            var sim = Load(Levels.WarehouseStart + 2);
             var cw = sim.catwalks[0]; // x 960, y 230, rotting
             Assert.IsTrue(cw.rotting);
             PlaceOn(sim, cw.x + cw.w / 2, cw.y);
@@ -55,7 +52,7 @@ namespace Rivet.Tests
         [Test]
         public void SolidCatwalk_HoldsRivet()
         {
-            var sim = Load(1);
+            var sim = Load(Levels.WarehouseStart + 2);
             var cw = sim.catwalks[1]; // x 2750, solid
             Assert.IsFalse(cw.rotting);
             PlaceOn(sim, cw.x + cw.w / 2, cw.y);
@@ -67,7 +64,7 @@ namespace Rivet.Tests
         [Test]
         public void JumpingUpThroughACatwalk_LandsOnTop()
         {
-            var sim = Load(1);
+            var sim = Load(Levels.WarehouseStart + 2);
             var cw = sim.catwalks[1]; // x 2750..2910, y 330 over a pit; floor ends at 2650
             PlaceOn(sim, 2600, 360); // on the slope top of the second floor (y 360)
             sim.PressJump();
@@ -83,7 +80,7 @@ namespace Rivet.Tests
         [Test]
         public void FreightLift_CarriesRivetUp()
         {
-            var sim = Load(2);
+            var sim = Load(Levels.WarehouseStart + 3);
             var lift = sim.lifts[0]; // x 1170 w 110, 480 -> 230 over half of a 5 s cycle
             PlaceOn(sim, lift.x + lift.w / 2, lift.y);
             StepFor(sim, 2.5f);
@@ -96,11 +93,11 @@ namespace Rivet.Tests
         [Test]
         public void JumpOffARisingLift_GetsExtraHeight()
         {
-            var still = Load(2); PlaceOn(still, 300, 460);
+            var still = Load(Levels.WarehouseStart + 3); PlaceOn(still, 300, 460);
             StepFor(still, 0.5f);
             float baseRise = JumpRise(still);
 
-            var sim = Load(2);
+            var sim = Load(Levels.WarehouseStart + 3);
             var lift = sim.lifts[0];
             PlaceOn(sim, lift.x + lift.w / 2, lift.y);
             StepFor(sim, 1.25f); // mid-climb, fastest upward speed
@@ -119,7 +116,7 @@ namespace Rivet.Tests
         [Test]
         public void Acid_KillsAndRespawnsAtCheckpoint()
         {
-            var sim = Load(2);
+            var sim = Load(Levels.WarehouseStart + 3);
             sim.x = 1340; sim.y = 500; // over the acid between x 1100 and 1400, clear of the lift at 1170-1280
             bool acid = false;
             for (int i = 0; i < 2 / Dt && !acid; i++) { sim.Step(Dt, new SimInput()); acid = sim.events.Contains(SimEvent.AcidDeath); sim.events.Clear(); }
@@ -131,7 +128,7 @@ namespace Rivet.Tests
         [Test]
         public void Level4_ExitStaysLockedUntilMagnetismIsBought()
         {
-            var sim = Load(3, wallet: 20);
+            var sim = Load(Levels.WarehouseStart + 4, wallet: 20);
             Assert.IsFalse(sim.canMagnet);
             Assert.IsTrue(sim.ExitLocked);
 
@@ -152,15 +149,17 @@ namespace Rivet.Tests
         }
 
         [Test]
-        public void Level4_NotEnoughOrbs_IsRefused()
+        public void Level4_NotEnoughOrbs_LeavesTheBayPartCharged()
         {
-            var sim = Load(3, wallet: 19);
+            var sim = Load(Levels.WarehouseStart + 4, wallet: 19);
             foreach (var o in sim.orbs) o.got = true; // the orb at x 6400 would top the wallet up to 20
             PlaceOn(sim, 6300, 340);
             bool refused = false;
             for (int i = 0; i < 6 / Dt && !refused; i++) { sim.Step(Dt, new SimInput { move = 1 }); refused = sim.events.Contains(SimEvent.NotEnoughOrbs); sim.events.Clear(); }
             Assert.IsTrue(refused);
-            Assert.AreEqual(19, sim.wallet);
+            Assert.AreEqual(0, sim.wallet, "His 19 orbs went into the meter");
+            Assert.AreEqual(19, sim.bayDrained, "and it stays one short until he brings another");
+            Assert.IsFalse(sim.bayOpen);
             Assert.IsFalse(sim.canMagnet);
         }
     }

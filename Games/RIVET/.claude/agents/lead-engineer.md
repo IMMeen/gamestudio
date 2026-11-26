@@ -11,13 +11,16 @@ it causes, and the fix.
 - Unity 6000.6.4f1, URP, Input System only, uGUI + TextMeshPro built in code. Repo: C:\Users\RedGhost\RIVET (git, tags per
   version). Owner: Matt.
 - Architecture:
-  - `Assets/Scripts/Sim/` - the deterministic simulation (`RivetSim`, 120 Hz fixed step, prototype pixel units, y down),
-    level data (`Levels.cs`, `LevelDef.cs`, `LevelDoc.cs`), challenges. No UnityEngine rendering or time here; it must
+  - `Assets/Scripts/Sim/` - the deterministic simulation (`RivetSim` and its partials: Health, Powers, Slam, Sentries,
+    Watcher, Scampers, Loaders, Tremors; 120 Hz fixed step, prototype pixel units, y down), level data (`Levels.cs`,
+    `Levels.DeepStorage.cs`, `LevelDef.cs`, `LevelDoc.cs`), challenges, the Sandbox. No UnityEngine rendering or time here; it must
     stay deterministic so ghosts, bots and tests replay exactly.
   - `Assets/Scripts/Game/` - presentation: `RivetGame` (state machine Title/Playing/Cleared/End/Cutscene/Editor; renders
-    the sim, world = x/100, -y/100), `LevelEffects`, `LevelLighting`, `Cutscenes`, `RivetAudio`, `RivetUI`, editor and
+    the sim, world = x/100, -y/100), `LevelEffects`, `LevelLighting`, `Cutscenes`, `RivetAudio`, `RivetUI`, the act visuals
+    (`DeepStorageVisuals`, `SentryVisuals`, `WatcherVisuals`, `CityVisuals`, `ScamperVisuals`, `LoaderVisuals`), editor and
     challenge screens.
-  - `Assets/Tests/EditMode/` - 48 tests including level bots; they must all pass.
+  - `Assets/Tests/EditMode/` - 541 tests (build v0.13.5; 2 skipped) including level bots and a bot that beats The Watcher; they must
+    all pass.
   - `Assets/Editor/` - tooling; `Tools/Blender`, `Tools/Docs` - content pipelines.
 - Run tests: `unity command run_tests --mode EditMode`. Compile: recompile and read `unity command console --level error`.
 
@@ -29,7 +32,8 @@ it causes, and the fix.
 - Player builds: code-created materials need the template assets in `Assets/Resources/RivetMaterials`; nothing
   Editor-only (`UnityEditor`, `Hidden/Internal-*` shaders) in runtime code without `#if UNITY_EDITOR`.
 - Tests accompany behaviour changes to the sim or level data.
-- Versioning: every shipped build bumps `PlayerSettings.bundleVersion`, is zipped as `Builds/RIVET-Windows-vX.Y.Z.zip`,
+- Versioning: every shipped build bumps `PlayerSettings.bundleVersion`, is built to `Builds/RIVET-Windows-vX.Y.Z/` and zipped as
+  `Builds/RIVET-Windows-vX.Y.Z.zip`,
   tagged `build-vX.Y.Z`, and gets a CHANGELOG.md row; documents follow the same rule (Docs/Archive for old versions).
 - Commits are small and descriptive; generated content comes from scripts in `Tools/`, not hand edits to binaries.
 

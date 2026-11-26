@@ -21,10 +21,19 @@ namespace Rivet.Sim
         public class SignItem { public float x, y; public string text = "NEW SIGN"; public bool after; public string padText = ""; }
         public class Beam { public float x; public bool b; }
         public class Bay { public float x0, x1, top, floor; public string grants = "jump"; public int cost = 6; }
-        public class Powers { public bool jump = true, magnet, @double; }
+        public class Powers { public bool jump = true, magnet, @double, wallJump, glide, shield, burst; }
+        // the sandbox's threats (not in the browser prototype; it ignores these lists)
+        public class ZapperItem { public float x, yTop, yBottom = 460, period, onFrac = 0.5f, phase; }
+        public class TurretItem { public float x, y, interval = 1.4f, speed = 420, range = 700, phase; public int dir = -1; }
+        public class BotItem { public float x0, y0, x1, y1, speed = 90, phase; }
+        public class LoaderItem { public float x, y = 460, x0, x1, phase; public int dir = 1; public bool mega; }
+        // Act Two (the city streets)
+        public class ScamperItem { public float x, y = 460, x0, x1, phase; public int kind; public bool reserve; }
+        public class VehicleItem { public string kind = "car"; public float x, y = 460, rot; public bool flip, thrown; }
+        public class DebrisItem { public float x0, x1, top = 80; }
 
         public int v = 2;
-        public string name = "";
+        public string name = "", id = "";
         public float xMax = 2000;
         public bool vertical;
         public float roof = 30;
@@ -48,17 +57,30 @@ namespace Rivet.Sim
         public List<Beam> skylights = new();
         public Pt exit = new() { x = 0, y = 460 };
         public Bay cubby;
+        public List<ZapperItem> zappers = new();
+        public List<TurretItem> turrets = new();
+        public List<BotItem> bots = new();
+        public List<LoaderItem> loaders = new();
+        public List<LoaderItem> flingers = new();
+        public List<ScamperItem> scampers = new();
+        public List<VehicleItem> vehicles = new();
+        public List<DebrisItem> debris = new();
+        public List<Pt> fires = new();
+        public float tremorPeriod, tremorLength = 3, tremorPhase, tremorFromX = -99999;
+        public bool scampersDrop;
 
         // ---------------- level <-> document ----------------
         public static LevelDoc FromLevel(LevelDef L)
         {
             var d = new LevelDoc
             {
-                name = L.name, xMax = L.xMax, vertical = L.vertical, roof = L.roof,
+                name = L.name, id = L.id ?? "", xMax = L.xMax, vertical = L.vertical, roof = L.roof,
                 camMin = L.camMin == -40 ? null : L.camMin,
                 backdrop = L.backdrop ?? (L.vertical ? "tower" : "warehouse"),
                 requires = L.requires ?? "", noJump = L.noJump,
-                powers = L.fixedPowers ? new Powers { jump = L.powerJump, magnet = L.powerMagnet, @double = L.powerDouble } : null,
+                scampersDrop = L.scampersDrop, tremorPeriod = L.tremorPeriod, tremorLength = L.tremorLength, tremorPhase = L.tremorPhase, tremorFromX = L.tremorFromX,
+                powers = L.fixedPowers ? new Powers { jump = L.powerJump, magnet = L.powerMagnet, @double = L.powerDouble,
+                    wallJump = L.powerWallJump, glide = L.powerGlide, shield = L.powerShield, burst = L.powerBurst } : null,
             };
             foreach (var p in L.polys) d.polys.Add(new Poly { pts = new List<Vector2>(p) });
             foreach (var r in L.ramps) d.ramps.Add(new RampItem { x = r.x0, w = r.x1 - r.x0, h = r.h, y = r.b, dir = r.dir });
@@ -76,6 +98,15 @@ namespace Rivet.Sim
             foreach (var c in L.checkpoints) d.checkpoints.Add(new Pt { x = c.x, y = c.y });
             d.exit = new Pt { x = L.exit.x, y = L.exit.y };
             if (L.cubby != null) d.cubby = new Bay { x0 = L.cubby.x0, x1 = L.cubby.x1, top = L.cubby.top, floor = L.cubby.floor, grants = L.cubby.grants, cost = L.cubby.cost };
+            foreach (var z in L.zappers) d.zappers.Add(new ZapperItem { x = z.x, yTop = z.yTop, yBottom = z.yBottom, period = z.period, onFrac = z.onFrac, phase = z.phase });
+            foreach (var t in L.turrets) d.turrets.Add(new TurretItem { x = t.x, y = t.y, dir = t.dir, interval = t.interval, speed = t.speed, range = t.range, phase = t.phase });
+            foreach (var b in L.bots) d.bots.Add(new BotItem { x0 = b.A.x, y0 = b.A.y, x1 = b.B.x, y1 = b.B.y, speed = b.speed, phase = b.phase });
+            foreach (var l in L.loaders) d.loaders.Add(new LoaderItem { x = l.x, y = l.y, x0 = l.x0, x1 = l.x1, dir = l.dir, phase = l.phase, mega = l.mega });
+            foreach (var l in L.flingers) d.flingers.Add(new LoaderItem { x = l.x, y = l.y, x0 = l.x0, x1 = l.x1, dir = l.dir, phase = l.phase });
+            foreach (var s in L.scampers) d.scampers.Add(new ScamperItem { x = s.x, y = s.y, x0 = s.x0, x1 = s.x1, phase = s.phase, kind = s.kind, reserve = s.reserve });
+            foreach (var v in L.vehicles) d.vehicles.Add(new VehicleItem { kind = v.kind, x = v.x, y = v.y, flip = v.flip, rot = v.rot, thrown = v.thrown });
+            foreach (var z in L.debris) d.debris.Add(new DebrisItem { x0 = z.x0, x1 = z.x1, top = z.top });
+            foreach (var p in L.fires) d.fires.Add(new Pt { x = p.x, y = p.y });
             return d;
         }
 
@@ -83,12 +114,17 @@ namespace Rivet.Sim
         {
             var L = new LevelDef
             {
-                name = name, xMax = xMax, vertical = vertical, roof = vertical ? roof : 30,
+                name = name, id = string.IsNullOrEmpty(id) ? null : id, xMax = xMax, vertical = vertical, roof = roof,
                 camMin = camMin ?? -40, backdrop = backdrop,
                 requires = string.IsNullOrEmpty(requires) ? null : requires,
                 noJump = powers != null ? !powers.jump : noJump,
+                scampersDrop = scampersDrop, tremorPeriod = tremorPeriod, tremorLength = tremorLength, tremorPhase = tremorPhase, tremorFromX = tremorFromX,
             };
-            if (powers != null) { L.fixedPowers = true; L.powerJump = powers.jump; L.powerMagnet = powers.magnet; L.powerDouble = powers.@double; }
+            if (powers != null)
+            {
+                L.fixedPowers = true; L.powerJump = powers.jump; L.powerMagnet = powers.magnet; L.powerDouble = powers.@double;
+                L.powerWallJump = powers.wallJump; L.powerGlide = powers.glide; L.powerShield = powers.shield; L.powerBurst = powers.burst;
+            }
             foreach (var p in polys) L.polys.Add(p.pts.ToArray());
             foreach (var g in ground) L.polys.Add(new[] { new Vector2(g.x, g.y + g.h), new Vector2(g.x, g.y), new Vector2(g.x + g.w, g.y), new Vector2(g.x + g.w, g.y + g.h) });
             foreach (var r in ramps) L.ramps.Add(new Ramp(r.x, r.x + r.w, r.h, r.y, r.dir));
@@ -107,6 +143,15 @@ namespace Rivet.Sim
             if (L.checkpoints.Count == 0) L.checkpoints.Add(new Vector2(60, 460));
             L.exit = new Vector2(exit.x, exit.y);
             if (cubby != null) L.cubby = new Cubby { x0 = cubby.x0, x1 = cubby.x1, top = cubby.top, floor = cubby.floor, grants = cubby.grants, cost = cubby.cost };
+            foreach (var z in zappers) L.zappers.Add(new ZapperDef(z.x, z.yTop, z.yBottom, z.period, z.onFrac, z.phase));
+            foreach (var t in turrets) L.turrets.Add(new TurretDef(t.x, t.y, t.dir < 0 ? -1 : 1, t.interval, t.speed, t.range, t.phase));
+            foreach (var b in bots) L.bots.Add(new BotDef(b.x0, b.y0, b.x1, b.y1, b.speed, b.phase));
+            foreach (var l in loaders) L.loaders.Add(new LoaderDef(l.x, l.y, Mathf.Min(l.x0, l.x1), Mathf.Max(l.x0, l.x1), l.dir < 0 ? -1 : 1, l.phase, l.mega));
+            foreach (var l in flingers) L.flingers.Add(new FlingerDef(l.x, l.y, Mathf.Min(l.x0, l.x1), Mathf.Max(l.x0, l.x1), l.dir < 0 ? -1 : 1, l.phase));
+            foreach (var s in scampers) L.scampers.Add(new ScamperDef(s.x, s.y, Mathf.Min(s.x0, s.x1), Mathf.Max(s.x0, s.x1), s.phase, s.kind, s.reserve));
+            foreach (var v in vehicles) L.vehicles.Add(new VehicleDef(v.kind, v.x, v.y, v.flip, v.rot, v.thrown));
+            foreach (var z in debris) L.debris.Add(new DebrisDef(Mathf.Min(z.x0, z.x1), Mathf.Max(z.x0, z.x1), z.top));
+            foreach (var p in fires) L.fires.Add(new Vector2(p.x, p.y));
             return L;
         }
 
@@ -169,9 +214,10 @@ namespace Rivet.Sim
             Dictionary<string, object> Pt(Pt p) => new() { ["x"] = p.x, ["y"] = p.y };
             return new Dictionary<string, object>
             {
-                ["v"] = 2, ["name"] = name, ["xMax"] = xMax, ["vertical"] = vertical, ["roof"] = roof,
+                ["v"] = 2, ["name"] = name, ["id"] = id ?? "", ["xMax"] = xMax, ["vertical"] = vertical, ["roof"] = roof,
                 ["camMin"] = camMin.HasValue ? (object)camMin.Value : null, ["backdrop"] = backdrop, ["requires"] = requires ?? "", ["noJump"] = noJump,
-                ["powers"] = powers == null ? null : new Dictionary<string, object> { ["jump"] = powers.jump, ["magnet"] = powers.magnet, ["double"] = powers.@double },
+                ["powers"] = powers == null ? null : new Dictionary<string, object> { ["jump"] = powers.jump, ["magnet"] = powers.magnet, ["double"] = powers.@double,
+                    ["wallJump"] = powers.wallJump, ["glide"] = powers.glide, ["shield"] = powers.shield, ["burst"] = powers.burst },
                 ["polys"] = L(polys, p => new Dictionary<string, object> { ["pts"] = L(p.pts, q => new List<object> { q.x, q.y }) }),
                 ["ground"] = L(ground, g => new Dictionary<string, object> { ["x"] = g.x, ["y"] = g.y, ["w"] = g.w, ["h"] = g.h }),
                 ["ramps"] = L(ramps, r => new Dictionary<string, object> { ["x"] = r.x, ["w"] = r.w, ["h"] = r.h, ["y"] = r.y, ["dir"] = r.dir }),
@@ -187,6 +233,16 @@ namespace Rivet.Sim
                 ["checkpoints"] = L(checkpoints, p => Pt(p)),
                 ["exit"] = Pt(exit),
                 ["cubby"] = cubby == null ? null : new Dictionary<string, object> { ["x0"] = cubby.x0, ["x1"] = cubby.x1, ["top"] = cubby.top, ["floor"] = cubby.floor, ["grants"] = cubby.grants, ["cost"] = cubby.cost },
+                ["zappers"] = L(zappers, z => new Dictionary<string, object> { ["x"] = z.x, ["yTop"] = z.yTop, ["yBottom"] = z.yBottom, ["period"] = z.period, ["onFrac"] = z.onFrac, ["phase"] = z.phase }),
+                ["turrets"] = L(turrets, t => new Dictionary<string, object> { ["x"] = t.x, ["y"] = t.y, ["dir"] = t.dir, ["interval"] = t.interval, ["speed"] = t.speed, ["range"] = t.range, ["phase"] = t.phase }),
+                ["bots"] = L(bots, b => new Dictionary<string, object> { ["x0"] = b.x0, ["y0"] = b.y0, ["x1"] = b.x1, ["y1"] = b.y1, ["speed"] = b.speed, ["phase"] = b.phase }),
+                ["loaders"] = L(loaders, l => new Dictionary<string, object> { ["x"] = l.x, ["y"] = l.y, ["x0"] = l.x0, ["x1"] = l.x1, ["dir"] = l.dir, ["phase"] = l.phase, ["mega"] = l.mega }),
+                ["flingers"] = L(flingers, l => new Dictionary<string, object> { ["x"] = l.x, ["y"] = l.y, ["x0"] = l.x0, ["x1"] = l.x1, ["dir"] = l.dir, ["phase"] = l.phase }),
+                ["scampers"] = L(scampers, c => new Dictionary<string, object> { ["x"] = c.x, ["y"] = c.y, ["x0"] = c.x0, ["x1"] = c.x1, ["phase"] = c.phase, ["kind"] = c.kind, ["reserve"] = c.reserve }),
+                ["vehicles"] = L(vehicles, v => new Dictionary<string, object> { ["kind"] = v.kind, ["x"] = v.x, ["y"] = v.y, ["flip"] = v.flip, ["rot"] = v.rot, ["thrown"] = v.thrown }),
+                ["debris"] = L(debris, z => new Dictionary<string, object> { ["x0"] = z.x0, ["x1"] = z.x1, ["top"] = z.top }),
+                ["fires"] = L(fires, p => Pt(p)),
+                ["scampersDrop"] = scampersDrop, ["tremorPeriod"] = tremorPeriod, ["tremorLength"] = tremorLength, ["tremorPhase"] = tremorPhase, ["tremorFromX"] = tremorFromX,
             };
         }
 
@@ -211,12 +267,14 @@ namespace Rivet.Sim
 
             var d = new LevelDoc
             {
-                name = S(o, "name"), xMax = F(o, "xMax", 2000), vertical = B(o, "vertical"), roof = F(o, "roof", 30),
+                name = S(o, "name"), id = S(o, "id"), xMax = F(o, "xMax", 2000), vertical = B(o, "vertical"), roof = F(o, "roof", 30),
                 camMin = o.TryGetValue("camMin", out var cm) && cm is double cmv ? (float)cmv : null,
                 backdrop = S(o, "backdrop", "warehouse"), requires = S(o, "requires"), noJump = B(o, "noJump"),
+                scampersDrop = B(o, "scampersDrop"), tremorPeriod = F(o, "tremorPeriod"), tremorLength = F(o, "tremorLength", 3), tremorPhase = F(o, "tremorPhase"), tremorFromX = F(o, "tremorFromX", -99999),
             };
             if (o.TryGetValue("powers", out var pw) && pw is Dictionary<string, object> pd)
-                d.powers = new Powers { jump = B(pd, "jump"), magnet = B(pd, "magnet"), @double = B(pd, "double") };
+                d.powers = new Powers { jump = B(pd, "jump"), magnet = B(pd, "magnet"), @double = B(pd, "double"),
+                    wallJump = B(pd, "wallJump"), glide = B(pd, "glide"), shield = B(pd, "shield"), burst = B(pd, "burst") };
             foreach (var p in Objs("polys"))
             {
                 var poly = new Poly();
@@ -241,6 +299,15 @@ namespace Rivet.Sim
             if (o.TryGetValue("exit", out var ex) && ex is Dictionary<string, object> exd) d.exit = new Pt { x = F(exd, "x"), y = F(exd, "y", 460) };
             if (o.TryGetValue("cubby", out var cb) && cb is Dictionary<string, object> cbd)
                 d.cubby = new Bay { x0 = F(cbd, "x0"), x1 = F(cbd, "x1"), top = F(cbd, "top"), floor = F(cbd, "floor"), grants = S(cbd, "grants", "jump"), cost = (int)F(cbd, "cost", 6) };
+            foreach (var z in Objs("zappers")) d.zappers.Add(new ZapperItem { x = F(z, "x"), yTop = F(z, "yTop"), yBottom = F(z, "yBottom", 460), period = F(z, "period"), onFrac = F(z, "onFrac", 0.5f), phase = F(z, "phase") });
+            foreach (var t in Objs("turrets")) d.turrets.Add(new TurretItem { x = F(t, "x"), y = F(t, "y"), dir = (int)F(t, "dir", -1), interval = F(t, "interval", 1.4f), speed = F(t, "speed", 420), range = F(t, "range", 700), phase = F(t, "phase") });
+            foreach (var b in Objs("bots")) d.bots.Add(new BotItem { x0 = F(b, "x0"), y0 = F(b, "y0"), x1 = F(b, "x1"), y1 = F(b, "y1"), speed = F(b, "speed", 90), phase = F(b, "phase") });
+            foreach (var l in Objs("loaders")) d.loaders.Add(new LoaderItem { x = F(l, "x"), y = F(l, "y", 460), x0 = F(l, "x0"), x1 = F(l, "x1"), dir = (int)F(l, "dir", 1), phase = F(l, "phase"), mega = B(l, "mega") });
+            foreach (var l in Objs("flingers")) d.flingers.Add(new LoaderItem { x = F(l, "x"), y = F(l, "y", 460), x0 = F(l, "x0"), x1 = F(l, "x1"), dir = (int)F(l, "dir", 1), phase = F(l, "phase") });
+            foreach (var c in Objs("scampers")) d.scampers.Add(new ScamperItem { x = F(c, "x"), y = F(c, "y", 460), x0 = F(c, "x0"), x1 = F(c, "x1"), phase = F(c, "phase"), kind = (int)F(c, "kind"), reserve = B(c, "reserve") });
+            foreach (var v in Objs("vehicles")) d.vehicles.Add(new VehicleItem { kind = S(v, "kind", "car"), x = F(v, "x"), y = F(v, "y", 460), flip = B(v, "flip"), rot = F(v, "rot"), thrown = B(v, "thrown") });
+            foreach (var z in Objs("debris")) d.debris.Add(new DebrisItem { x0 = F(z, "x0"), x1 = F(z, "x1"), top = F(z, "top", 80) });
+            foreach (var p in Objs("fires")) d.fires.Add(new Pt { x = F(p, "x"), y = F(p, "y") });
             if (d.checkpoints.Count == 0) d.checkpoints.Add(new Pt { x = 60, y = 460 });
             return d;
         }
